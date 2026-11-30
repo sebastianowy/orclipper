@@ -126,40 +126,103 @@ def normalize_hex(val: str) -> str:
     first = val.split(",")[0].strip().lstrip("#")
     return f"#{first}" if re.fullmatch(r"[0-9a-fA-F]{6}", first) else ""
 
+def _parse_spoolman_extra(extra, key: str):
+    if not extra or key not in extra or extra[key] is None:
+        return None
+    raw = extra[key]
+    try:
+        val = json.loads(raw)
+        return str(val).strip() if val not in (None, "") else None
+    except Exception:
+        return str(raw).strip() or None
+
+
+def _match_filament_by_material(material: str) -> str:
+    mat = (material or "").strip().upper()
+    if not mat or not FILAMENT_DIR.is_dir():
+        return ""
+    files = sorted(FILAMENT_DIR.glob("*.json"), key=lambda x: x.name.lower())
+    pattern = re.compile(rf"(?<![A-Z0-9+]){re.escape(mat)}(?![A-Z0-9+])")
+    for f in files:
+        if pattern.search(f.stem.upper()):
+            return f.name
+    for f in files:
+        if mat in f.stem.upper():
+            return f.name
+    return ""
+
+
+def _resolve_filament_path(name: str):
+    if not name:
+        return None
+    base = os.path.basename(name.strip())
+    for cand in (FILAMENT_DIR / base, FILAMENT_DIR / f"{base}.json"):
+        if cand.is_file():
+            return cand
+    return None
+
+
 def fetch_slots_info():
     slots = {
-        i: {"label": f"Slot {i + 1} (T{i})", "material": "", "color": "", "spool": None, "unit_price": None}
+        i: {
+            "label": f"Slot {i + 1} (T{i})",
+            "material": "",
+            "color": "",
+            "spool": None,
+            "spool_id": None,
+            "orca_profile": "",
+            "extruder_temp": None,
+            "unit_price": None,
+        }
         for i in range(4)
     }
-    try:
-        r = requests.get(f"{MOONRAKER_URL}/printer/objects/query?save_variables", timeout=3)
-        r.raise_for_status()
-        variables = r.json().get("result", {}).get("status", {}).get("save_variables", {}).get("variables", {})
-    except Exception:
-        return slots
+    variables = {}
+    if MOONRAKER_URL:
+        try:
+            r = requests.get(f"{MOONRAKER_URL}/printer/objects/query?save_variables", timeout=3)
+            r.raise_for_status()
+            variables = r.json().get("result", {}).get("status", {}).get("save_variables", {}).get("variables", {})
+        except Exception:
+            variables = {}
 
     spool_map = {}
-    try:
-        rs = requests.get(f"{SPOOLMAN_URL}/api/v1/spool", timeout=3)
-        rs.raise_for_status()
-        raw = rs.json()
-        items = raw.get("items") if isinstance(raw, dict) else raw
-        for s in items or []:
-            spool_map[s.get("id")] = s
-    except Exception:
-        return slots
+    extra_slot_map = {}
+    extra_slot_dups = {}
+    if SPOOLMAN_URL:
+        try:
+            rs = requests.get(f"{SPOOLMAN_URL}/api/v1/spool", params={"allow_archived": "false"}, timeout=3)
+            rs.raise_for_status()
+            raw = rs.json()
+            items = raw.get("items") if isinstance(raw, dict) else raw
+            for s in items or []:
+                spool_map[s.get("id")] = s
+                slot_extra = _parse_spoolman_extra(s.get("extra"), "slot")
+                if slot_extra is not None and slot_extra.isdigit():
+                    val = int(slot_extra)
+                    if 1 <= val <= 4:
+                        idx = val - 1
+                        extra_slot_map[idx] = s
+                        fil = s.get("filament") or {}
+                        sname = " ".join(x for x in [(fil.get("vendor") or {}).get("name") or "", fil.get("name") or ""] if x).strip()
+                        extra_slot_dups.setdefault(idx, []).append(f"#{s.get('id')} {sname}".strip())
+        except Exception:
+            return slots
 
     for i in range(4):
-        sid = variables.get(f"box1_slot{i + 1}__spool_id")
-        spool = spool_map.get(sid)
+        spool = extra_slot_map.get(i)
+        if not spool:
+            sid = variables.get(f"box1_slot{i + 1}__spool_id")
+            spool = spool_map.get(sid)
         if not spool:
             continue
+        sid = spool.get("id")
         fil = spool.get("filament") or {}
         vendor = (fil.get("vendor") or {}).get("name") or ""
         fname = fil.get("name") or ""
         mat = (fil.get("material") or "").strip()
         color = normalize_hex(fil.get("color_hex") or fil.get("multi_color_hexes") or "")
         rem = round(spool.get("remaining_weight") or 0)
+        orca_profile = _parse_spoolman_extra(fil.get("extra"), "orca_profile") or _match_filament_by_material(mat)
         price = spool.get("price") if spool.get("price") is not None else fil.get("price")
         init_w = spool.get("initial_weight") or fil.get("weight") or 0
         unit_price = (float(price) / float(init_w)) if (price is not None and float(price) > 0 and float(init_w) > 0) else None
@@ -170,6 +233,14 @@ def fetch_slots_info():
             "material": mat.upper(),
             "color": color,
             "spool": full_name,
+            "spool_id": sid,
+            "orca_profile": orca_profile,
+            "profile_matched": bool(orca_profile),
+            "conflict": (
+                f"Slot {i + 1} ma przypisane {len(extra_slot_dups[i])} szpule w Spoolmanie: "
+                + ", ".join(extra_slot_dups[i])
+            ) if len(extra_slot_dups.get(i, [])) > 1 else "",
+            "extruder_temp": fil.get("settings_extruder_temp"),
             "unit_price": unit_price,
         }
     return slots
@@ -182,8 +253,11 @@ def render_slot_options(slots):
     for i in range(4):
         info = slots[i]
         sel = " selected" if i == best_idx else ""
+        prof = html.escape(info.get("orca_profile") or "")
+        sid = "" if info.get("spool_id") is None else str(info["spool_id"])
         out.append(
-            f'<option value="{i}"{sel} data-material="{html.escape(info["material"])}" data-color="{html.escape(info["color"])}">'
+            f'<option value="{i}"{sel} data-material="{html.escape(info["material"])}" '
+            f'data-color="{html.escape(info["color"])}" data-profile="{prof}" data-spool-id="{sid}" data-conflict="{html.escape(info.get("conflict") or "")}" data-spoolman="{"1" if SPOOLMAN_URL else "0"}">'
             f'{html.escape(info["label"])}</option>'
         )
     return "\n".join(out)
@@ -425,11 +499,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     <label data-i18n="slot_mmu">Slot / MMU (Spoolman)</label>
     <div class="slot-row">
       <span id="slotColor" class="color-swatch" title="Kolor filamentu"></span>
-      <select id="slotSelect" name="slot">__SLOT_OPTS__</select>
+      <select id="slotSelect" name="slot" style="flex:1 1 auto;min-width:0;">__SLOT_OPTS__</select>
+      <button type="button" id="syncBoxBtn" title="Zsynchronizuj wszystkie 4 sloty ze Spoolmana do Qidi Boxa" style="width:auto;flex:0 0 auto;white-space:nowrap;margin-left:6px;padding:6px 10px;font-size:12px;cursor:pointer;" data-i18n="sync_box" data-i18n-title="sync_box_title">Sync Box</button>
     </div>
 
     <label data-i18n="filament_profile">Profil materiału</label>
     <select id="filamentSelect" name="filament">__FIL_OPTS__</select>
+    <div id="filamentWarn" style="display:none;margin-top:4px;font-size:12px;color:#fbbf24;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.4);border-radius:6px;padding:4px 8px;"></div>
 
     <label data-i18n="process_profile">Profil procesu</label>
     <select id="processSelect" name="process">__PROC_OPTS__</select>
@@ -612,9 +688,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
     let currentJob = null;
 
-    function setStatus(type, msg) {
+    function setStatus(type, msg, vars) {
       statusBox.className = 'status ' + type;
-      statusBox.textContent = msg;
+      statusBox.textContent = window.t ? window.t(msg, vars) : msg;
     }
     statusBox.addEventListener('click', () => { statusBox.className = 'status'; });
 
@@ -907,7 +983,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       document.getElementById('gcodeStats').textContent = sp.join(' | ');
       renderPlateTabs();
       const meta = [pl.est_time, pl.est_weight].filter(Boolean).join(' · ');
-      const prefix = currentJob.plates.length > 1 ? `Stół ${pl.index}/${currentJob.plates.length}: ` : '';
+      const prefix = currentJob.plates.length > 1 ? t('status_plate_prefix', { index: pl.index, total: currentJob.plates.length }) : '';
       if (plateCache.has(pl.index)) {
         largeGcodeBar.style.display = 'none';
         const cachedObj = plateCache.get(pl.index);
@@ -915,7 +991,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         gcodeViewer.fitObject(cachedObj);
         setupLayerSlider(cachedObj);
         renderPlateTabs();
-        setStatus('ok', `${prefix}${pl.file}${meta ? ' (' + meta + ')' : ''}`);
+        setStatus('ok', 'status_plate_loaded', { prefix, file: pl.file, meta: meta ? ` (${meta})` : '' });
         return;
       }
       const sizeMb = Number(pl.size_mb || 0);
@@ -930,13 +1006,13 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           largeGcodeBar.innerHTML = `<span>Plik G-code jest duży (<strong>${sizeMb} MB</strong>). Wygenerować podgląd 3D?</span><button type="button" id="forcePreviewBtn" class="btn-secondary">Wygeneruj podgląd 3D</button>`;
           document.getElementById('forcePreviewBtn').addEventListener('click', () => loadPlate(pl.index, true));
         }
-        setStatus('ok', `${prefix}${pl.file}${meta ? ' (' + meta + ')' : ''}`);
+        setStatus('ok', 'status_plate_loaded', { prefix, file: pl.file, meta: meta ? ` (${meta})` : '' });
         return;
       }
       largeGcodeBar.style.display = 'none';
       if (gcodeViewer) gcodeViewer.clear();
       layerBar.style.display = 'none';
-      setStatus('info', `Ładowanie podglądu G-code (${sizeMb || '?'} MB)...`);
+      setStatus('info', 'status_loading_gcode', { size: sizeMb || '?' });
       const jobRef = currentJob;
       let req = platePromises.get(pl.index);
       if (!req) {
@@ -959,7 +1035,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       gcodeViewer.fitObject(gObj);
       setupLayerSlider(gObj);
       renderPlateTabs();
-      setStatus('ok', `${prefix}${pl.file}${meta ? ' (' + meta + ')' : ''}`);
+      setStatus('ok', 'status_plate_loaded', { prefix, file: pl.file, meta: meta ? ` (${meta})` : '' });
     }
     const layerBar = document.getElementById('layerBar');
     const layerSlider = document.getElementById('layerSlider');
@@ -1015,10 +1091,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       if (!file) return;
       const ext = file.name.toLowerCase().split('.').pop();
       if (ext === 'scad') {
-        setStatus('info', 'Wybrano plik .scad — kliknij Potnij, aby skompilować i pociąć.');
+        setStatus('info', 'status_scad_selected');
         return;
       }
-      setStatus('info', `Ładowanie podglądu 3D: ${file.name}...`);
+      setStatus('info', 'status_loading_preview', { name: file.name });
       await new Promise(r => setTimeout(r, 30));
       document.getElementById('modelName').textContent = file.name;
       const wrap = document.getElementById('modelViewerWrap');
@@ -1035,7 +1111,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
           const mesh = new THREE.Mesh(geom, defaultMat);
           mesh.rotation.x = -Math.PI / 2;
           initDims(modelViewer.fitObject(mesh));
-          setStatus('ok', `Załadowano podgląd: ${file.name}`);
+          setStatus('ok', 'status_preview_loaded', { name: file.name });
         } else if (ext === '3mf') {
           let rendered = false;
           try {
@@ -1049,18 +1125,18 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
             group.rotation.x = -Math.PI / 2;
             if (!new THREE.Box3().setFromObject(group).isEmpty()) {
               initDims(modelViewer.fitObject(group));
-              setStatus('ok', `Załadowano podgląd: ${file.name}`);
+              setStatus('ok', 'status_preview_loaded', { name: file.name });
               rendered = true;
             }
           } catch (_) {}
           if (!rendered) {
-            setStatus('info', `Konwertowanie .3mf na serwerze: ${file.name}...`);
+            setStatus('info', 'status_converting_3mf', { name: file.name });
             const fd = new FormData();
             fd.append('file', file);
             const res = await fetch('/3mf-preview', { method: 'POST', body: fd });
             if (!res.ok) {
               wrap.style.display = 'none';
-              setStatus('info', 'Nie udało się wygenerować podglądu .3mf, ale możesz go normalnie pociąć.');
+              setStatus('info', 'status_3mf_preview_failed');
             } else {
               const stlBuf = await res.arrayBuffer();
               const geom = new STLLoader().parse(stlBuf);
@@ -1069,27 +1145,27 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
               const mesh = new THREE.Mesh(geom, defaultMat);
               mesh.rotation.x = -Math.PI / 2;
               initDims(modelViewer.fitObject(mesh));
-              setStatus('ok', `Załadowano podgląd .3mf: ${file.name}`);
+              setStatus('ok', 'status_3mf_preview_loaded', { name: file.name });
             }
           }
         }
       } catch (err) {
-        setStatus('err', 'Nie udało się wyrenderować podglądu modelu: ' + err.message);
+        setStatus('err', 'status_preview_error', { error: err.message });
       }
     });
 
     previewScadBtn.addEventListener('click', async () => {
       const code = scadCode.value.trim();
-      if (!code) { setStatus('err', 'Wklej najpierw kod OpenSCAD.'); return; }
+      if (!code) { setStatus('err', 'status_paste_scad'); return; }
       previewScadBtn.disabled = true;
-      setStatus('info', 'Kompilowanie OpenSCAD do STL...');
+      setStatus('info', 'status_compiling_scad');
       try {
         const fd = new FormData();
         fd.append('scad_code', code);
         const res = await fetch('/scad-preview', { method: 'POST', body: fd });
         if (!res.ok) {
           const data = await res.json().catch(() => ({}));
-          setStatus('err', 'Błąd OpenSCAD:\n' + (data.stderr || res.statusText));
+          setStatus('err', 'status_scad_error', { error: data.stderr || res.statusText });
           return;
         }
         const buf = await res.arrayBuffer();
@@ -1102,9 +1178,9 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         const mesh = new THREE.Mesh(geom, new THREE.MeshStandardMaterial({ color: 0x0a84ff, roughness: 0.45, metalness: 0.1 }));
         mesh.rotation.x = -Math.PI / 2;
         initDims(scadViewer.fitObject(mesh));
-        setStatus('ok', 'Wyrenderowano podgląd z OpenSCAD.');
+        setStatus('ok', 'status_scad_preview_rendered');
       } catch (err) {
-        setStatus('err', 'Błąd podglądu OpenSCAD: ' + err.message);
+        setStatus('err', 'status_scad_preview_error', { error: err.message });
       } finally {
         previewScadBtn.disabled = false;
       }
@@ -1221,20 +1297,20 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         const dims = (dx && dy && dz) ? `${dx}×${dy}×${dz} mm` : '';
         if (activeTab === 'file') {
           if (!fileInput.files.length) {
-            setStatus('err', 'Najpierw wybierz plik (.stl/.3mf/.scad).');
+            setStatus('err', 'status_select_model');
             return;
           }
           const f = fileInput.files[0];
           plateQueue.push({ type: 'file', name: f.name, file: f, copies, dims, scale_x: scaleFactors.x, scale_y: scaleFactors.y, scale_z: scaleFactors.z });
         } else {
           if (!scadCode.value.trim() || !scadName.value.trim()) {
-            setStatus('err', 'Wklej kod OpenSCAD i podaj nazwę projektu.');
+            setStatus('err', 'status_scad_name_required');
             return;
           }
           plateQueue.push({ type: 'scad', name: scadName.value.trim(), scad_code: scadCode.value, copies, dims, scale_x: scaleFactors.x, scale_y: scaleFactors.y, scale_z: scaleFactors.z });
         }
         renderPlateQueue();
-        setStatus('info', `Dodano do stołu (${plateQueue.length} projektów).`);
+        setStatus('info', 'status_added_to_plate', { count: plateQueue.length });
       });
     }
 
@@ -1242,11 +1318,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       e.preventDefault();
       if (plateQueue.length === 0) {
         if (activeTab === 'file' && !fileInput.files.length) {
-          setStatus('err', 'Wybierz plik (.stl/.3mf/.scad).');
+          setStatus('err', 'status_select_model');
           return;
         }
         if (activeTab === 'scad' && (!scadCode.value.trim() || !scadName.value.trim())) {
-          setStatus('err', 'Wklej kod OpenSCAD i podaj nazwę projektu.');
+          setStatus('err', 'status_scad_name_required');
           return;
         }
       }
@@ -1255,7 +1331,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       document.getElementById('gcodeViewerWrap').style.display = 'none';
 
       sliceBtn.disabled = true;
-      setStatus('info', 'Trwa cięcie w OrcaSlicerze...');
+      setStatus('info', 'status_slicing');
       try {
         const fd = new FormData(sliceForm);
         if (plateQueue.length > 0) {
@@ -1283,11 +1359,11 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
         const res = await fetch('/slice', { method: 'POST', body: fd });
         const data = await res.json();
         if (!res.ok) {
-          setStatus('err', 'Błąd cięcia:\n' + (data.stderr || data.status || res.statusText));
+          setStatus('err', 'status_slice_error', { error: data.stderr || data.status || res.statusText });
           return;
         }
         currentJob = data;
-        setStatus('ok', `Pocięto: ${data.file} (Slot ${data.slot})`);
+        setStatus('ok', 'status_sliced', { file: data.file, slot: data.slot });
 
         const statsParts = [];
         if (data.est_time) statsParts.push('Czas: ' + data.est_time);
@@ -1305,7 +1381,7 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
 
         postSliceActions.style.display = 'grid';
       } catch (err) {
-        setStatus('err', 'Błąd połączenia: ' + err.message);
+        setStatus('err', 'status_connection_error', { error: err.message });
       } finally {
         sliceBtn.disabled = false;
       }
@@ -1315,25 +1391,31 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       if (!currentJob) return;
       sendBtn.disabled = true;
       sendPrintBtn.disabled = true;
-      setStatus('info', startPrint ? 'Wysyłanie i uruchamianie druku...' : 'Wysyłanie na drukarkę...');
+      setStatus('info', startPrint ? 'status_uploading_print' : 'status_uploading');
       try {
         const fd = new FormData();
         fd.append('job_id', currentJob.job_id);
         fd.append('start_print', startPrint ? 'true' : 'false');
         fd.append('plate', String(activePlateIndex));
         fd.append('filename', currentJob.file || '');
+        const slotEl = document.getElementById('slotSelect');
+        if (slotEl) {
+          fd.append('slot', slotEl.value);
+          const opt = slotEl.options[slotEl.selectedIndex];
+          if (opt && opt.dataset.spoolId) {
+            fd.append('spool_id', opt.dataset.spoolId);
+          }
+        }
         const res = await fetch('/upload', { method: 'POST', body: fd });
         const data = await res.json();
         if (res.ok) { sentPlates.add(activePlateIndex); renderPlateTabs(); }
         if (!res.ok) {
-          setStatus('err', 'Błąd wysyłki: ' + (data.detail || data.status || res.statusText));
+          setStatus('err', 'status_upload_error', { error: data.detail || data.status || res.statusText });
           return;
         }
-        setStatus('ok', startPrint
-          ? `Wysłano i uruchomiono druk: ${data.file}`
-          : `Wysłano na drukarkę: ${data.file}`);
+        setStatus('ok', startPrint ? 'status_sent_print' : 'status_sent', { file: data.file });
       } catch (err) {
-        setStatus('err', 'Błąd wysyłki: ' + err.message);
+        setStatus('err', 'status_upload_error', { error: err.message });
       } finally {
         sendBtn.disabled = false;
         sendPrintBtn.disabled = false;
@@ -1486,6 +1568,10 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
       document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
         el.placeholder = t(el.dataset.i18nPlaceholder);
       });
+      document.querySelectorAll('[data-i18n-title]').forEach(el => {
+        el.title = t(el.dataset.i18nTitle);
+      });
+      document.dispatchEvent(new CustomEvent('orclipper:i18n-changed'));
       const sw = document.getElementById('langSwitch');
       if (sw) sw.value = lang;
     }
@@ -1512,6 +1598,239 @@ HTML_TEMPLATE = r"""<!DOCTYPE html>
     initI18n();
 
   </script>
+<script>
+(function() {
+  const slotSel = document.getElementById("slotSelect");
+  const filSel = document.getElementById("filamentSelect");
+  const warnEl = document.getElementById("filamentWarn");
+  if (!slotSel || !filSel || !warnEl) return;
+
+  function syncSlotFilament() {
+    const opt = slotSel.options[slotSel.selectedIndex];
+    if (!opt) return;
+    const prof = (opt.dataset.profile || "").trim();
+    const profStem = prof.replace(/\.json$/i, "");
+    const mat = (opt.dataset.material || "").trim();
+    const opts = Array.from(filSel.options);
+
+    let match = null;
+    if (prof) {
+      match = opts.find(o => o.value === prof || o.value === profStem || o.text.trim() === profStem);
+    }
+    if (!match && mat) {
+      const esc = mat.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+      const rx = new RegExp("(^|[^A-Z0-9+])" + esc.toUpperCase() + "($|[^A-Z0-9+])");
+      match = opts.find(o => rx.test(o.text.toUpperCase()) || rx.test(o.value.toUpperCase()));
+    }
+
+    if (match) {
+      filSel.value = match.value;
+      warnEl.style.display = "none";
+      warnEl.textContent = "";
+      return;
+    }
+
+    if (mat) {
+      warnEl.textContent = "⚠ Brak dopasowanego profilu dla materiału " + mat + " — wybierz profil ręcznie.";
+      warnEl.style.display = "block";
+    } else {
+      warnEl.style.display = "none";
+      warnEl.textContent = "";
+    }
+  }
+
+  const syncBtn = document.getElementById("syncBoxBtn");
+  const hasSpoolman = slotSel.options.length > 0 && slotSel.options[0].dataset.spoolman === "1";
+  if (syncBtn && !hasSpoolman) {
+    syncBtn.style.display = "none";
+  }
+
+  const conflicts = Array.from(slotSel.options).map(o => (o.dataset.conflict || "").trim()).filter(Boolean);
+  if (conflicts.length && slotSel.parentElement) {
+    const slotWarn = document.createElement("div");
+    slotWarn.id = "slotWarn";
+    slotWarn.style.cssText = "margin-top:4px;font-size:12px;color:#fca5a5;background:rgba(239,68,68,0.14);border:1px solid rgba(239,68,68,0.45);border-radius:6px;padding:6px 8px;";
+    slotWarn.textContent = "⚠ " + conflicts.join(" | ");
+    slotSel.parentElement.insertAdjacentElement("afterend", slotWarn);
+    if (syncBtn) {
+      syncBtn.disabled = true;
+      syncBtn.dataset.i18nTitle = "sync_slot_conflict";
+      syncBtn.title = t("sync_slot_conflict");
+      syncBtn.style.opacity = "0.5";
+      syncBtn.style.cursor = "not-allowed";
+    }
+  }
+
+  slotSel.addEventListener("change", syncSlotFilament);
+  filSel.addEventListener("change", () => { warnEl.style.display = "none"; });
+  syncSlotFilament();
+})();
+</script>
+<script>
+(function() {
+  const btn = document.getElementById("syncBoxBtn");
+  if (!btn) return;
+  btn.addEventListener("click", async () => {
+    btn.disabled = true;
+    try {
+      const res = await fetch("/api/slots/sync-box", { method: "POST" });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || data.status || res.statusText);
+      setStatus('ok', 'status_synced');
+    } catch (err) {
+      setStatus('err', 'status_sync_error');
+
+      console.error("Sync Box error:", err);
+    } finally {
+      setTimeout(() => { btn.disabled = false; }, 2000);
+    }
+  });
+})();
+</script>
+<script>
+/* ORCLIPPER_SCAD_TOOLS */
+(function() {
+  const STORAGE_KEY = "orclipper_scad_history_v1";
+  const MAX_ITEMS = 10;
+
+  const ta = document.querySelector('textarea[name*="scad" i], textarea[id*="scad" i], textarea');
+  if (!ta) return;
+
+  function loadHistory() {
+    try {
+      const parsed = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  }
+
+  function saveHistory(items) {
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(items.slice(0, MAX_ITEMS)));
+    } catch {}
+  }
+
+  function recordCode(code) {
+    const trimmed = (code || "").trim();
+    if (!trimmed) return;
+    const firstLine = trimmed.split(/\r?\n/).map(l => l.trim()).find(Boolean) || window.t("scad_code_fallback");
+    const preview = firstLine.length > 48 ? firstLine.slice(0, 48) + "…" : firstLine;
+    const now = new Date();
+    const ts = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " " +
+               now.toLocaleDateString([], { day: "2-digit", month: "2-digit" });
+
+    const items = loadHistory().filter(it => it.code !== trimmed);
+    items.unshift({ ts, preview, code: trimmed });
+    saveHistory(items);
+    renderHistory();
+  }
+
+  // Pasek narzędzi nad textarea
+  const bar = document.createElement("div");
+  bar.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 6px 0;";
+
+  const btnStyle = "width:auto;flex:0 0 auto;white-space:nowrap;padding:4px 8px;font-size:12px;cursor:pointer;";
+
+  const pasteBtn = document.createElement("button");
+  pasteBtn.type = "button";
+  pasteBtn.textContent = window.t("scad_paste");
+  pasteBtn.style.cssText = btnStyle;
+
+  const clearBtn = document.createElement("button");
+  clearBtn.type = "button";
+  clearBtn.textContent = window.t("scad_clear");
+  clearBtn.style.cssText = btnStyle;
+
+  const histSel = document.createElement("select");
+  histSel.style.cssText = "flex:1 1 180px;min-width:0;padding:4px 6px;font-size:12px;";
+
+  bar.append(pasteBtn, clearBtn, histSel);
+  ta.parentElement.insertBefore(bar, ta);
+
+  function renderHistory() {
+    const items = loadHistory();
+    histSel.innerHTML = "";
+    const def = document.createElement("option");
+    def.value = "";
+    def.textContent = items.length
+      ? window.t("scad_history_count", {count: items.length, max: MAX_ITEMS})
+      : window.t("scad_history_empty");
+    histSel.appendChild(def);
+
+    items.forEach((it, idx) => {
+      const opt = document.createElement("option");
+      opt.value = String(idx);
+      opt.textContent = `${it.ts} — ${it.preview}`;
+      histSel.appendChild(opt);
+    });
+  }
+
+  pasteBtn.addEventListener("click", async () => {
+    const orig = pasteBtn.textContent;
+    if (!navigator.clipboard || !navigator.clipboard.readText) {
+      pasteBtn.textContent = window.t("scad_paste_http");
+      ta.focus();
+      setTimeout(() => { pasteBtn.textContent = orig; }, 2200);
+      return;
+    }
+    try {
+      const txt = await navigator.clipboard.readText();
+      if (txt) {
+        ta.value = txt;
+        ta.dispatchEvent(new Event("input", { bubbles: true }));
+        pasteBtn.textContent = window.t("scad_pasted");
+      } else {
+        pasteBtn.textContent = window.t("scad_clipboard_empty");
+      }
+    } catch {
+      pasteBtn.textContent = window.t("scad_clipboard_denied");
+      ta.focus();
+    } finally {
+      setTimeout(() => { pasteBtn.textContent = orig; }, 1600);
+    }
+  });
+
+  clearBtn.addEventListener("click", () => {
+    ta.value = "";
+    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    histSel.value = "";
+    ta.focus();
+  });
+
+  histSel.addEventListener("change", () => {
+    if (histSel.value === "") return;
+    const items = loadHistory();
+    const picked = items[Number(histSel.value)];
+    if (picked) {
+      ta.value = picked.code;
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  });
+
+  // Zapis do historii przy wysłaniu formularza (cięciu)
+  const form = ta.closest("form");
+  if (form) {
+    form.addEventListener("submit", () => recordCode(ta.value));
+  }
+  // Fallback gdyby cięcie szło przez fetch z przycisku bez natywnego submit
+  document.addEventListener("click", (e) => {
+    const btn = e.target.closest("button");
+    if (!btn) return;
+    const label = (btn.textContent || "").toLowerCase();
+    if (label.includes("tnij") || label.includes("slice")) {
+      recordCode(ta.value);
+    }
+  }, true);
+
+  renderHistory();
+  document.addEventListener("orclipper:i18n-changed", () => {
+    pasteBtn.textContent = window.t("scad_paste");
+    clearBtn.textContent = window.t("scad_clear");
+    renderHistory();
+  });
+})();
+</script>
 </body>
 </html>
 """
@@ -1778,7 +2097,7 @@ async def slice_model(
     scad_code: str = Form(""),
     scad_name: str = Form("openscad_model"),
     process: str = Form(...),
-    filament: str = Form(...),
+    filament: str = Form(""),
     slot: int = Form(0),
     auto_orient: bool = Form(False),
     auto_arrange: bool = Form(False),
@@ -1794,9 +2113,12 @@ async def slice_model(
 ):
     cleanup_old_jobs()
     proc_path = PROCESS_DIR / os.path.basename(process)
-    fil_path = FILAMENT_DIR / os.path.basename(filament)
-    if not proc_path.is_file() or not fil_path.is_file():
-        return JSONResponse({"status": "invalid_profile"}, status_code=400)
+    if not filament.strip():
+        slot_info = fetch_slots_info().get(slot, {})
+        filament = slot_info.get("orca_profile") or ""
+    fil_path = _resolve_filament_path(filament)
+    if not proc_path.is_file() or not fil_path:
+        return JSONResponse({"status": "invalid_profile", "filament": filament}, status_code=400)
 
     workdir = tempfile.mkdtemp()
     try:
@@ -2018,12 +2340,205 @@ def get_gcode(job_id: str, plate: int = 1):
     return FileResponse(files[idx], media_type="text/plain; charset=utf-8")
 
 
+QIDI_MATERIAL_IDS = {
+    "PLA": 7,
+    "PLA+": 7,
+    "PLA MATTE": 2,
+    "PLA SILK": 4,
+    "PLA-CF": 5,
+    "PLA-WOOD": 6,
+    "PLA-S": 10,
+    "ABS": 11,
+    "ABS-GF": 12,
+    "ASA": 18,
+    "ASA-AERO": 19,
+    "ASA-CF": 20,
+    "PC": 23,
+    "ULTRAPA": 24,
+    "PA-CF": 25,
+    "ULTRAPA-CF25": 26,
+    "PA12-CF": 27,
+    "PAHT-CF": 30,
+    "PAHT-GF": 31,
+    "PAHT-S": 32,
+    "PA-S": 33,
+    "PC-ABS-FR": 34,
+    "PC/ABS-FR": 34,
+    "TPEE": 35,
+    "PEBA": 36,
+    "PET-CF": 37,
+    "PET-GF": 38,
+    "PETG": 39,
+    "PETG-CF": 42,
+    "PETG-GF": 43,
+    "PPS-CF": 44,
+    "PPS-GF": 46,
+    "PVA": 47,
+    "TPU-AERO 64D": 48,
+    "TPU-AERO": 49,
+    "TPU": 50,
+}
+
+
+QIDI_COLOR_DICT = {
+    1: "#FAFAFA", 2: "#060606", 3: "#D9E3ED", 4: "#5CF30F",
+    5: "#63E492", 6: "#2850FF", 7: "#FE98FE", 8: "#DFD628",
+    9: "#228332", 10: "#99DEFF", 11: "#1714B0", 12: "#CEC0FE",
+    13: "#CADE4B", 14: "#1353AB", 15: "#5EA9FD", 16: "#A878FF",
+    17: "#FE717A", 18: "#FF362D", 19: "#E2DFCD", 20: "#898F9B",
+    21: "#6E3812", 22: "#CAC59F", 23: "#F28636", 24: "#B87F2B",
+}
+
+
+def _nearest_qidi_color_id(hex_color: str) -> int | None:
+    h = (hex_color or "").strip().lstrip("#")
+    if len(h) != 6:
+        return None
+    try:
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    except ValueError:
+        return None
+    best_id, best_dist = None, float("inf")
+    for cid, chex in QIDI_COLOR_DICT.items():
+        ch = chex.lstrip("#")
+        cr, cg, cb = int(ch[0:2], 16), int(ch[2:4], 16), int(ch[4:6], 16)
+        dist = (r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2
+        if dist < best_dist:
+            best_dist = dist
+            best_id = cid
+    return best_id
+
+
+QIDI_VENDORS = {0: "Generic", 1: "QIDI"}
+
+QIDI_FILA_INFO = {
+    1: ("PLA Rapido", "PLA"), 2: ("PLA Matte", "PLA"), 3: ("PLA Metal", "PLA"),
+    4: ("PLA Silk", "PLA"), 5: ("PLA-CF", "PLA-CF"), 6: ("PLA-Wood", "PLA"),
+    7: ("PLA Basic", "PLA"), 8: ("PLA Matte Basic", "PLA"), 10: ("Support For PLA", "PLA-S"),
+    11: ("ABS Rapido", "ABS"), 12: ("ABS-GF", "ABS-GF"), 13: ("ABS-Metal", "ABS"),
+    14: ("ABS-Odorless", "ABS"), 18: ("ASA", "ASA"), 19: ("ASA-Aero", "ASA-AERO"),
+    20: ("ASA-CF", "ASA-CF"), 23: ("PC", "PC"), 24: ("UltraPA", "UltraPA"),
+    25: ("PA-CF", "PA-CF"), 26: ("UltraPA-CF25", "UltraPA-CF25"), 27: ("PA12-CF", "PA12-CF"),
+    30: ("PAHT-CF", "PAHT-CF"), 31: ("PAHT-GF", "PAHT-GF"), 32: ("Support For PAHT", "PAHT-S"),
+    33: ("Support For PET/PA", "PA-S"), 34: ("PC/ABS-FR", "PC-ABS-FR"), 35: ("TPEE", "TPEE"),
+    36: ("PEBA", "PEBA"), 37: ("PET-CF", "PET-CF"), 38: ("PET-GF", "PET-GF"),
+    39: ("PETG Basic", "PETG"), 40: ("PETG-Tough", "PETG"), 41: ("PETG Rapido", "PETG"),
+    42: ("PETG-CF", "PETG-CF"), 43: ("PETG-GF", "PETG-GF"), 44: ("PPS-CF", "PPS-CF"),
+    45: ("PETG Translucent", "PETG"), 46: ("PPS-GF", "PPS-GF"), 47: ("PVA", "PVA"),
+    48: ("TPU-AERO 64D", "TPU-AERO 64D"), 49: ("TPU-Aero", "TPU-AERO"), 50: ("TPU 95A-HF", "TPU"),
+}
+
+
+import configparser
+
+_QIDI_CATALOG_LOADED = False
+
+
+def _ensure_qidi_catalog():
+    global _QIDI_CATALOG_LOADED
+    if _QIDI_CATALOG_LOADED or not MOONRAKER_URL:
+        return
+    try:
+        r = requests.get(f"{MOONRAKER_URL}/server/files/config/officiall_filas_list.cfg", timeout=3)
+        r.raise_for_status()
+        cp = configparser.ConfigParser(interpolation=None)
+        cp.read_string(r.text)
+
+        if cp.has_section("colordict"):
+            for k, v in cp.items("colordict"):
+                if k.isdigit() and v.strip():
+                    QIDI_COLOR_DICT[int(k)] = v.strip()
+
+        if cp.has_section("vendor_list"):
+            for k, v in cp.items("vendor_list"):
+                if k.isdigit() and v.strip():
+                    QIDI_VENDORS[int(k)] = v.strip()
+
+        for sec in cp.sections():
+            if sec.startswith("fila") and sec[4:].isdigit():
+                fid = int(sec[4:])
+                fname = cp.get(sec, "filament", fallback="").strip()
+                ftype = cp.get(sec, "type", fallback="").strip()
+                if fname or ftype:
+                    QIDI_FILA_INFO[fid] = (fname, ftype)
+                    if fname:
+                        QIDI_MATERIAL_IDS.setdefault(fname.upper(), fid)
+                    if ftype:
+                        QIDI_MATERIAL_IDS.setdefault(ftype.upper(), fid)
+
+        _QIDI_CATALOG_LOADED = True
+    except Exception:
+        pass
+
+
+def _apply_qidi_box_fallback(slots: dict) -> dict:
+    _ensure_qidi_catalog()
+    if not MOONRAKER_URL:
+        return slots
+    missing = [i for i in range(4) if not (slots.get(i) or {}).get("spool_id")]
+    if not missing:
+        return slots
+    try:
+        r = requests.get(f"{MOONRAKER_URL}/printer/objects/query?save_variables", timeout=3)
+        r.raise_for_status()
+        sv = r.json().get("result", {}).get("status", {}).get("save_variables", {}).get("variables", {}) or {}
+    except Exception:
+        return slots
+
+    for i in missing:
+        fil_id = sv.get(f"filament_slot{i}")
+        col_id = sv.get(f"color_slot{i}")
+        ven_id = sv.get(f"vendor_slot{i}")
+        if fil_id is None and col_id is None:
+            continue
+        fila_name, mat_type = QIDI_FILA_INFO.get(int(fil_id), ("", "")) if fil_id is not None else ("", "")
+        vendor_name = QIDI_VENDORS.get(int(ven_id), "") if ven_id is not None else ""
+        color_hex = QIDI_COLOR_DICT.get(int(col_id), "") if col_id is not None else ""
+        label_name = " ".join(x for x in [vendor_name, fila_name] if x).strip()
+        if not label_name and not mat_type:
+            continue
+        entry = slots.get(i) or {}
+        entry.update({
+            "name": label_name or mat_type,
+            "material": mat_type,
+            "color": color_hex,
+            "label": f"Slot {i + 1} (T{i}) — {label_name or mat_type}" + (f" ({mat_type})" if mat_type and mat_type not in label_name else ""),
+        })
+        slots[i] = entry
+    return slots
+
+
+def _get_moonraker_active_spool_id():
+    if not MOONRAKER_URL:
+        return None
+    try:
+        r = requests.get(f"{MOONRAKER_URL}/server/spoolman/spool_id", timeout=3)
+        r.raise_for_status()
+        return r.json().get("result", {}).get("spool_id")
+    except Exception:
+        return None
+
+
+def _get_spool_extruder_temp(spool_id: int, default_temp: int) -> int:
+    if not SPOOLMAN_URL or spool_id is None:
+        return default_temp
+    try:
+        r = requests.get(f"{SPOOLMAN_URL}/api/v1/spool/{int(spool_id)}", timeout=3)
+        r.raise_for_status()
+        temp = (r.json().get("filament") or {}).get("settings_extruder_temp")
+        return int(temp) if temp else default_temp
+    except Exception:
+        return default_temp
+
+
 @app.post("/upload")
 def upload_gcode(
     job_id: str = Form(...),
     start_print: bool = Form(False),
     plate: int = Form(1),
     filename: str = Form(""),
+    slot: int | None = Form(None),
+    spool_id: int | None = Form(None),
 ):
     if not re.fullmatch(r"[0-9a-f]{12}", job_id):
         return JSONResponse({"status": "invalid_job"}, status_code=400)
@@ -2041,6 +2556,62 @@ def upload_gcode(
         idx = max(0, min(plate - 1, len(files) - 1))
         gcode_path = files[idx]
 
+    active_spool_id = spool_id
+    if active_spool_id is None and slot is not None:
+        active_spool_id = fetch_slots_info().get(slot, {}).get("spool_id")
+    if active_spool_id is not None and MOONRAKER_URL:
+        try:
+            requests.post(
+                f"{MOONRAKER_URL}/server/spoolman/spool_id",
+                json={"spool_id": int(active_spool_id)},
+                timeout=5,
+            ).raise_for_status()
+        except Exception:
+            pass
+
+    slot_info = fetch_slots_info().get(slot, {}) if slot is not None else {}
+    active_spool_id = spool_id if spool_id is not None else slot_info.get("spool_id")
+
+    if start_print and slot is not None and MOONRAKER_URL:
+        old_spool_id = _get_moonraker_active_spool_id()
+        if active_spool_id is not None and old_spool_id != active_spool_id:
+            old_temp = _get_spool_extruder_temp(old_spool_id, default_temp=240)
+            new_temp = int(slot_info.get("extruder_temp") or _get_spool_extruder_temp(active_spool_id, default_temp=220))
+            slot_num = int(slot) + 1
+            gcode_lines = [
+                f"SAVE_VARIABLE VARIABLE=box1_slot{slot_num}__spool_id VALUE={int(active_spool_id)}",
+                f"SET_GCODE_VARIABLE MACRO=BOX1_SLOT{slot_num} VARIABLE=spool_id VALUE={int(active_spool_id)}",
+            ]
+            mat_id = QIDI_MATERIAL_IDS.get((slot_info.get("material") or "").upper())
+            if mat_id is not None:
+                gcode_lines.append(f"SAVE_VARIABLE VARIABLE=filament_slot{int(slot)} VALUE={mat_id}")
+            color_id = _nearest_qidi_color_id(slot_info.get("color") or "")
+            if color_id is not None:
+                gcode_lines.append(f"SAVE_VARIABLE VARIABLE=color_slot{int(slot)} VALUE={color_id}")
+            gcode_lines.extend([
+                f"M109 S{old_temp}",
+                f"T{int(slot)}",
+                f"M109 S{new_temp}",
+            ])
+            try:
+                requests.post(
+                    f"{MOONRAKER_URL}/printer/gcode/script",
+                    json={"script": "\n".join(gcode_lines)},
+                    timeout=180,
+                ).raise_for_status()
+            except Exception:
+                pass
+
+    if active_spool_id is not None and MOONRAKER_URL:
+        try:
+            requests.post(
+                f"{MOONRAKER_URL}/server/spoolman/spool_id",
+                json={"spool_id": int(active_spool_id)},
+                timeout=5,
+            ).raise_for_status()
+        except Exception:
+            pass
+
     uploaded_name = gcode_path.name
     with open(gcode_path, "rb") as f:
         r = requests.post(
@@ -2057,3 +2628,62 @@ def upload_gcode(
     except Exception:
         pass
     return {"status": "ok", "file": uploaded_name, "printing": start_print}
+
+
+@app.get("/api/slots")
+def api_get_slots():
+    return {"enabled": bool(SPOOLMAN_URL), "slots": fetch_slots_info()}
+
+
+@app.post("/api/slots/sync-box")
+def api_sync_box():
+    _ensure_qidi_catalog()
+    if not MOONRAKER_URL:
+        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    slots = fetch_slots_info()
+    conflicts = [info.get("conflict") for info in slots.values() if info and info.get("conflict")]
+    if conflicts:
+        return JSONResponse({"status": "conflict", "detail": " | ".join(conflicts)}, status_code=409)
+    gcode_lines = []
+    synced = []
+    for i in range(4):
+        info = slots.get(i) or {}
+        sid = info.get("spool_id")
+        if sid is None:
+            continue
+        slot_num = i + 1
+        gcode_lines.append(f"SAVE_VARIABLE VARIABLE=box1_slot{slot_num}__spool_id VALUE={int(sid)}")
+        gcode_lines.append(f"SET_GCODE_VARIABLE MACRO=BOX1_SLOT{slot_num} VARIABLE=spool_id VALUE={int(sid)}")
+        mat_id = QIDI_MATERIAL_IDS.get((info.get("material") or "").upper())
+        if mat_id is not None:
+            gcode_lines.append(f"SAVE_VARIABLE VARIABLE=filament_slot{i} VALUE={mat_id}")
+        color_id = _nearest_qidi_color_id(info.get("color") or "")
+        if color_id is not None:
+            gcode_lines.append(f"SAVE_VARIABLE VARIABLE=color_slot{i} VALUE={color_id}")
+        synced.append(i)
+
+    if not gcode_lines:
+        return {"status": "ok", "synced": [], "message": "Brak przypisanych szpul do synchronizacji"}
+
+    try:
+        r = requests.post(
+            f"{MOONRAKER_URL}/printer/gcode/script",
+            json={"script": "\n".join(gcode_lines)},
+            timeout=15,
+        )
+        r.raise_for_status()
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+    return {"status": "ok", "synced": synced}
+
+
+@app.post("/api/slots/{slot}")
+def api_assign_slot(slot: int, spool_id: int | None = Form(None)):
+    if not SPOOLMAN_URL:
+        return JSONResponse({"status": "spoolman_not_configured"}, status_code=400)
+    if not (0 <= slot < 4):
+        return JSONResponse({"status": "invalid_slot"}, status_code=400)
+    from spoolman_client import assign_spool_to_slot
+    assign_spool_to_slot(slot, spool_id)
+    return {"status": "ok", "slot": slot, "spool_id": spool_id}
