@@ -2241,11 +2241,22 @@ async def slice_model(
             except Exception:
                 bed_type = ""
         proc_cfg.setdefault("curr_bed_type", bed_type or "Textured PEI Plate")
+        m_cfg = json.loads(pathlib.Path(MACHINE_PROFILE).read_text(encoding="utf-8"))
+        bed_type = (
+            os.environ.get("BED_TYPE", "").strip()
+            or (m_cfg.get("curr_bed_type") or m_cfg.get("default_bed_type") or "").strip()
+            or "Textured PEI Plate"
+        )
+        m_cfg["support_multi_bed_types"] = "1"
+        eff_machine_path = os.path.join(workdir, "machine_override.json")
+        pathlib.Path(eff_machine_path).write_text(json.dumps(m_cfg), encoding="utf-8")
+
+        proc_cfg.setdefault("curr_bed_type", bed_type)
         eff_proc_path = os.path.join(workdir, "process_override.json")
         pathlib.Path(eff_proc_path).write_text(json.dumps(proc_cfg), encoding="utf-8")
         base_cmd = cmd + [
             "--slice", "0",
-            "--load-settings", f"{MACHINE_PROFILE};{eff_proc_path}",
+            "--load-settings", f"{eff_machine_path};{eff_proc_path}",
             "--load-filaments", str(fil_path),
         ]
 
