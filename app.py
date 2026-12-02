@@ -2233,6 +2233,14 @@ async def slice_model(
             proc_cfg["brim_type"] = "no_brim"
         else:
             proc_cfg["brim_type"] = "auto_brim"
+        bed_type = os.environ.get("BED_TYPE", "").strip()
+        if not bed_type:
+            try:
+                m_cfg = json.loads(pathlib.Path(MACHINE_PROFILE).read_text(encoding="utf-8"))
+                bed_type = (m_cfg.get("curr_bed_type") or m_cfg.get("default_bed_type") or "").strip()
+            except Exception:
+                bed_type = ""
+        proc_cfg.setdefault("curr_bed_type", bed_type or "Textured PEI Plate")
         eff_proc_path = os.path.join(workdir, "process_override.json")
         pathlib.Path(eff_proc_path).write_text(json.dumps(proc_cfg), encoding="utf-8")
         base_cmd = cmd + [
