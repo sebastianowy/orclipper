@@ -2281,9 +2281,29 @@ async def slice_model(
                         for f in sorted([f for f in os.listdir(sub_dir) if f.endswith(".gcode")], key=_nat_key)
                     ])
         else:
-            full_out = ((res.stderr or "") + "\n" + (res.stdout or "")).strip()
-            print(f"[SLICE_ERROR] rc={res.returncode} cmd={last_cmd}\n{full_out[-2000:]}", flush=True)
-            return JSONResponse({"status": "slice_error", "stderr": full_out[-1500:]}, status_code=500)
+            if res.returncode == 232 and len(all_inputs) == 1 and str(all_inputs[0]).lower().endswith(".3mf"):
+                import zipfile
+                clean_3mf = str(all_inputs[0])[:-4] + "_clean.3mf"
+                print("[SLICE_FALLBACK] rc=232 — usuwanie Metadata/ z 3MF i ponawianie cięcia", flush=True)
+                try:
+                    with zipfile.ZipFile(all_inputs[0], "r") as zin, zipfile.ZipFile(clean_3mf, "w", zipfile.ZIP_DEFLATED) as zout:
+                        for item in zin.infolist():
+                            if item.filename.startswith("Metadata/"):
+                                continue
+                            zout.writestr(item, zin.read(item.filename))
+                    res, last_cmd = _run_orca([clean_3mf], out_dir)
+                except Exception as e:
+                    print(f"[SLICE_FALLBACK_ERR] {e}", flush=True)
+            if res.returncode == 0:
+                gcode_paths = [
+                    pathlib.Path(out_dir) / f
+                    for f in sorted([f for f in os.listdir(out_dir) if f.endswith(".gcode")], key=_nat_key)
+                ]
+            else:
+                full_out = ((res.stderr or "") + "\n" + (res.stdout or "")).strip()
+                print(f"[SLICE_ERROR] rc={res.returncode} cmd={last_cmd}\n{full_out[-2000:]}", flush=True)
+                hint = "\n\n[Wskazówka] Plik .3mf zawiera nieobsługiwaną strukturę — wyeksportuj model jako .stl." if res.returncode == 232 and any(str(x).lower().endswith(".3mf") for x in all_inputs) else ""
+                return JSONResponse({"status": "slice_error", "stderr": (full_out[-1500:] + hint).strip()}, status_code=500)
 
         if not gcode_paths:
             return JSONResponse({"status": "no_gcode_generated"}, status_code=500)
@@ -2391,6 +2411,7 @@ QIDI_COLOR_DICT = {
 
 
 def _nearest_qidi_color_id(hex_color: str) -> int | None:
+    import colorsys
     h = (hex_color or "").strip().lstrip("#")
     if len(h) != 6:
         return None
@@ -2398,11 +2419,16 @@ def _nearest_qidi_color_id(hex_color: str) -> int | None:
         r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
     except ValueError:
         return None
+    _, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
+    is_chromatic = s >= 0.20 and v >= 0.12
     best_id, best_dist = None, float("inf")
     for cid, chex in QIDI_COLOR_DICT.items():
         ch = chex.lstrip("#")
         cr, cg, cb = int(ch[0:2], 16), int(ch[2:4], 16), int(ch[4:6], 16)
+        _, cs, _ = colorsys.rgb_to_hsv(cr / 255.0, cg / 255.0, cb / 255.0)
         dist = (r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2
+        if is_chromatic and cs < 0.15:
+            dist += 30000
         if dist < best_dist:
             best_dist = dist
             best_id = cid
@@ -2654,6 +2680,7 @@ def api_sync_box():
         slot_num = i + 1
         gcode_lines.append(f"SAVE_VARIABLE VARIABLE=box1_slot{slot_num}__spool_id VALUE={int(sid)}")
         gcode_lines.append(f"SET_GCODE_VARIABLE MACRO=BOX1_SLOT{slot_num} VARIABLE=spool_id VALUE={int(sid)}")
+        gcode_lines.append(f"SAVE_VARIABLE VARIABLE=value_t{i} VALUE='\"slot{i}\"'")
         mat_id = QIDI_MATERIAL_IDS.get((info.get("material") or "").upper())
         if mat_id is not None:
             gcode_lines.append(f"SAVE_VARIABLE VARIABLE=filament_slot{i} VALUE={mat_id}")
