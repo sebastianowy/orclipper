@@ -13,3 +13,4 @@ JOBS_DIR = Path("/tmp/orca_jobs")
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 LOCALES_DIR = PROJECT_ROOT / "locales"
 ORCA_SLICER_BIN = os.getenv("ORCA_SLICER_BIN", "/opt/orcaslicer/bin/orca-slicer")
+ORCA_CONFIG_DIR = os.getenv("ORCA_CONFIG_DIR", "/root/.config/OrcaSlicer")

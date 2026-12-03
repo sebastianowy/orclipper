@@ -12,7 +12,7 @@ import zipfile
 from fastapi import APIRouter, File, Form, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
 
-from .config import JOBS_DIR, MACHINE_PROFILE, ORCA_SLICER_BIN, PROCESS_DIR
+from .config import JOBS_DIR, MACHINE_PROFILE, ORCA_CONFIG_DIR, ORCA_SLICER_BIN, PROCESS_DIR
 from .jobs import cleanup_old_jobs, _nat_key, parse_gcode_stats
 from .model_utils import compile_scad_to_stl, convert_3mf_to_stl_bytes, scale_stl_file
 from .profiles import _resolve_filament_path, fetch_slots_info
@@ -186,7 +186,7 @@ async def slice_model(
         def _run_orca(inp_list, target_dir):
             os.makedirs(target_dir, exist_ok=True)
             run_cmd = base_cmd + ["--outputdir", target_dir] + inp_list
-            return subprocess.run(run_cmd, capture_output=True, text=True, cwd="/root/.config/OrcaSlicer"), run_cmd
+            return subprocess.run(run_cmd, capture_output=True, text=True, cwd=(ORCA_CONFIG_DIR if (os.path.isdir(ORCA_CONFIG_DIR) and os.access(ORCA_CONFIG_DIR, os.R_OK | os.X_OK)) else workdir)), run_cmd
 
         res, last_cmd = _run_orca(all_inputs, out_dir)
         gcode_paths = []
