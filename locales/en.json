@@ -168,5 +168,16 @@
   "state_offline": "Offline",
   "tools_z_closer": "Closer to bed",
   "tools_z_further": "Further from bed",
-  "slot_loaded_badge": "Loaded"
+  "slot_loaded_badge": "Loaded",
+  "file_detail_title": "Print details",
+  "file_preview_3d": "3D Preview (G-code)",
+  "file_no_meta": "No metadata found in G-code file.",
+  "meta_time": "Time",
+  "meta_weight": "Weight",
+  "meta_material": "Material",
+  "meta_layer": "Layer",
+  "meta_temps": "Temperatures",
+  "meta_height": "Height",
+  "meta_nozzle": "Nozzle",
+  "meta_size": "Size"
 }

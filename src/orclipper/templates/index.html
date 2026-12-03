@@ -134,7 +134,7 @@
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button type="button" id="pCamToggleBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;" data-i18n="printer_cam">Kamera</button>
-        <button type="button" id="pPreheatBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;" data-i18n="printer_preheat">Preheat</button>
+        <button type="button" id="pPreheatBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;" data-i18n="printer_preheat">Grzanie</button>
         <button type="button" id="pToolsBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;" data-i18n="printer_tools">Narzędzia</button>
         <button type="button" id="pFilesBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;" data-i18n="printer_files">Pliki</button>
         <button type="button" id="pFwRestartBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;border-color:#ff9f0a;color:#ffd60a;display:none;" data-i18n="printer_fw_restart">FW Restart</button>
@@ -419,6 +419,7 @@
       statusBox.className = 'status ' + type;
       statusBox.textContent = window.t ? window.t(msg, vars) : msg;
     }
+    window.setStatus = setStatus;
     statusBox.addEventListener('click', () => { statusBox.className = 'status'; });
 
     function syncFilamentToSlot() {
@@ -804,6 +805,47 @@
     layerSlider.addEventListener('input', () => {
       updateGcodeLayers(parseInt(layerSlider.value, 10));
     });
+    window.previewPrinterGcode = async function(filename, sizeMb, metaSummary, forcePreview = false) {
+      const gWrap = document.getElementById('gcodeViewerWrap');
+      gWrap.style.display = 'block';
+      postSliceActions.style.display = 'none';
+      plateTabs.style.display = 'none';
+      document.getElementById('gcodeStats').textContent = metaSummary || filename;
+      if (!gcodeViewer) gcodeViewer = createViewer(document.getElementById('gcodeCanvas'));
+      gWrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+      const sz = Number(sizeMb || 0);
+      if (!forcePreview && sz > 30) {
+        gcodeViewer.clear();
+        layerBar.style.display = 'none';
+        largeGcodeBar.style.display = 'flex';
+        if (sz > 200) {
+          largeGcodeBar.innerHTML = `<span>${window.t ? window.t('gcode_too_large', { size: sz }) : `Plik G-code ma ${sz} MB (powyżej limitu podglądu 200 MB).`}</span>`;
+        } else {
+          largeGcodeBar.innerHTML = `<span>${window.t ? window.t('gcode_large_prompt', { size: sz }) : `Plik G-code jest duży (${sz} MB). Wygenerować podgląd 3D?`}</span><button type="button" id="forcePrinterPreviewBtn" class="btn-secondary">${window.t ? window.t('btn_generate_preview') : 'Wygeneruj podgląd 3D'}</button>`;
+          document.getElementById('forcePrinterPreviewBtn')?.addEventListener('click', () => window.previewPrinterGcode(filename, sizeMb, metaSummary, true));
+        }
+        return;
+      }
+
+      largeGcodeBar.style.display = 'none';
+      gcodeViewer.clear();
+      layerBar.style.display = 'none';
+      setStatus('info', 'status_loading_gcode', { size: sz || '?' });
+      try {
+        const res = await fetch(`/api/printer/gcodes/raw?filename=${encodeURIComponent(filename)}`);
+        if (!res.ok) throw new Error(res.statusText);
+        const gcodeText = await res.text();
+        const gObj = new GCodeLoader().parse(gcodeText);
+        gObj.rotation.x = -Math.PI / 2;
+        gcodeViewer.clear();
+        gcodeViewer.fitObject(gObj);
+        setupLayerSlider(gObj);
+        setStatus('ok', 'status_plate_loaded', { prefix: '', file: filename, meta: metaSummary ? ` (${metaSummary})` : '' });
+      } catch (err) {
+        setStatus('err', 'status_connection_error', { error: err.message });
+      }
+    };
 
     fileInput.addEventListener('change', async () => {
       initDims(null);
@@ -1561,6 +1603,20 @@
 })();
 </script>
 
+  <div id="fileDetailModal" class="modal-bg" style="z-index:60;">
+    <div class="modal" style="max-width:440px;">
+      <h3 id="fileDetailTitle" data-i18n="file_detail_title" style="word-break:break-word;">Szczegóły wydruku</h3>
+      <div id="fileDetailThumbWrap" style="display:none;margin:10px 0;background:#141417;border:1px solid #2c2c2e;border-radius:10px;padding:8px;text-align:center;">
+        <img id="fileDetailThumb" alt="Miniatura" style="max-width:100%;max-height:190px;object-fit:contain;border-radius:6px;">
+      </div>
+      <div id="fileDetailMeta" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0;font-size:13px;"></div>
+      <button type="button" id="fileDetail3dBtn" class="btn-secondary" style="margin-top:4px;min-height:40px;" data-i18n="file_preview_3d">Podgląd 3D (G-code)</button>
+      <div class="actions">
+        <button type="button" id="fileDetailCloseBtn" class="btn-secondary" data-i18n="btn_close">Zamknij</button>
+        <button type="button" id="fileDetailPrintBtn" class="btn-danger" data-i18n="btn_print_now">Drukuj teraz</button>
+      </div>
+    </div>
+  </div>
   <div id="filesModal" class="modal-bg">
     <div class="modal" style="max-width:480px;">
       <h3 data-i18n="files_modal_title">Pliki G-code na drukarce</h3>
@@ -1573,7 +1629,7 @@
       <h3 data-i18n="tools_modal_title">Narzędzia drukarki</h3>
       <label style="margin-top:8px;" data-i18n="tools_motion">Ruch i Z-offset</label>
       <div class="actions" style="margin-top:6px;">
-        <button type="button" id="toolHomeBtn" class="btn-secondary" data-i18n="tools_home">Home All (G28)</button>
+        <button type="button" id="toolHomeBtn" class="btn-secondary" data-i18n="tools_home">Bazuj osie (G28)</button>
         <div style="display:flex;align-items:center;justify-content:center;background:#141417;border:1px solid #333;border-radius:10px;font-size:13px;color:#ccc;min-height:44px;">
           Z-offset: <strong id="toolZVal" style="margin-left:4px;color:#fff;">0.000 mm</strong>
         </div>
@@ -1585,8 +1641,8 @@
       <label style="margin-top:14px;" data-i18n="tools_filament">Filament / Box</label>
       <select id="toolSlotSelect" style="margin-top:6px;font-size:13px;padding:10px;"></select>
       <div class="actions" style="margin-top:8px;">
-        <button type="button" id="toolLoadBtn" class="btn-secondary" data-i18n="tools_load">Load (załaduj)</button>
-        <button type="button" id="toolUnloadBtn" class="btn-secondary" data-i18n="tools_unload">Unload (wysuń)</button>
+        <button type="button" id="toolLoadBtn" class="btn-secondary" data-i18n="tools_load">Załaduj</button>
+        <button type="button" id="toolUnloadBtn" class="btn-secondary" data-i18n="tools_unload">Wysuń</button>
       </div>
       <button type="button" id="toolsCloseBtn" class="btn-secondary" style="margin-top:14px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
     </div>
@@ -1605,7 +1661,7 @@
         <button type="button" class="btn-secondary preheat-opt" data-preset="pla" style="margin:0;padding:10px;">PLA<br><span style="font-size:11px;color:#aeaeb2;font-weight:400;">210° / 55°</span></button>
         <button type="button" class="btn-secondary preheat-opt" data-preset="petg" style="margin:0;padding:10px;">PETG<br><span style="font-size:11px;color:#aeaeb2;font-weight:400;">240° / 75°</span></button>
         <button type="button" class="btn-secondary preheat-opt" data-preset="abs" style="margin:0;padding:10px;">ABS / ASA<br><span style="font-size:11px;color:#aeaeb2;font-weight:400;">260° / 100°</span></button>
-        <button type="button" class="btn-secondary preheat-opt" data-preset="cooldown" style="margin:0;padding:10px;border-color:#0a84ff;color:#9cd0ff;"><span data-i18n="preheat_cooldown">Cooldown</span><br><span style="font-size:11px;color:#aeaeb2;font-weight:400;">0° / 0°</span></button>
+        <button type="button" class="btn-secondary preheat-opt" data-preset="cooldown" style="margin:0;padding:10px;border-color:#0a84ff;color:#9cd0ff;"><span data-i18n="preheat_cooldown">Chłodzenie</span><br><span style="font-size:11px;color:#aeaeb2;font-weight:400;">0° / 0°</span></button>
       </div>
       <button type="button" id="preheatCancelBtn" class="btn-secondary" style="margin-top:4px;" data-i18n="btn_cancel">Anuluj</button>
     </div>
@@ -2107,11 +2163,111 @@
   document.getElementById("toolLoadBtn")?.addEventListener("click", () => runPrinterAction("load_slot"));
   document.getElementById("toolUnloadBtn")?.addEventListener("click", () => runPrinterAction("unload_slot"));
 
-  // --- Pliki G-code na drukarce ---
+  // --- Pliki G-code na drukarce (z podglądem i parametrami) ---
   const filesModal = document.getElementById("filesModal");
   const filesList = document.getElementById("printerFilesList");
+  const detailModal = document.getElementById("fileDetailModal");
+  const detailTitle = document.getElementById("fileDetailTitle");
+  const detailThumbWrap = document.getElementById("fileDetailThumbWrap");
+  const detailThumb = document.getElementById("fileDetailThumb");
+  const detailMeta = document.getElementById("fileDetailMeta");
+  const detail3dBtn = document.getElementById("fileDetail3dBtn");
+  const detailCloseBtn = document.getElementById("fileDetailCloseBtn");
+  const detailPrintBtn = document.getElementById("fileDetailPrintBtn");
+  let activeDetailFile = null;
+
   document.getElementById("filesCloseBtn")?.addEventListener("click", () => filesModal?.classList.remove("open"));
   filesModal?.addEventListener("click", (e) => { if (e.target === filesModal) filesModal.classList.remove("open"); });
+  detailCloseBtn?.addEventListener("click", () => detailModal?.classList.remove("open"));
+  detailModal?.addEventListener("click", (e) => { if (e.target === detailModal) detailModal.classList.remove("open"); });
+
+  function fmtDur(sec) {
+    const s = Math.round(Number(sec) || 0);
+    if (s <= 0) return "";
+    const h = Math.floor(s / 3600);
+    const m = Math.floor((s % 3600) / 60);
+    return h > 0 ? `${h}h ${m}m` : (m > 0 ? `${m}m` : `${s}s`);
+  }
+
+  async function openFileDetail(path, sizeMb) {
+    activeDetailFile = { path, sizeMb, summary: "" };
+    detailTitle.textContent = path;
+    detailThumbWrap.style.display = "none";
+    detailThumb.src = "";
+    detailMeta.innerHTML = '<div style="grid-column:1/-1;color:#888;">...</div>';
+    detailModal?.classList.add("open");
+
+    try {
+      const r = await fetch(`/api/printer/gcodes/metadata?filename=${encodeURIComponent(path)}`);
+      const m = await r.json();
+      if (!r.ok) throw new Error(m.detail || r.statusText);
+
+      if (m.thumbnail_url) {
+        detailThumb.onload = () => { detailThumbWrap.style.display = "block"; };
+        detailThumb.onerror = () => { detailThumbWrap.style.display = "none"; };
+        detailThumb.src = m.thumbnail_url;
+      }
+
+      const tr = (k, fb) => (window.t ? window.t(k) : fb);
+      const rows = [];
+      const dur = fmtDur(m.estimated_time);
+      if (dur) rows.push([tr("meta_time", "Czas"), dur]);
+      if (m.filament_weight_total) rows.push([tr("meta_weight", "Waga"), `${Number(m.filament_weight_total).toFixed(1)} g`]);
+      else if (m.filament_total) rows.push([tr("meta_weight", "Waga"), `${(Number(m.filament_total) / 1000).toFixed(2)} m`]);
+      const mat = [m.filament_type, m.filament_name].filter(Boolean).join(" · ");
+      if (mat) rows.push([tr("meta_material", "Materiał"), mat]);
+      if (m.layer_height) rows.push([tr("meta_layer", "Warstwa"), `${m.layer_height} mm`]);
+      if (m.first_layer_extr_temp || m.first_layer_bed_temp) {
+        const tParts = [];
+        if (m.first_layer_extr_temp) tParts.push(`🔥 ${Math.round(m.first_layer_extr_temp)}°`);
+        if (m.first_layer_bed_temp) tParts.push(`🛏 ${Math.round(m.first_layer_bed_temp)}°`);
+        if (m.chamber_temp) tParts.push(`🌡 ${Math.round(m.chamber_temp)}°`);
+        rows.push([tr("meta_temps", "Temperatury"), tParts.join(" / ")]);
+      }
+      if (m.object_height) rows.push([tr("meta_height", "Wysokość"), `${Number(m.object_height).toFixed(1)} mm`]);
+      if (m.nozzle_diameter) rows.push([tr("meta_nozzle", "Dysza"), `${m.nozzle_diameter} mm`]);
+      rows.push([tr("meta_size", "Rozmiar"), `${m.size_mb ?? sizeMb} MB`]);
+
+      activeDetailFile.summary = [dur, m.filament_weight_total ? `${Number(m.filament_weight_total).toFixed(1)} g` : "", m.filament_type || ""].filter(Boolean).join(" · ");
+      detailMeta.innerHTML = "";
+      for (const [k, v] of rows) {
+        const cell = document.createElement("div");
+        cell.style.cssText = "background:#141417;border:1px solid #2c2c2e;border-radius:8px;padding:6px 8px;min-width:0;";
+        cell.innerHTML = `<div style="font-size:11px;color:#8e8e93;">${k}</div><div style="color:#eee;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${String(v).replaceAll('"', '&quot;')}">${v}</div>`;
+        detailMeta.appendChild(cell);
+      }
+    } catch {
+      detailMeta.innerHTML = `<div style="grid-column:1/-1;color:#aeaeb2;">${window.t ? window.t("file_no_meta") : "Brak metadanych w pliku G-code."}</div>`;
+    }
+  }
+
+  detail3dBtn?.addEventListener("click", () => {
+    if (!activeDetailFile) return;
+    detailModal?.classList.remove("open");
+    filesModal?.classList.remove("open");
+    if (window.previewPrinterGcode) {
+      window.previewPrinterGcode(activeDetailFile.path, activeDetailFile.sizeMb, activeDetailFile.summary);
+    }
+  });
+
+  detailPrintBtn?.addEventListener("click", async () => {
+    if (!activeDetailFile) return;
+    detailPrintBtn.disabled = true;
+    try {
+      const fd = new FormData();
+      fd.append("filename", activeDetailFile.path);
+      const pr = await fetch("/api/printer/gcodes/print", { method: "POST", body: fd });
+      if (!pr.ok) throw new Error(pr.statusText);
+      detailModal?.classList.remove("open");
+      filesModal?.classList.remove("open");
+      window.setStatus?.("ok", "status_sent_print", { file: activeDetailFile.path });
+      pollPrinter();
+    } catch (e) {
+      window.setStatus?.("err", "status_control_error", { error: e.message });
+    } finally {
+      detailPrintBtn.disabled = false;
+    }
+  });
 
   async function loadPrinterFiles() {
     if (!filesList) return;
@@ -2130,8 +2286,11 @@
         row.className = "queue-item";
         const info = document.createElement("div");
         info.className = "queue-item-info";
+        info.style.cursor = "pointer";
         info.title = f.path;
         info.innerHTML = `<strong>${f.path}</strong><span class="queue-item-meta">${f.size_mb} MB</span>`;
+        info.addEventListener("click", () => openFileDetail(f.path, f.size_mb));
+
         const acts = document.createElement("div");
         acts.className = "queue-item-actions";
 
@@ -2140,18 +2299,7 @@
         pBtn.className = "btn-danger";
         pBtn.style.cssText = "width:auto;margin:0;padding:4px 8px;font-size:12px;min-height:28px;";
         pBtn.textContent = window.t ? window.t("btn_print") : "Drukuj";
-        pBtn.addEventListener("click", async () => {
-          const msg = window.t ? window.t("files_confirm_print", { file: f.path }) : `Uruchomić wydruk ${f.path}?`;
-          if (!(await uiConfirm(msg, false))) return;
-          const fd = new FormData();
-          fd.append("filename", f.path);
-          const pr = await fetch("/api/printer/gcodes/print", { method: "POST", body: fd });
-          if (pr.ok) {
-            filesModal?.classList.remove("open");
-            setStatus("ok", "status_sent_print", { file: f.path });
-            pollPrinter();
-          }
-        });
+        pBtn.addEventListener("click", () => openFileDetail(f.path, f.size_mb));
 
         const dBtn = document.createElement("button");
         dBtn.type = "button";

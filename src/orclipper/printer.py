@@ -1,12 +1,13 @@
 import configparser
 import os
+import posixpath
 import re
 import shutil
 from urllib.parse import quote
 
 import requests
 from fastapi import APIRouter, Form, Query
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 
 from .config import JOBS_DIR, MOONRAKER_URL, SPOOLMAN_URL
 from .jobs import _nat_key
@@ -781,5 +782,104 @@ def api_slot_unassign(slot: int):
         from .spoolman_client import assign_spool_to_slot
         assign_spool_to_slot(slot, None)
         return {"status": "ok", "slot": slot}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+def _safe_gcode_relpath(raw_path: str) -> str | None:
+    rel = (raw_path or "").strip().lstrip("/")
+    if not rel:
+        return None
+    norm = posixpath.normpath(rel)
+    if norm.startswith("..") or "/../" in f"/{norm}/" or norm.startswith("/"):
+        return None
+    return norm
+
+
+@router.get("/api/printer/gcodes/metadata")
+def api_printer_gcode_metadata(filename: str = Query(...)):
+    if not MOONRAKER_URL:
+        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    clean = _safe_gcode_relpath(filename)
+    if not clean:
+        return JSONResponse({"status": "invalid_filename"}, status_code=400)
+    try:
+        r = requests.get(
+            f"{MOONRAKER_URL}/server/files/metadata",
+            params={"filename": clean},
+            timeout=5,
+        )
+        r.raise_for_status()
+        m = r.json().get("result") or {}
+        thumbs = m.get("thumbnails") or []
+        thumb_url = None
+        if thumbs:
+            best = max(thumbs, key=lambda t: int(t.get("width") or 0) * int(t.get("height") or 0))
+            rel_t = (best.get("relative_path") or "").strip()
+            if rel_t:
+                base_dir = posixpath.dirname(clean)
+                full_t = posixpath.join(base_dir, rel_t) if base_dir else rel_t
+                safe_t = _safe_gcode_relpath(full_t)
+                if safe_t:
+                    thumb_url = f"/api/printer/gcodes/thumb?path={quote(safe_t, safe='')}"
+        return {
+            "filename": clean,
+            "size_mb": round((m.get("size") or 0) / (1024 * 1024), 1),
+            "estimated_time": m.get("estimated_time"),
+            "filament_weight_total": m.get("filament_weight_total"),
+            "filament_total": m.get("filament_total"),
+            "filament_type": m.get("filament_type"),
+            "filament_name": m.get("filament_name"),
+            "layer_height": m.get("layer_height"),
+            "first_layer_height": m.get("first_layer_height"),
+            "first_layer_extr_temp": m.get("first_layer_extr_temp"),
+            "first_layer_bed_temp": m.get("first_layer_bed_temp"),
+            "chamber_temp": m.get("chamber_temp"),
+            "nozzle_diameter": m.get("nozzle_diameter"),
+            "object_height": m.get("object_height"),
+            "slicer": m.get("slicer"),
+            "thumbnail_url": thumb_url,
+        }
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.get("/api/printer/gcodes/thumb")
+def api_printer_gcode_thumb(path: str = Query(...)):
+    if not MOONRAKER_URL:
+        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    clean = _safe_gcode_relpath(path)
+    if not clean:
+        return JSONResponse({"status": "invalid_path"}, status_code=400)
+    try:
+        r = requests.get(
+            f"{MOONRAKER_URL}/server/files/gcodes/{quote(clean, safe='/')}",
+            timeout=5,
+        )
+        if not r.ok:
+            return JSONResponse({"status": "not_found"}, status_code=404)
+        return Response(
+            content=r.content,
+            media_type=r.headers.get("Content-Type", "image/png"),
+            headers={"Cache-Control": "public, max-age=300"},
+        )
+    except Exception:
+        return JSONResponse({"status": "not_found"}, status_code=404)
+
+
+@router.get("/api/printer/gcodes/raw")
+def api_printer_gcode_raw(filename: str = Query(...)):
+    if not MOONRAKER_URL:
+        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    clean = _safe_gcode_relpath(filename)
+    if not clean:
+        return JSONResponse({"status": "invalid_filename"}, status_code=400)
+    try:
+        r = requests.get(
+            f"{MOONRAKER_URL}/server/files/gcodes/{quote(clean, safe='/')}",
+            timeout=30,
+        )
+        r.raise_for_status()
+        return Response(content=r.content, media_type="text/plain; charset=utf-8")
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
