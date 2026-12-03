@@ -2,9 +2,10 @@ import configparser
 import os
 import re
 import shutil
+from urllib.parse import quote
 
 import requests
-from fastapi import APIRouter, Form
+from fastapi import APIRouter, Form, Query
 from fastapi.responses import JSONResponse
 
 from .config import JOBS_DIR, MOONRAKER_URL, SPOOLMAN_URL
@@ -384,7 +385,7 @@ def api_printer_status():
         return JSONResponse({"enabled": False}, status_code=200)
     try:
         chamber_obj = _detect_chamber_object()
-        q = "print_stats&display_status&extruder&heater_bed"
+        q = "print_stats&display_status&extruder&heater_bed&gcode_move"
         if chamber_obj:
             q += f"&{chamber_obj}"
         r = requests.get(f"{MOONRAKER_URL}/printer/objects/query?{q}", timeout=3)
@@ -403,9 +404,13 @@ def api_printer_status():
                 "target": round(ch.get("target") or 0, 1) if "target" in ch else None,
                 "heater": chamber_obj.split(" ", 1)[1] if is_heater else None,
             }
+        gm = st.get("gcode_move") or {}
+        homing = gm.get("homing_origin") or [0, 0, 0, 0]
+        z_off = round(float(homing[2]), 3) if len(homing) >= 3 else 0.0
         return {
             "enabled": True,
             "state": ps.get("state", "standby"),
+            "z_offset": z_off,
             "filename": ps.get("filename", ""),
             "print_duration": round(ps.get("print_duration") or 0),
             "progress": round((ds.get("progress") or 0) * 100, 1),
@@ -619,5 +624,156 @@ def api_printer_preheat(preset: str = Form(...)):
             timeout=5,
         ).raise_for_status()
         return {"status": "ok", "preset": preset}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.post("/api/printer/firmware-restart")
+def api_printer_firmware_restart():
+    if not MOONRAKER_URL:
+        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    try:
+        requests.post(f"{MOONRAKER_URL}/printer/firmware_restart", timeout=5).raise_for_status()
+        return {"status": "ok"}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.post("/api/printer/action")
+def api_printer_action(action: str = Form(...), slot: int = Form(0)):
+    if not MOONRAKER_URL:
+        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    try:
+        if action == "home":
+            script = "G28"
+        elif action == "z_up":
+            script = "SET_GCODE_OFFSET Z_ADJUST=0.02 MOVE=1"
+        elif action == "z_down":
+            script = "SET_GCODE_OFFSET Z_ADJUST=-0.02 MOVE=1"
+        elif action in ("load_slot", "unload_slot"):
+            r = requests.get(f"{MOONRAKER_URL}/printer/objects/query?extruder", timeout=3)
+            r.raise_for_status()
+            ext = (r.json().get("result", {}).get("status", {}) or {}).get("extruder") or {}
+            cur_t = float(ext.get("temperature") or 0)
+            slot_info = fetch_slots_info().get(int(slot), {}) if 0 <= int(slot) < 4 else {}
+            target_t = int(slot_info.get("extruder_temp") or 220)
+            lines = []
+            if cur_t < max(190, target_t - 15):
+                lines.append(f"M109 S{target_t}")
+            if action == "load_slot":
+                lines.append(f"T{int(slot)}")
+            else:
+                r_obj = requests.get(f"{MOONRAKER_URL}/printer/objects/list", timeout=3)
+                objs = r_obj.json().get("result", {}).get("objects", []) if r_obj.ok else []
+                macros = {o.split(" ", 1)[1].upper(): o.split(" ", 1)[1] for o in objs if o.startswith("gcode_macro ")}
+                if "UNLOAD_FILAMENT" in macros:
+                    lines.append(macros["UNLOAD_FILAMENT"])
+                else:
+                    lines.extend(["M83", "G92 E0", "G1 E-50 F300", "M82"])
+            script = "\n".join(lines)
+        else:
+            return JSONResponse({"status": "invalid_action"}, status_code=400)
+
+        requests.post(
+            f"{MOONRAKER_URL}/printer/gcode/script",
+            json={"script": script},
+            timeout=180 if action in ("load_slot", "unload_slot") else 10,
+        ).raise_for_status()
+        return {"status": "ok", "action": action}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.get("/api/printer/gcodes")
+def api_printer_gcodes():
+    if not MOONRAKER_URL:
+        return {"enabled": False, "files": []}
+    try:
+        r = requests.get(f"{MOONRAKER_URL}/server/files/list?root=gcodes", timeout=5)
+        r.raise_for_status()
+        items = r.json().get("result", []) or []
+        items.sort(key=lambda x: float(x.get("modified") or 0), reverse=True)
+        files = [
+            {
+                "path": it.get("path"),
+                "size_mb": round((it.get("size") or 0) / (1024 * 1024), 1),
+                "modified": int(it.get("modified") or 0),
+            }
+            for it in items[:25]
+            if it.get("path")
+        ]
+        return {"enabled": True, "files": files}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.post("/api/printer/gcodes/print")
+def api_printer_gcodes_print(filename: str = Form(...)):
+    if not MOONRAKER_URL:
+        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    try:
+        requests.post(
+            f"{MOONRAKER_URL}/printer/print/start",
+            json={"filename": filename},
+            timeout=10,
+        ).raise_for_status()
+        return {"status": "ok", "filename": filename}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.delete("/api/printer/gcodes")
+def api_printer_gcodes_delete(filename: str = Query(...)):
+    if not MOONRAKER_URL:
+        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    try:
+        enc = quote(filename, safe="/")
+        requests.delete(f"{MOONRAKER_URL}/server/files/gcodes/{enc}", timeout=10).raise_for_status()
+        return {"status": "ok", "filename": filename}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.get("/api/spoolman/spools")
+def api_spoolman_spools_list():
+    if not SPOOLMAN_URL:
+        return {"enabled": False, "spools": []}
+    try:
+        from .spoolman_client import list_all_spools_summary
+        return {"enabled": True, "spools": list_all_spools_summary()}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.patch("/api/spoolman/spools/{spool_id}")
+def api_spoolman_spool_patch(
+    spool_id: int,
+    remaining_weight: float | None = Form(None),
+    archived: bool | None = Form(None),
+):
+    if not SPOOLMAN_URL:
+        return JSONResponse({"status": "spoolman_not_configured"}, status_code=400)
+    try:
+        from .spoolman_client import update_spool
+        sp = update_spool(spool_id, remaining_weight=remaining_weight, archived=archived)
+        try:
+            api_sync_box()
+        except Exception:
+            pass
+        return {"status": "ok", "spool": sp}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.post("/api/slots/{slot}/unassign")
+def api_slot_unassign(slot: int):
+    if not SPOOLMAN_URL:
+        return JSONResponse({"status": "spoolman_not_configured"}, status_code=400)
+    if not (0 <= slot < 4):
+        return JSONResponse({"status": "invalid_slot"}, status_code=400)
+    try:
+        from .spoolman_client import assign_spool_to_slot
+        assign_spool_to_slot(slot, None)
+        return {"status": "ok", "slot": slot}
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)

@@ -225,3 +225,44 @@ def create_spool_from_external(
 
     weight = remaining_weight if (remaining_weight is not None and remaining_weight > 0) else ext.get("weight")
     return create_spool_and_assign(fil_id, slot, weight, price)
+
+
+def list_all_spools_summary() -> list[dict[str, Any]]:
+    assigned_slots = {str(i): i for i in range(1, SLOTS_COUNT + 1)}
+    out = []
+    for sp in fetch_spools():
+        fil = sp.get("filament") or {}
+        vendor = (fil.get("vendor") or {}).get("name") or ""
+        slot_raw = _parse_extra(sp.get("extra"), "slot")
+        slot_num = assigned_slots.get(slot_raw) if slot_raw else None
+        out.append({
+            "id": sp.get("id"),
+            "vendor": vendor,
+            "name": fil.get("name") or f"Spool #{sp.get('id')}",
+            "material": (fil.get("material") or "").upper(),
+            "color_hex": (fil.get("color_hex") or "").lstrip("#"),
+            "remaining_weight": round(sp.get("remaining_weight") or 0),
+            "initial_weight": round(sp.get("initial_weight") or fil.get("weight") or 0),
+            "slot": slot_num,
+        })
+    out.sort(key=lambda x: (x["slot"] is None, x["slot"] or 99, x["vendor"].lower(), x["name"].lower()))
+    return out
+
+
+def update_spool(
+    spool_id: int,
+    remaining_weight: Optional[float] = None,
+    archived: Optional[bool] = None,
+) -> dict[str, Any]:
+    if not SPOOLMAN_URL:
+        raise RuntimeError("SPOOLMAN_URL is not configured")
+    payload: dict[str, Any] = {}
+    if remaining_weight is not None:
+        payload["remaining_weight"] = max(0.0, float(remaining_weight))
+    if archived is not None:
+        payload["archived"] = bool(archived)
+        if archived:
+            payload["extra"] = {"slot": json.dumps("")}
+    resp = requests.patch(f"{SPOOLMAN_URL}/api/v1/spool/{int(spool_id)}", json=payload, timeout=5)
+    resp.raise_for_status()
+    return resp.json()

@@ -83,6 +83,8 @@
     .btn-secondary { background: #2c2c2e; border: 1px solid #444; }
     .btn-danger { background: #30d158; color: #000; }
     .actions { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 14px; }
+    .actions button, .cam-actions button { margin-top: 0; min-height: 44px; display: inline-flex; align-items: center; justify-content: center; border: 1px solid transparent; }
+    .actions .btn-secondary, .cam-actions .btn-secondary { border-color: #444; }
     .viewer-wrap { margin-top: 16px; border: 1px solid #2c2c2e; border-radius: 12px; overflow: hidden; background: #18181b; display: none; }
     .viewer-head { display: flex; justify-content: space-between; align-items: center; padding: 8px 12px; background: #222226; font-size: 13px; color: #bbb; }
     .viewer-canvas { width: 100%; height: 320px; display: block; touch-action: none; }
@@ -128,11 +130,14 @@
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
       <div style="display:flex;align-items:center;gap:8px;min-width:0;">
         <span id="pStateBadge" style="font-size:11px;font-weight:700;text-transform:uppercase;padding:3px 7px;border-radius:6px;background:#2c2c2e;color:#ddd;">—</span>
-        <span id="pTemps" style="display:inline-flex;gap:6px;align-items:center;font-size:13px;color:#ccc;white-space:nowrap;"><button type="button" id="pExtTempBtn" style="width:auto;margin:0;padding:3px 7px;font-size:12px;background:#222226;border:1px solid #333;border-radius:6px;color:#eee;" title="Ustaw temperaturę dyszy">🔥 —</button><button type="button" id="pBedTempBtn" style="width:auto;margin:0;padding:3px 7px;font-size:12px;background:#222226;border:1px solid #333;border-radius:6px;color:#eee;" title="Ustaw temperaturę stołu">🛏 —</button><button type="button" id="pChamberTempBtn" style="display:none;width:auto;margin:0;padding:3px 7px;font-size:12px;background:#222226;border:1px solid #333;border-radius:6px;color:#eee;" title="Komora">🌡 —</button></span>
+        <span id="pTemps" style="display:inline-flex;gap:6px;align-items:center;font-size:13px;color:#ccc;white-space:nowrap;"><button type="button" id="pExtTempBtn" style="width:auto;margin:0;padding:3px 7px;font-size:12px;background:#222226;border:1px solid #333;border-radius:6px;color:#eee;" title="Ustaw temperaturę dyszy" data-i18n-title="printer_ext_temp_title">🔥 —</button><button type="button" id="pBedTempBtn" style="width:auto;margin:0;padding:3px 7px;font-size:12px;background:#222226;border:1px solid #333;border-radius:6px;color:#eee;" title="Ustaw temperaturę stołu" data-i18n-title="printer_bed_temp_title">🛏 —</button><button type="button" id="pChamberTempBtn" style="display:none;width:auto;margin:0;padding:3px 7px;font-size:12px;background:#222226;border:1px solid #333;border-radius:6px;color:#eee;" title="Komora" data-i18n-title="printer_chamber_title">🌡 —</button></span>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button type="button" id="pCamToggleBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;" data-i18n="printer_cam">Kamera</button>
         <button type="button" id="pPreheatBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;" data-i18n="printer_preheat">Preheat</button>
+        <button type="button" id="pToolsBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;" data-i18n="printer_tools">Narzędzia</button>
+        <button type="button" id="pFilesBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;" data-i18n="printer_files">Pliki</button>
+        <button type="button" id="pFwRestartBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;border-color:#ff9f0a;color:#ffd60a;display:none;" data-i18n="printer_fw_restart">FW Restart</button>
         <button type="button" id="pPauseBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;display:none;" data-i18n="printer_pause">Pauza</button>
         <button type="button" id="pResumeBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;display:none;" data-i18n="printer_resume">Wznów</button>
         <button type="button" id="pCancelBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;color:#ffb4a9;display:none;" data-i18n="printer_cancel">Anuluj</button>
@@ -222,6 +227,7 @@
       <select id="slotSelect" name="slot" style="flex:1 1 auto;min-width:0;">__SLOT_OPTS__</select>
       <button type="button" id="syncBoxBtn" title="Zsynchronizuj wszystkie 4 sloty ze Spoolmana do Qidi Boxa" aria-label="Sync Box" style="width:42px;height:42px;flex:0 0 42px;margin:0;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;background:#222226;border:1px solid #333;color:#eee;cursor:pointer;" data-i18n-title="sync_box_title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 0-9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/><path d="M3 12a9 9 0 0 0 9 9 9.75 9.75 0 0 0 6.74-2.74L21 16"/><path d="M16 16h5v5"/></svg></button>
       <button type="button" id="addSpoolBtn" title="Dodaj nową szpulę i przypisz do slotu" aria-label="Dodaj szpulę" style="width:42px;height:42px;flex:0 0 42px;margin:0;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;background:#222226;border:1px solid #333;color:#eee;cursor:pointer;" data-i18n-title="spool_add_title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 5v14"/><path d="M5 12h14"/></svg></button>
+      <button type="button" id="manageSpoolsBtn" title="Magazyn szpul (waga, sloty, archiwum)" aria-label="Magazyn szpul" style="width:42px;height:42px;flex:0 0 42px;margin:0;padding:0;display:inline-flex;align-items:center;justify-content:center;border-radius:10px;background:#222226;border:1px solid #333;color:#eee;cursor:pointer;" data-i18n-title="spool_manage_title"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg></button>
     </div>
 
     <label data-i18n="filament_profile">Profil materiału</label>
@@ -419,7 +425,7 @@
       const opt = slotSelect.options[slotSelect.selectedIndex];
       const color = opt?.dataset?.color || '';
       slotColor.style.backgroundColor = color || '#2a2a2e';
-      slotColor.title = color ? `Kolor: ${color}` : 'Brak koloru w Spoolmanie';
+      slotColor.title = color ? (window.t ? window.t('slot_color_title', { color }) : `Kolor: ${color}`) : (window.t ? window.t('slot_no_color') : 'Brak koloru w Spoolmanie');
       const mat = (opt?.dataset?.material || '').toUpperCase().trim();
       if (!mat) return;
       const candidates = [mat];
@@ -656,6 +662,7 @@
         if (nz / len < -0.76) overhangArea += 0.5 * len;
       }
       if (overhangArea >= 25) {
+        overhangHint.dataset.area = String(Math.round(overhangArea));
         overhangHint.textContent = window.t ? window.t('overhang_hint', { area: Math.round(overhangArea) }) : `⚠ Wykryto duże nawisy (~${Math.round(overhangArea)} mm²) — rozważ włączenie podpór (Tree).`;
         overhangHint.style.display = 'block';
       } else {
@@ -673,7 +680,7 @@
       const plates = (currentJob && currentJob.plates) || [];
       if (plates.length <= 1) {
         plateTabs.style.display = 'none';
-      if (overhangHint) overhangHint.style.display = 'none';
+      if (overhangHint) { overhangHint.style.display = 'none'; delete overhangHint.dataset.area; }
         plateTabs.innerHTML = '';
         return;
       }
@@ -722,9 +729,9 @@
         layerBar.style.display = 'none';
         largeGcodeBar.style.display = 'flex';
         if (sizeMb > 200) {
-          largeGcodeBar.innerHTML = `<span>Plik G-code ma <strong>${sizeMb} MB</strong> (powyżej limitu podglądu 200 MB). Możesz go od razu wysłać na drukarkę.</span>`;
+          largeGcodeBar.innerHTML = `<span>${window.t ? window.t('gcode_too_large', { size: sizeMb }) : `Plik G-code ma ${sizeMb} MB (powyżej limitu podglądu 200 MB). Możesz go od razu wysłać na drukarkę.`}</span>`;
         } else {
-          largeGcodeBar.innerHTML = `<span>Plik G-code jest duży (<strong>${sizeMb} MB</strong>). Wygenerować podgląd 3D?</span><button type="button" id="forcePreviewBtn" class="btn-secondary">Wygeneruj podgląd 3D</button>`;
+          largeGcodeBar.innerHTML = `<span>${window.t ? window.t('gcode_large_prompt', { size: sizeMb }) : `Plik G-code jest duży (${sizeMb} MB). Wygenerować podgląd 3D?`}</span><button type="button" id="forcePreviewBtn" class="btn-secondary">${window.t ? window.t('btn_generate_preview') : 'Wygeneruj podgląd 3D'}</button>`;
           document.getElementById('forcePreviewBtn').addEventListener('click', () => loadPlate(pl.index, true));
         }
         setStatus('ok', 'status_plate_loaded', { prefix, file: pl.file, meta: meta ? ` (${meta})` : '' });
@@ -1151,11 +1158,11 @@
       const filTxt = filamentSelect.options[filamentSelect.selectedIndex].textContent;
       const procTxt = processSelect.options[processSelect.selectedIndex].textContent;
       modalSummary.innerHTML =
-        `<b>Plik:</b> ${currentJob.file}<br>` +
-        `<b>Slot:</b> ${slotTxt}<br>` +
-        `<b>Filament:</b> ${filTxt}<br>` +
-        `<b>Proces:</b> ${procTxt}` +
-        (currentJob.est_time ? `<br><b>Czas:</b> ${currentJob.est_time}` : '');
+        `<b>${window.t ? window.t('summary_file') : 'Plik'}:</b> ${currentJob.file}<br>` +
+        `<b>${window.t ? window.t('summary_slot') : 'Slot'}:</b> ${slotTxt}<br>` +
+        `<b>${window.t ? window.t('summary_filament') : 'Filament'}:</b> ${filTxt}<br>` +
+        `<b>${window.t ? window.t('summary_process') : 'Proces'}:</b> ${procTxt}` +
+        (currentJob.est_time ? `<br><b>${window.t ? window.t('summary_time') : 'Czas'}:</b> ${currentJob.est_time}` : '');
       confirmModal.classList.add('open');
     });
 
@@ -1293,6 +1300,7 @@
         el.title = t(el.dataset.i18nTitle);
       });
       document.dispatchEvent(new CustomEvent('orclipper:i18n-changed'));
+      const ovEl = document.getElementById('overhangHint'); if (ovEl && ovEl.dataset.area) ovEl.textContent = t('overhang_hint', { area: ovEl.dataset.area });
       const sw = document.getElementById('langSwitch');
       if (sw) sw.value = lang;
     }
@@ -1352,7 +1360,7 @@
     }
 
     if (mat) {
-      warnEl.textContent = "⚠ Brak dopasowanego profilu dla materiału " + mat + " — wybierz profil ręcznie.";
+      warnEl.textContent = window.t ? window.t("filament_no_match", { material: mat }) : ("⚠ Brak dopasowanego profilu dla materiału " + mat + " — wybierz profil ręcznie.");
       warnEl.style.display = "block";
     } else {
       warnEl.style.display = "none";
@@ -1553,6 +1561,42 @@
 })();
 </script>
 
+  <div id="filesModal" class="modal-bg">
+    <div class="modal" style="max-width:480px;">
+      <h3 data-i18n="files_modal_title">Pliki G-code na drukarce</h3>
+      <div id="printerFilesList" style="display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow-y:auto;margin:12px 0;"></div>
+      <button type="button" id="filesCloseBtn" class="btn-secondary" style="margin-top:4px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
+    </div>
+  </div>
+  <div id="toolsModal" class="modal-bg">
+    <div class="modal" style="max-width:380px;">
+      <h3 data-i18n="tools_modal_title">Narzędzia drukarki</h3>
+      <label style="margin-top:8px;" data-i18n="tools_motion">Ruch i poziomowanie</label>
+      <div class="actions" style="margin-top:6px;">
+        <button type="button" id="toolHomeBtn" class="btn-secondary" data-i18n="tools_home">Home All (G28)</button>
+        <div style="display:flex;align-items:center;justify-content:center;background:#141417;border:1px solid #333;border-radius:10px;font-size:13px;color:#ccc;min-height:44px;">
+          Z: <strong id="toolZVal" style="margin-left:4px;color:#fff;">0.000 mm</strong>
+        </div>
+      </div>
+      <div class="actions" style="margin-top:8px;">
+        <button type="button" id="toolZDownBtn" class="btn-secondary">Z -0.02 mm</button>
+        <button type="button" id="toolZUpBtn" class="btn-secondary">Z +0.02 mm</button>
+      </div>
+      <label style="margin-top:14px;" data-i18n="tools_filament">Filament / Box (wybrany slot)</label>
+      <div class="actions" style="margin-top:6px;">
+        <button type="button" id="toolLoadBtn" class="btn-secondary" data-i18n="tools_load">Load (załaduj)</button>
+        <button type="button" id="toolUnloadBtn" class="btn-secondary" data-i18n="tools_unload">Unload (wysuń)</button>
+      </div>
+      <button type="button" id="toolsCloseBtn" class="btn-secondary" style="margin-top:14px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
+    </div>
+  </div>
+  <div id="inventoryModal" class="modal-bg">
+    <div class="modal" style="max-width:520px;">
+      <h3 data-i18n="inv_modal_title">Magazyn szpul (Spoolman)</h3>
+      <div id="invList" style="display:flex;flex-direction:column;gap:8px;max-height:60vh;overflow-y:auto;margin:12px 0;"></div>
+      <button type="button" id="invCloseBtn" class="btn-secondary" style="margin-top:4px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
+    </div>
+  </div>
   <div id="preheatModal" class="modal-bg">
     <div class="modal" style="max-width:340px;">
       <h3 data-i18n="preheat_modal_title">Szybkie grzanie</h3>
@@ -1572,7 +1616,17 @@
       <input type="number" id="tempInput" min="0" max="320" step="1" placeholder="°C">
       <div class="actions">
         <button type="button" id="tempCancelBtn" class="btn-secondary" data-i18n="btn_cancel">Anuluj</button>
-        <button type="button" id="tempApplyBtn" class="btn-primary" style="margin-top:0;" data-i18n="temp_apply">Ustaw</button>
+        <button type="button" id="tempApplyBtn" class="btn-primary" data-i18n="temp_apply">Ustaw</button>
+      </div>
+    </div>
+  </div>
+  <div id="actionConfirmModal" class="modal-bg">
+    <div class="modal" style="max-width:360px;">
+      <h3 id="actionConfirmTitle" data-i18n="confirm_action_title">Potwierdź akcję</h3>
+      <p id="actionConfirmMsg"></p>
+      <div class="actions">
+        <button type="button" id="actionConfirmCancel" class="btn-secondary" data-i18n="btn_cancel">Anuluj</button>
+        <button type="button" id="actionConfirmOk" class="btn-danger" data-i18n="btn_confirm">Potwierdź</button>
       </div>
     </div>
   </div>
@@ -1585,7 +1639,7 @@
       </div>
       <div id="spoolPaneNew">
         <label style="margin-top:4px;" data-i18n="spool_search">Szukaj w bazie (marka / nazwa / materiał)</label>
-        <input type="text" id="spoolSearch" placeholder="np. SUNLU PLA+">
+        <input type="text" id="spoolSearch" placeholder="np. SUNLU PLA+" data-i18n-placeholder="spool_search_placeholder">
         <label data-i18n="spool_filament">Filament (SpoolmanDB)</label>
         <select id="spoolFilSelect"></select>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
@@ -1681,6 +1735,10 @@
       pauseBtn.style.display = st === "printing" ? "" : "none";
       resumeBtn.style.display = st === "paused" ? "" : "none";
       cancelBtn.style.display = active ? "" : "none";
+      const fwBtn = document.getElementById("pFwRestartBtn");
+      if (fwBtn) fwBtn.style.display = (st === "shutdown" || st === "error") ? "" : "none";
+      const zVal = document.getElementById("toolZVal");
+      if (zVal && typeof d.z_offset === "number") zVal.textContent = `${d.z_offset >= 0 ? "+" : ""}${d.z_offset.toFixed(3)} mm`;
     } catch {}
   }
 
@@ -1718,7 +1776,7 @@
       b.type = "button";
       b.className = "btn-secondary";
       b.style.cssText = "width:auto;margin:0;padding:6px 10px;font-size:12px;";
-      b.textContent = pv === 0 ? "Off (0°)" : `${pv}°C`;
+      b.textContent = pv === 0 ? (window.t ? window.t('temp_off') : 'Off (0°)') : `${pv}°C`;
       b.addEventListener("click", () => applyTemp(heater, pv));
       tempPresets.appendChild(b);
     }
@@ -1732,7 +1790,7 @@
   tempApplyBtn?.addEventListener("click", () => applyTemp(activeHeater, parseFloat(tempInput.value)));
   tempInput?.addEventListener("keydown", (e) => { if (e.key === "Enter") { e.preventDefault(); applyTemp(activeHeater, parseFloat(tempInput.value)); } });
 
-  extBtn?.addEventListener("click", () => openTempModal("extruder", lastExtTarget, "🔥 Extruder", 320, [0, 180, 200, 220, 240, 260]));
+  extBtn?.addEventListener("click", () => openTempModal("extruder", lastExtTarget, window.t ? window.t("heater_extruder") : "🔥 Extruder", 320, [0, 180, 200, 220, 240, 260]));
 
   const preheatBtn = document.getElementById("pPreheatBtn");
   const preheatModal = document.getElementById("preheatModal");
@@ -1754,26 +1812,56 @@
       }
     });
   });
-  bedBtn?.addEventListener("click", () => openTempModal("heater_bed", lastBedTarget, "🛏 Bed", 120, [0, 55, 60, 70, 80, 100]));
+  bedBtn?.addEventListener("click", () => openTempModal("heater_bed", lastBedTarget, window.t ? window.t("heater_bed") : "🛏 Bed", 120, [0, 55, 60, 70, 80, 100]));
   chBtn?.addEventListener("click", () => {
-    if (chamberHeaterName) openTempModal(chamberHeaterName, lastChamberTarget, "🌡 Chamber", 70, [0, 40, 50, 60]);
+    if (chamberHeaterName) openTempModal(chamberHeaterName, lastChamberTarget, window.t ? window.t("heater_chamber") : "🌡 Chamber", 70, [0, 40, 50, 60]);
   });
 
-  async function sendControl(action, confirmMsg) {
-    if (confirmMsg && !window.confirm(confirmMsg)) return;
+  function uiConfirm(msg, danger = false) {
+    const m = document.getElementById("actionConfirmModal");
+    const msgEl = document.getElementById("actionConfirmMsg");
+    const okBtn = document.getElementById("actionConfirmOk");
+    const cancelBtn = document.getElementById("actionConfirmCancel");
+    if (!m || !msgEl || !okBtn || !cancelBtn) return Promise.resolve(false);
+    msgEl.textContent = msg;
+    okBtn.style.background = danger ? "#ff453a" : "#30d158";
+    okBtn.style.color = danger ? "#fff" : "#000";
+    m.classList.add("open");
+    return new Promise((resolve) => {
+      const cleanup = (res) => {
+        m.classList.remove("open");
+        okBtn.removeEventListener("click", onOk);
+        cancelBtn.removeEventListener("click", onCancel);
+        m.removeEventListener("click", onBg);
+        resolve(res);
+      };
+      const onOk = () => cleanup(true);
+      const onCancel = () => cleanup(false);
+      const onBg = (e) => { if (e.target === m) cleanup(false); };
+      okBtn.addEventListener("click", onOk);
+      cancelBtn.addEventListener("click", onCancel);
+      m.addEventListener("click", onBg);
+    });
+  }
+
+  async function sendControl(action, confirmKey) {
+    if (confirmKey) {
+      const msg = window.t ? window.t(confirmKey) : confirmKey;
+      if (!(await uiConfirm(msg, true))) return;
+    }
     try {
       const r = await fetch(`/api/printer/control/${action}`, { method: "POST" });
       if (!r.ok) throw new Error(r.statusText);
       pollPrinter();
     } catch (e) {
-      console.error("Control error:", e);
+      setStatus("err", "status_control_error", { error: e.message });
     }
   }
 
   pauseBtn?.addEventListener("click", () => sendControl("pause"));
   resumeBtn?.addEventListener("click", () => sendControl("resume"));
-  cancelBtn?.addEventListener("click", () => sendControl("cancel", window.t ? window.t("printer_confirm_cancel") : "Anulować bieżący wydruk?"));
-  estopBtn?.addEventListener("click", () => sendControl("estop", window.t ? window.t("printer_confirm_estop") : "WYŁĄCZENIE AWARYJNE (E-Stop)? Drukarka natychmiast zatrzyma silniki i grzałki."));
+  cancelBtn?.addEventListener("click", () => sendControl("cancel", "printer_confirm_cancel"));
+  estopBtn?.addEventListener("click", () => sendControl("estop", "printer_confirm_estop"));
 
   camToggle?.addEventListener("click", () => {
     const open = camWrap.style.display !== "none";
@@ -1906,11 +1994,216 @@
       modal.classList.remove("open");
       window.location.reload();
     } catch (e) {
-      alert("Błąd zapisu szpuli: " + e.message);
+      setStatus("err", "status_spool_save_error", { error: e.message });
     } finally {
       saveSpoolBtn.disabled = false;
     }
   });
+
+  // --- Firmware Restart ---
+  document.getElementById("pFwRestartBtn")?.addEventListener("click", async () => {
+    const msg = window.t ? window.t("printer_confirm_fw") : "Uruchomić ponownie firmware Klippera (FIRMWARE_RESTART)?";
+    if (!(await uiConfirm(msg, false))) return;
+    try {
+      const r = await fetch("/api/printer/firmware-restart", { method: "POST" });
+      if (!r.ok) throw new Error(r.statusText);
+      setStatus("info", "status_fw_restarting");
+      setTimeout(pollPrinter, 3000);
+    } catch (e) {
+      setStatus("err", "status_control_error", { error: e.message });
+    }
+  });
+
+  // --- Narzędzia drukarki (Home, Z-offset, Load/Unload) ---
+  const toolsModal = document.getElementById("toolsModal");
+  document.getElementById("pToolsBtn")?.addEventListener("click", () => toolsModal?.classList.add("open"));
+  document.getElementById("toolsCloseBtn")?.addEventListener("click", () => toolsModal?.classList.remove("open"));
+  toolsModal?.addEventListener("click", (e) => { if (e.target === toolsModal) toolsModal.classList.remove("open"); });
+
+  async function runPrinterAction(action) {
+    const slotVal = document.getElementById("slotSelect")?.value || "0";
+    setStatus("info", "status_action_running");
+    try {
+      const fd = new FormData();
+      fd.append("action", action);
+      fd.append("slot", slotVal);
+      const r = await fetch("/api/printer/action", { method: "POST", body: fd });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || r.statusText);
+      setStatus("ok", "status_action_done");
+      pollPrinter();
+    } catch (e) {
+      setStatus("err", "status_control_error", { error: e.message });
+    }
+  }
+  document.getElementById("toolHomeBtn")?.addEventListener("click", () => runPrinterAction("home"));
+  document.getElementById("toolZDownBtn")?.addEventListener("click", () => runPrinterAction("z_down"));
+  document.getElementById("toolZUpBtn")?.addEventListener("click", () => runPrinterAction("z_up"));
+  document.getElementById("toolLoadBtn")?.addEventListener("click", () => runPrinterAction("load_slot"));
+  document.getElementById("toolUnloadBtn")?.addEventListener("click", () => runPrinterAction("unload_slot"));
+
+  // --- Pliki G-code na drukarce ---
+  const filesModal = document.getElementById("filesModal");
+  const filesList = document.getElementById("printerFilesList");
+  document.getElementById("filesCloseBtn")?.addEventListener("click", () => filesModal?.classList.remove("open"));
+  filesModal?.addEventListener("click", (e) => { if (e.target === filesModal) filesModal.classList.remove("open"); });
+
+  async function loadPrinterFiles() {
+    if (!filesList) return;
+    filesList.innerHTML = '<div style="color:#888;font-size:13px;">...</div>';
+    try {
+      const r = await fetch("/api/printer/gcodes");
+      const d = await r.json();
+      const arr = d.files || [];
+      filesList.innerHTML = "";
+      if (!arr.length) {
+        filesList.innerHTML = `<div style="color:#888;font-size:13px;">${window.t ? window.t("files_empty") : "Brak plików G-code"}</div>`;
+        return;
+      }
+      for (const f of arr) {
+        const row = document.createElement("div");
+        row.className = "queue-item";
+        const info = document.createElement("div");
+        info.className = "queue-item-info";
+        info.title = f.path;
+        info.innerHTML = `<strong>${f.path}</strong><span class="queue-item-meta">${f.size_mb} MB</span>`;
+        const acts = document.createElement("div");
+        acts.className = "queue-item-actions";
+
+        const pBtn = document.createElement("button");
+        pBtn.type = "button";
+        pBtn.className = "btn-danger";
+        pBtn.style.cssText = "width:auto;margin:0;padding:4px 8px;font-size:12px;min-height:28px;";
+        pBtn.textContent = window.t ? window.t("btn_print") : "Drukuj";
+        pBtn.addEventListener("click", async () => {
+          const msg = window.t ? window.t("files_confirm_print", { file: f.path }) : `Uruchomić wydruk ${f.path}?`;
+          if (!(await uiConfirm(msg, false))) return;
+          const fd = new FormData();
+          fd.append("filename", f.path);
+          const pr = await fetch("/api/printer/gcodes/print", { method: "POST", body: fd });
+          if (pr.ok) {
+            filesModal?.classList.remove("open");
+            setStatus("ok", "status_sent_print", { file: f.path });
+            pollPrinter();
+          }
+        });
+
+        const dBtn = document.createElement("button");
+        dBtn.type = "button";
+        dBtn.className = "queue-del";
+        dBtn.style.cssText = "width:28px;height:28px;";
+        dBtn.textContent = "✕";
+        dBtn.addEventListener("click", async () => {
+          const msg = window.t ? window.t("files_confirm_del", { file: f.path }) : `Usunąć plik ${f.path}?`;
+          if (!(await uiConfirm(msg, true))) return;
+          const dr = await fetch(`/api/printer/gcodes?filename=${encodeURIComponent(f.path)}`, { method: "DELETE" });
+          if (dr.ok) loadPrinterFiles();
+        });
+
+        acts.append(pBtn, dBtn);
+        row.append(info, acts);
+        filesList.appendChild(row);
+      }
+    } catch {
+      filesList.innerHTML = '<div style="color:#ff9c9c;font-size:13px;">Error</div>';
+    }
+  }
+  document.getElementById("pFilesBtn")?.addEventListener("click", () => {
+    filesModal?.classList.add("open");
+    loadPrinterFiles();
+  });
+
+  // --- Magazyn szpul (waga, sloty, archiwizacja) ---
+  const invBtn = document.getElementById("manageSpoolsBtn");
+  const invModal = document.getElementById("inventoryModal");
+  const invList = document.getElementById("invList");
+  if (invBtn && !window.HAS_SPOOLMAN) invBtn.style.display = "none";
+  document.getElementById("invCloseBtn")?.addEventListener("click", () => invModal?.classList.remove("open"));
+  invModal?.addEventListener("click", (e) => { if (e.target === invModal) invModal.classList.remove("open"); });
+
+  async function loadInventory() {
+    if (!invList) return;
+    invList.innerHTML = '<div style="color:#888;font-size:13px;">...</div>';
+    try {
+      const r = await fetch("/api/spoolman/spools");
+      const d = await r.json();
+      const spools = d.spools || [];
+      invList.innerHTML = "";
+      for (const s of spools) {
+        const card = document.createElement("div");
+        card.style.cssText = "padding:8px 10px;background:#26262a;border:1px solid #3a3a3f;border-radius:10px;display:flex;flex-direction:column;gap:6px;";
+        const top = document.createElement("div");
+        top.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
+        const dot = s.color_hex ? `<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#${s.color_hex};border:1px solid #555;margin-right:6px;vertical-align:middle;"></span>` : "";
+        const slotBadge = s.slot ? `<span style="font-size:11px;padding:2px 6px;border-radius:6px;background:#0a84ff;color:#fff;font-weight:700;">Slot ${s.slot}</span>` : "";
+        top.innerHTML = `<div style="font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${dot}<strong>${s.vendor ? s.vendor + " " : ""}${s.name}</strong> <span style="color:#aeaeb2;">(${s.material})</span></div>${slotBadge}`;
+
+        const controls = document.createElement("div");
+        controls.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+
+        const wInp = document.createElement("input");
+        wInp.type = "number";
+        wInp.min = "0";
+        wInp.step = "1";
+        wInp.value = String(s.remaining_weight);
+        wInp.style.cssText = "width:76px;height:30px;margin:0;padding:2px 6px;font-size:12px;";
+
+        const saveWBtn = document.createElement("button");
+        saveWBtn.type = "button";
+        saveWBtn.className = "btn-secondary";
+        saveWBtn.style.cssText = "width:auto;height:30px;margin:0;padding:0 8px;font-size:12px;";
+        saveWBtn.textContent = "g ✓";
+        saveWBtn.addEventListener("click", async () => {
+          const fd = new FormData();
+          fd.append("remaining_weight", wInp.value);
+          const pr = await fetch(`/api/spoolman/spools/${s.id}`, { method: "PATCH", body: fd });
+          if (pr.ok) setStatus("ok", "status_spool_updated");
+        });
+
+        const slotPick = document.createElement("select");
+        slotPick.style.cssText = "width:auto;height:30px;margin:0;padding:0 6px;font-size:12px;";
+        slotPick.innerHTML = `<option value="">${window.t ? window.t("inv_no_slot") : "Poza boxem"}</option><option value="0">Slot 1</option><option value="1">Slot 2</option><option value="2">Slot 3</option><option value="3">Slot 4</option>`;
+        if (s.slot) slotPick.value = String(s.slot - 1);
+        slotPick.addEventListener("change", async () => {
+          if (slotPick.value === "") {
+            if (!s.slot) return;
+            await fetch(`/api/slots/${s.slot - 1}/unassign`, { method: "POST" });
+          } else {
+            const fd = new FormData();
+            fd.append("spool_id", String(s.id));
+            fd.append("slot", slotPick.value);
+            await fetch("/api/spoolman/spools/assign", { method: "POST", body: fd });
+          }
+          window.location.reload();
+        });
+
+        const archBtn = document.createElement("button");
+        archBtn.type = "button";
+        archBtn.className = "btn-secondary";
+        archBtn.style.cssText = "width:auto;height:30px;margin:0;padding:0 8px;font-size:12px;color:#ffb4a9;";
+        archBtn.textContent = window.t ? window.t("inv_archive") : "Zużyta";
+        archBtn.addEventListener("click", async () => {
+          const msg = window.t ? window.t("inv_confirm_archive", { name: s.name }) : `Oznaczyć szpulę "${s.name}" jako zużytą (archiwizuj)?`;
+          if (!(await uiConfirm(msg, true))) return;
+          const fd = new FormData();
+          fd.append("archived", "true");
+          const ar = await fetch(`/api/spoolman/spools/${s.id}`, { method: "PATCH", body: fd });
+          if (ar.ok) window.location.reload();
+        });
+
+        controls.append(wInp, saveWBtn, slotPick, archBtn);
+        card.append(top, controls);
+        invList.appendChild(card);
+      }
+    } catch {
+      invList.innerHTML = '<div style="color:#ff9c9c;font-size:13px;">Error</div>';
+    }
+  }
+  invBtn?.addEventListener("click", () => {
+    invModal?.classList.add("open");
+    loadInventory();
+  });
+
 })();
 </script>
 </body>
