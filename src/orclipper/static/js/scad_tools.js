@@ -5,6 +5,7 @@
 
   const ta = document.querySelector('textarea[name*="scad" i], textarea[id*="scad" i], textarea');
   if (!ta) return;
+  const nameInput = document.getElementById("scadName") || document.querySelector('input[name="scad_name"]');
 
   function loadHistory() {
     try {
@@ -21,22 +22,23 @@
     } catch {}
   }
 
-  function recordCode(code) {
+  function recordCode(code, explicitName) {
     const trimmed = (code || "").trim();
     if (!trimmed) return;
-    const firstLine = trimmed.split(/\r?\n/).map(l => l.trim()).find(Boolean) || window.t("scad_code_fallback");
+    const rawName = ((explicitName !== undefined ? explicitName : nameInput?.value) || "").trim();
+    const fallbackLabel = window.t ? window.t("scad_code_fallback") : "SCAD";
+    const firstLine = trimmed.split(/\r?\n/).map(l => l.trim()).find(Boolean) || fallbackLabel;
     const preview = firstLine.length > 48 ? firstLine.slice(0, 48) + "…" : firstLine;
     const now = new Date();
     const ts = now.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) + " " +
                now.toLocaleDateString([], { day: "2-digit", month: "2-digit" });
 
     const items = loadHistory().filter(it => it.code !== trimmed);
-    items.unshift({ ts, preview, code: trimmed });
+    items.unshift({ ts, name: rawName, preview, code: trimmed });
     saveHistory(items);
     renderHistory();
   }
 
-  // Pasek narzędzi nad textarea
   const bar = document.createElement("div");
   bar.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 6px 0;";
 
@@ -44,12 +46,12 @@
 
   const pasteBtn = document.createElement("button");
   pasteBtn.type = "button";
-  pasteBtn.textContent = window.t("scad_paste");
+  pasteBtn.textContent = window.t ? window.t("scad_paste") : "Wklej";
   pasteBtn.style.cssText = btnStyle;
 
   const clearBtn = document.createElement("button");
   clearBtn.type = "button";
-  clearBtn.textContent = window.t("scad_clear");
+  clearBtn.textContent = window.t ? window.t("scad_clear") : "Wyczyść";
   clearBtn.style.cssText = btnStyle;
 
   const histSel = document.createElement("select");
@@ -64,14 +66,15 @@
     const def = document.createElement("option");
     def.value = "";
     def.textContent = items.length
-      ? window.t("scad_history_count", {count: items.length, max: MAX_ITEMS})
-      : window.t("scad_history_empty");
+      ? (window.t ? window.t("scad_history_count", { count: items.length, max: MAX_ITEMS }) : `Historia (${items.length}/${MAX_ITEMS})`)
+      : (window.t ? window.t("scad_history_empty") : "Historia pusta");
     histSel.appendChild(def);
 
     items.forEach((it, idx) => {
       const opt = document.createElement("option");
       opt.value = String(idx);
-      opt.textContent = `${it.ts} — ${it.preview}`;
+      const label = (it.name || "").trim();
+      opt.textContent = label ? `${label} (${it.ts})` : `${it.ts} — ${it.preview}`;
       histSel.appendChild(opt);
     });
   }
@@ -79,7 +82,7 @@
   pasteBtn.addEventListener("click", async () => {
     const orig = pasteBtn.textContent;
     if (!navigator.clipboard || !navigator.clipboard.readText) {
-      pasteBtn.textContent = window.t("scad_paste_http");
+      pasteBtn.textContent = window.t ? window.t("scad_paste_http") : "Ctrl+V";
       ta.focus();
       setTimeout(() => { pasteBtn.textContent = orig; }, 2200);
       return;
@@ -89,12 +92,12 @@
       if (txt) {
         ta.value = txt;
         ta.dispatchEvent(new Event("input", { bubbles: true }));
-        pasteBtn.textContent = window.t("scad_pasted");
+        pasteBtn.textContent = window.t ? window.t("scad_pasted") : "Wklejono";
       } else {
-        pasteBtn.textContent = window.t("scad_clipboard_empty");
+        pasteBtn.textContent = window.t ? window.t("scad_clipboard_empty") : "Pusty schowek";
       }
     } catch {
-      pasteBtn.textContent = window.t("scad_clipboard_denied");
+      pasteBtn.textContent = window.t ? window.t("scad_clipboard_denied") : "Brak dostępu";
       ta.focus();
     } finally {
       setTimeout(() => { pasteBtn.textContent = orig; }, 1600);
@@ -115,28 +118,28 @@
     if (picked) {
       ta.value = picked.code;
       ta.dispatchEvent(new Event("input", { bubbles: true }));
+      if (nameInput) {
+        nameInput.value = picked.name || "";
+        nameInput.dispatchEvent(new Event("input", { bubbles: true }));
+      }
     }
   });
 
-  // Zapis do historii przy wysłaniu formularza (cięciu)
   const form = ta.closest("form");
   if (form) {
     form.addEventListener("submit", () => recordCode(ta.value));
   }
-  // Fallback gdyby cięcie szło przez fetch z przycisku bez natywnego submit
-  document.addEventListener("click", (e) => {
-    const btn = e.target.closest("button");
-    if (!btn) return;
-    const label = (btn.textContent || "").toLowerCase();
-    if (label.includes("tnij") || label.includes("slice")) {
+  document.getElementById("addToPlateBtn")?.addEventListener("click", () => {
+    const paneScad = document.getElementById("paneScad");
+    if (paneScad && paneScad.classList.contains("active")) {
       recordCode(ta.value);
     }
-  }, true);
+  });
 
   renderHistory();
   document.addEventListener("orclipper:i18n-changed", () => {
-    pasteBtn.textContent = window.t("scad_paste");
-    clearBtn.textContent = window.t("scad_clear");
+    pasteBtn.textContent = window.t ? window.t("scad_paste") : "Wklej";
+    clearBtn.textContent = window.t ? window.t("scad_clear") : "Wyczyść";
     renderHistory();
   });
 })();
