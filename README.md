@@ -21,7 +21,9 @@ Lightweight, printer-agnostic, self-hosted web UI for slicing `.stl`, `.3mf`, an
 | | |
 | --- | --- |
 | ![orclipper 1](docs/assets/readme/orclipper1.png) | ![orclipper 2](docs/assets/readme/orclipper2.png) |
-| ![orclipper 3](docs/assets/readme/orclipper3.png) | ![orclipper 4](docs/assets/readme/orclipper4.png) |# Orclipper
+| ![orclipper 3](docs/assets/readme/orclipper3.png) | ![orclipper 4](docs/assets/readme/orclipper4.png) |
+
+# Orclipper
 
 Web slicer interface for OrcaSlicer integrated with Moonraker / Fluidd / Mainsail.
 
