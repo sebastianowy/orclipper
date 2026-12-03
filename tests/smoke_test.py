@@ -1,0 +1,187 @@
+#!/usr/bin/env python3
+"""Lekkie testy dymne (smoke tests) dla Orclippera bez uruchomionej drukarki."""
+
+import json
+import os
+import py_compile
+import re
+import stat
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+REPO_ROOT = Path(__file__).resolve().parents[1]
+SRC_DIR = REPO_ROOT / "src"
+sys.path.insert(0, str(SRC_DIR))
+
+# Izolowane środowisko testowe przed importem modułów orclipper
+TMP_ENV = tempfile.TemporaryDirectory()
+TMP_PATH = Path(TMP_ENV.name)
+PROFILES_DIR = TMP_PATH / "profiles"
+(PROFILES_DIR / "process").mkdir(parents=True)
+(PROFILES_DIR / "filament").mkdir(parents=True)
+(PROFILES_DIR / "machine.json").write_text(
+    json.dumps({"printable_area": ["0x0", "270x0", "270x270", "0x270"], "curr_bed_type": "Textured PEI Plate"}),
+    encoding="utf-8",
+)
+(PROFILES_DIR / "process" / "standard.json").write_text(
+    json.dumps({"name": "0.20mm Standard", "layer_height": "0.2"}),
+    encoding="utf-8",
+)
+(PROFILES_DIR / "filament" / "generic_pla.json").write_text(
+    json.dumps({"name": "Generic PLA", "filament_cost": ["20"]}),
+    encoding="utf-8",
+)
+
+BIN_DIR = TMP_PATH / "bin"
+BIN_DIR.mkdir()
+MOCK_XVFB = BIN_DIR / "xvfb-run"
+MOCK_XVFB.write_text('#!/usr/bin/env sh\nwhile [ "$1" = "-a" ]; do shift; done\nexec "$@"\n', encoding="utf-8")
+MOCK_XVFB.chmod(MOCK_XVFB.stat().st_mode | stat.S_IEXEC)
+
+MOCK_ORCA = BIN_DIR / "orca-slicer"
+MOCK_ORCA.write_text(
+    "#!/usr/bin/env python3\n"
+    "import pathlib, sys\n"
+    "out = pathlib.Path(sys.argv[sys.argv.index('--outputdir') + 1])\n"
+    "out.mkdir(parents=True, exist_ok=True)\n"
+    "lines = ['; estimated printing time (normal mode) = 12m 30s', '; total filament used [g] = 4.2', 'T0', 'G28']\n"
+    "(out / 'plate_1.gcode').write_text(chr(10).join(lines) + chr(10), encoding='utf-8')\n",
+    encoding="utf-8",
+)
+MOCK_ORCA.chmod(MOCK_ORCA.stat().st_mode | stat.S_IEXEC)
+
+os.environ["PATH"] = f"{BIN_DIR}:{os.environ.get('PATH', '')}"
+os.environ["PROFILES_DIR"] = str(PROFILES_DIR)
+os.environ["ORCA_SLICER_BIN"] = str(MOCK_ORCA)
+os.environ["ORCA_CONFIG_DIR"] = str(TMP_PATH)
+os.environ["MOONRAKER_URL"] = ""
+os.environ["SPOOLMAN_URL"] = ""
+os.environ["FLUIDD_PUBLIC_URL"] = ""
+os.environ["SPOOLMAN_PUBLIC_URL"] = ""
+
+from fastapi.testclient import TestClient
+from orclipper.main import app
+from orclipper.model_utils import scale_stl_file
+
+
+class OrclipperSmokeTests(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.client = TestClient(app)
+
+    def test_01_python_syntax(self):
+        py_files = sorted(SRC_DIR.rglob("*.py")) + sorted((REPO_ROOT / "tests").rglob("*.py"))
+        self.assertTrue(len(py_files) >= 10)
+        for f in py_files:
+            py_compile.compile(str(f), doraise=True)
+
+    def test_02_locales_and_dom_ids(self):
+        locale_files = sorted((REPO_ROOT / "locales").glob("*.json"))
+        self.assertTrue(len(locale_files) >= 2)
+        required_keys = {"btn_slice", "step_1_label", "step_2_label", "step_3_label", "variable_layer_height"}
+        for lf in locale_files:
+            data = json.loads(lf.read_text(encoding="utf-8"))
+            self.assertIsInstance(data, dict)
+            missing = required_keys - set(data.keys())
+            self.assertFalse(missing, f"Brak kluczy {missing} w {lf.name}")
+
+        html_text = (SRC_DIR / "orclipper" / "templates" / "index.html").read_text(encoding="utf-8")
+        js_texts = [p.read_text(encoding="utf-8") for p in (SRC_DIR / "orclipper" / "static" / "js").glob("*.js")]
+        combined_sources = html_text + "\n" + "\n".join(js_texts)
+
+        declared_ids = set(re.findall(r"""\bid=["']([^"']+)["']""", combined_sources))
+        referenced_ids = set()
+        for jt in js_texts:
+            referenced_ids.update(re.findall(r"""getElementById\(["']([^"']+)["']\)""", jt))
+
+        missing_ids = referenced_ids - declared_ids
+        self.assertFalse(missing_ids, f"Brakujące ID w HTML/JS: {missing_ids}")
+
+    def test_03_stl_scaling(self):
+        ascii_stl = (
+            "solid tri\n"
+            "  facet normal 0 0 1\n"
+            "    outer loop\n"
+            "      vertex 0 0 0\n"
+            "      vertex 10 0 0\n"
+            "      vertex 0 10 0\n"
+            "    endloop\n"
+            "  endfacet\n"
+            "endsolid tri\n"
+        )
+        in_stl = TMP_PATH / "in.stl"
+        out_stl = TMP_PATH / "out.stl"
+        in_stl.write_text(ascii_stl, encoding="utf-8")
+        scale_stl_file(str(in_stl), str(out_stl), 2.0, 2.0, 2.0)
+        scaled_txt = out_stl.read_text(encoding="utf-8")
+        self.assertIn("vertex 20 0 0", scaled_txt)
+
+    def test_04_web_and_static_routes(self):
+        r = self.client.get("/")
+        self.assertEqual(r.status_code, 200)
+        self.assertIn("orclipper", r.text)
+        self.assertNotIn("__ASSET_V__", r.text)
+        self.assertNotIn("__BED_X__", r.text)
+
+        rl = self.client.get("/locales")
+        self.assertEqual(rl.status_code, 200)
+        langs = rl.json()
+        self.assertIn("pl", langs)
+        self.assertIn("en", langs)
+
+        self.assertEqual(self.client.get("/locales/pl.json").status_code, 200)
+        self.assertEqual(self.client.get("/locales/unknown_lang.json").status_code, 200)
+        self.assertEqual(self.client.get("/static/css/style.css").status_code, 200)
+        self.assertEqual(self.client.get("/static/js/slicer.js").status_code, 200)
+        self.assertEqual(self.client.get("/static/../web.py").status_code, 404)
+
+    def test_05_offline_printer_and_spoolman_endpoints(self):
+        self.assertEqual(self.client.get("/api/printer/status").json(), {"enabled": False})
+        self.assertEqual(self.client.get("/api/printer/gcodes").json(), {"enabled": False, "files": []})
+        self.assertEqual(self.client.get("/api/spoolman/spools").json(), {"enabled": False, "spools": []})
+        self.assertEqual(self.client.get("/api/spoolman/filaments").json(), {"enabled": False, "filaments": []})
+        self.assertEqual(self.client.get("/api/spoolman/external-filaments").json(), {"enabled": False, "filaments": []})
+        self.assertEqual(self.client.get("/api/spoolman/unassigned").json(), {"enabled": False, "spools": []})
+
+        slots_res = self.client.get("/api/slots")
+        self.assertEqual(slots_res.status_code, 200)
+        self.assertFalse(slots_res.json()["enabled"])
+        self.assertEqual(len(slots_res.json()["slots"]), 4)
+
+    def test_06_slice_endpoint_pipeline(self):
+        r_missing = self.client.post(
+            "/slice",
+            data={"process": "standard.json", "filament": "generic_pla.json"},
+        )
+        self.assertEqual(r_missing.status_code, 400)
+        self.assertEqual(r_missing.json()["status"], "missing_input")
+
+        if os.name == "posix":
+            stl_bytes = (
+                b"solid t\nfacet normal 0 0 1\nouter loop\n"
+                b"vertex 0 0 0\nvertex 10 0 0\nvertex 0 10 0\n"
+                b"endloop\nendfacet\nendsolid t\n"
+            )
+            r_ok = self.client.post(
+                "/slice",
+                data={
+                    "process": "standard.json",
+                    "filament": "generic_pla.json",
+                    "slot": "1",
+                    "variable_layer_height": "true",
+                },
+                files={"file": ("cube.stl", stl_bytes, "application/octet-stream")},
+            )
+            self.assertEqual(r_ok.status_code, 200, r_ok.text)
+            payload = r_ok.json()
+            self.assertEqual(payload["status"], "ok")
+            self.assertEqual(payload["slot"], 2)
+            rg = self.client.get(payload["gcode_url"])
+            self.assertEqual(rg.status_code, 200)
+            self.assertIn("T1", rg.text)
+
+
+if __name__ == "__main__":
+    unittest.main(verbosity=2)
