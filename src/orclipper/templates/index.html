@@ -165,9 +165,6 @@
         <div id="pJobBar" style="height:100%;width:0%;background:#0a84ff;transition:width 0.3s ease;"></div>
       </div>
     </div>
-    <div id="pCamWrap" style="display:none;margin-top:10px;border-radius:8px;overflow:hidden;background:#0f0f11;border:1px solid #2c2c2e;text-align:center;">
-      <img id="pCamLive" alt="Kamera" style="width:100%;max-height:280px;object-fit:contain;display:block;">
-    </div>
   </div>
 
   <form id="sliceForm">
@@ -301,6 +298,11 @@
     <button type="button" id="sendPrintBtn" class="btn-danger" data-i18n="btn_send_print">Wyślij i drukuj</button>
   </div>
 
+  <div id="printerPreviewActions" class="actions" style="display:none;">
+    <button type="button" id="backToFileDetailBtn" class="btn-secondary" data-i18n="btn_back_to_details">← Szczegóły pliku</button>
+    <button type="button" id="previewPrintBtn" class="btn-danger" data-i18n="btn_print">Drukuj</button>
+  </div>
+
   <div id="confirmModal" class="modal-bg">
     <div class="modal">
       <h3 data-i18n="modal_confirm_title">Potwierdź start druku</h3>
@@ -332,6 +334,19 @@
   
   
 
+  <div id="liveCamModal" class="modal-bg" style="z-index:70;">
+    <div class="cam-modal">
+      <div class="cam-head">
+        <h3 data-i18n="printer_cam_live_title">Podgląd z kamery</h3>
+        <button type="button" id="liveCamRefreshBtn" class="btn-secondary" style="width:auto;margin:0;padding:6px 12px;font-size:13px;" data-i18n="cam_refresh">Odśwież kadr</button>
+      </div>
+      <div class="cam-frame">
+        <span id="liveCamMsg" data-i18n="cam_loading">Ładowanie podglądu z kamery...</span>
+        <img id="liveCamImg" alt="Podgląd kamery">
+      </div>
+      <button type="button" id="liveCamCloseBtn" class="btn-secondary" style="margin-top:14px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
+    </div>
+  </div>
   <div id="fileDetailModal" class="modal-bg" style="z-index:60;">
     <div class="modal" style="max-width:440px;">
       <h3 id="fileDetailTitle" data-i18n="file_detail_title" style="word-break:break-word;">Szczegóły wydruku</h3>
@@ -339,10 +354,16 @@
         <img id="fileDetailThumb" alt="Miniatura" style="max-width:100%;max-height:190px;object-fit:contain;border-radius:6px;">
       </div>
       <div id="fileDetailMeta" style="display:grid;grid-template-columns:1fr 1fr;gap:6px;margin:10px 0;font-size:13px;"></div>
+      <div id="fileDetailSlotWrap" style="margin:10px 0 6px;">
+        <label for="fileDetailSlot" style="margin-top:0;font-size:13px;" data-i18n="file_slot_label">Slot / filament do druku</label>
+        <select id="fileDetailSlot" style="margin-top:4px;font-size:13px;padding:9px;"></select>
+        <div id="fileDetailSlotHint" style="margin-top:4px;font-size:12px;color:#aeaeb2;"></div>
+        <div id="fileDetailMatWarn" style="display:none;margin-top:6px;font-size:12px;color:#fbbf24;background:rgba(251,191,36,0.12);border:1px solid rgba(251,191,36,0.4);border-radius:6px;padding:6px 8px;"></div>
+      </div>
       <button type="button" id="fileDetail3dBtn" class="btn-secondary" style="margin-top:4px;min-height:40px;" data-i18n="file_preview_3d">Podgląd 3D (G-code)</button>
       <div class="actions">
         <button type="button" id="fileDetailCloseBtn" class="btn-secondary" data-i18n="btn_close">Zamknij</button>
-        <button type="button" id="fileDetailPrintBtn" class="btn-danger" data-i18n="btn_print_now">Drukuj teraz</button>
+        <button type="button" id="fileDetailPrintBtn" class="btn-danger" data-i18n="btn_print">Drukuj</button>
       </div>
     </div>
   </div>

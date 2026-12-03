@@ -179,5 +179,12 @@
   "meta_temps": "Temperatury",
   "meta_height": "Wysokość",
   "meta_nozzle": "Dysza",
-  "meta_size": "Rozmiar"
+  "meta_size": "Rozmiar",
+  "printer_cam_live_title": "Podgląd z kamery",
+  "btn_back_to_details": "← Szczegóły pliku",
+  "file_slot_label": "Slot / filament do druku",
+  "file_slot_detected": "Zapisany w G-code: Slot {slot} (T{idx}).",
+  "file_slot_unknown": "Nie wykryto slotu w G-code — użyje wybranego.",
+  "file_slot_mismatch": "⚠ Materiał w wybranym slocie ({slotMat}) różni się od materiału w G-code ({fileMat}).",
+  "file_slot_remap_note": "Wybrano inny slot niż w pliku — Orclipper zapisze kopię G-code z nowym slotem przed drukiem."
 }

@@ -179,5 +179,12 @@
   "meta_temps": "Temperatures",
   "meta_height": "Height",
   "meta_nozzle": "Nozzle",
-  "meta_size": "Size"
+  "meta_size": "Size",
+  "printer_cam_live_title": "Live camera",
+  "btn_back_to_details": "← File details",
+  "file_slot_label": "Slot / filament for print",
+  "file_slot_detected": "Saved in G-code: Slot {slot} (T{idx}).",
+  "file_slot_unknown": "No slot detected in G-code — will use selected.",
+  "file_slot_mismatch": "⚠ Selected slot material ({slotMat}) differs from G-code material ({fileMat}).",
+  "file_slot_remap_note": "Different slot selected — Orclipper will save a remapped G-code copy before printing."
 }

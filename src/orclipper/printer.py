@@ -709,16 +709,84 @@ def api_printer_gcodes():
 
 
 @router.post("/api/printer/gcodes/print")
-def api_printer_gcodes_print(filename: str = Form(...)):
+def api_printer_gcodes_print(filename: str = Form(...), slot: int | None = Form(None)):
     if not MOONRAKER_URL:
         return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    clean = _safe_gcode_relpath(filename)
+    if not clean:
+        return JSONResponse({"status": "invalid_filename"}, status_code=400)
     try:
+        target_file = clean
+        if slot is not None and 0 <= int(slot) < 4:
+            slot = int(slot)
+            detected = _detect_gcode_slot(clean)
+            slot_info = fetch_slots_info().get(slot, {})
+            active_spool_id = slot_info.get("spool_id")
+
+            # Jeśli użytkownik wybrał inny slot niż zapisany w G-code — utwórz kopię z podmienionym slotem
+            if detected is not None and detected != slot:
+                rg = requests.get(
+                    f"{MOONRAKER_URL}/server/files/gcodes/{quote(clean, safe='/')}",
+                    timeout=30,
+                )
+                rg.raise_for_status()
+                gcode = rg.content.decode("utf-8", errors="ignore")
+                gcode = re.sub(r"EXTRUDER=\d+\b", f"EXTRUDER={slot}", gcode)
+                gcode = re.sub(r"(?m)^T\d+(?=\s*(?:;.*)?$)", f"T{slot}", gcode)
+                stem, ext = posixpath.splitext(clean)
+                stem = re.sub(r"_T\d+$", "", stem)
+                target_file = f"{stem}_T{slot}{ext or '.gcode'}"
+                ru = requests.post(
+                    f"{MOONRAKER_URL}/server/files/upload",
+                    files={"file": (posixpath.basename(target_file), gcode.encode("utf-8"))},
+                    data={
+                        "path": posixpath.dirname(target_file),
+                        "print": "false",
+                    },
+                    timeout=60,
+                )
+                ru.raise_for_status()
+
+            if active_spool_id is not None:
+                old_spool_id = _get_moonraker_active_spool_id()
+                if old_spool_id != active_spool_id:
+                    old_temp = _get_spool_extruder_temp(old_spool_id, default_temp=240)
+                    new_temp = int(slot_info.get("extruder_temp") or _get_spool_extruder_temp(active_spool_id, default_temp=220))
+                    slot_num = slot + 1
+                    gcode_lines = [
+                        f"SAVE_VARIABLE VARIABLE=box1_slot{slot_num}__spool_id VALUE={int(active_spool_id)}",
+                        f"SET_GCODE_VARIABLE MACRO=BOX1_SLOT{slot_num} VARIABLE=spool_id VALUE={int(active_spool_id)}",
+                    ]
+                    mat_id = QIDI_MATERIAL_IDS.get((slot_info.get("material") or "").upper())
+                    if mat_id is not None:
+                        gcode_lines.append(f"SAVE_VARIABLE VARIABLE=filament_slot{slot} VALUE={mat_id}")
+                    color_id = _nearest_qidi_color_id(slot_info.get("color") or "")
+                    if color_id is not None:
+                        gcode_lines.append(f"SAVE_VARIABLE VARIABLE=color_slot{slot} VALUE={color_id}")
+                    gcode_lines.extend([f"M109 S{old_temp}", f"T{slot}", f"M109 S{new_temp}"])
+                    try:
+                        requests.post(
+                            f"{MOONRAKER_URL}/printer/gcode/script",
+                            json={"script": "\n".join(gcode_lines)},
+                            timeout=180,
+                        ).raise_for_status()
+                    except Exception:
+                        pass
+                try:
+                    requests.post(
+                        f"{MOONRAKER_URL}/server/spoolman/spool_id",
+                        json={"spool_id": int(active_spool_id)},
+                        timeout=5,
+                    ).raise_for_status()
+                except Exception:
+                    pass
+
         requests.post(
             f"{MOONRAKER_URL}/printer/print/start",
-            json={"filename": filename},
+            json={"filename": target_file},
             timeout=10,
         ).raise_for_status()
-        return {"status": "ok", "filename": filename}
+        return {"status": "ok", "filename": target_file}
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 
@@ -786,6 +854,31 @@ def api_slot_unassign(slot: int):
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 
 
+def _detect_gcode_slot(clean: str) -> int | None:
+    try:
+        r = requests.get(
+            f"{MOONRAKER_URL}/server/files/gcodes/{quote(clean, safe='/')}",
+            headers={"Range": "bytes=0-65535"},
+            timeout=5,
+            stream=True,
+        )
+        if not r.ok:
+            return None
+        chunk = r.raw.read(65536, decode_content=True)
+        r.close()
+        head = chunk.decode("utf-8", errors="ignore")
+        m = re.search(r"EXTRUDER=(\d+)\b", head)
+        if not m:
+            m = re.search(r"(?m)^T(\d+)(?=\s*(?:;.*)?$)", head)
+        if m:
+            val = int(m.group(1))
+            if 0 <= val < 16:
+                return val
+    except Exception:
+        pass
+    return None
+
+
 def _safe_gcode_relpath(raw_path: str) -> str | None:
     rel = (raw_path or "").strip().lstrip("/")
     if not rel:
@@ -839,6 +932,7 @@ def api_printer_gcode_metadata(filename: str = Query(...)):
             "object_height": m.get("object_height"),
             "slicer": m.get("slicer"),
             "thumbnail_url": thumb_url,
+            "detected_slot": _detect_gcode_slot(clean),
         }
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)

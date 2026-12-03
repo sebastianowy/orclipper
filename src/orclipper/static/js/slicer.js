@@ -506,6 +506,8 @@ import * as THREE from 'three';
       const gWrap = document.getElementById('gcodeViewerWrap');
       gWrap.style.display = 'block';
       postSliceActions.style.display = 'none';
+      const ppa = document.getElementById('printerPreviewActions');
+      if (ppa) ppa.style.display = 'grid';
       plateTabs.style.display = 'none';
       document.getElementById('gcodeStats').textContent = metaSummary || filename;
       if (!gcodeViewer) gcodeViewer = createViewer(document.getElementById('gcodeCanvas'));
@@ -847,6 +849,7 @@ import * as THREE from 'three';
         await loadPlate(1);
 
         postSliceActions.style.display = 'grid';
+        const ppaHide = document.getElementById('printerPreviewActions'); if (ppaHide) ppaHide.style.display = 'none';
       } catch (err) {
         setStatus('err', 'status_connection_error', { error: err.message });
       } finally {
@@ -905,8 +908,20 @@ import * as THREE from 'three';
       confirmModal.classList.add('open');
     });
 
-    cancelPrintBtn.addEventListener('click', () => confirmModal.classList.remove('open'));
+    let pendingConfirmCb = null;
+    window.openPrintConfirmModal = (summaryHtml, onConfirm) => {
+      modalSummary.innerHTML = summaryHtml;
+      pendingConfirmCb = onConfirm;
+      confirmModal.classList.add('open');
+    };
+    cancelPrintBtn.addEventListener('click', () => {
+      confirmModal.classList.remove('open');
+      pendingConfirmCb = null;
+    });
     confirmPrintBtn.addEventListener('click', () => {
       confirmModal.classList.remove('open');
-      uploadJob(true);
+      const cb = pendingConfirmCb;
+      pendingConfirmCb = null;
+      if (cb) cb();
+      else uploadJob(true);
     });

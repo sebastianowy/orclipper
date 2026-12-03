@@ -192,16 +192,52 @@
   cancelBtn?.addEventListener("click", () => sendControl("cancel", "printer_confirm_cancel"));
   estopBtn?.addEventListener("click", () => sendControl("estop", "printer_confirm_estop"));
 
-  camToggle?.addEventListener("click", () => {
-    const open = camWrap.style.display !== "none";
-    camWrap.style.display = open ? "none" : "block";
-    if (camTimer) { clearInterval(camTimer); camTimer = null; }
-    if (!open) {
-      const refresh = () => { if (!document.hidden) camLive.src = "/camera-snapshot?t=" + Date.now(); };
-      refresh();
-      camTimer = setInterval(refresh, 2500);
+  const liveCamModal = document.getElementById("liveCamModal");
+  const liveCamImg = document.getElementById("liveCamImg");
+  const liveCamMsg = document.getElementById("liveCamMsg");
+  const liveCamRefreshBtn = document.getElementById("liveCamRefreshBtn");
+  const liveCamCloseBtn = document.getElementById("liveCamCloseBtn");
+
+  function refreshLiveCam(showLoading = false) {
+    if (!liveCamImg || !liveCamMsg) return;
+    if (showLoading) {
+      liveCamImg.style.display = "none";
+      liveCamMsg.style.display = "block";
+      liveCamMsg.textContent = window.t ? window.t("cam_loading") : "Ładowanie podglądu z kamery...";
     }
+    const next = new Image();
+    next.onload = () => {
+      liveCamImg.src = next.src;
+      liveCamMsg.style.display = "none";
+      liveCamImg.style.display = "block";
+    };
+    next.onerror = () => {
+      if (liveCamImg.style.display === "none") {
+        liveCamMsg.style.display = "block";
+        liveCamMsg.textContent = window.t ? window.t("cam_no_image") : "Brak obrazu z kamery.";
+      }
+    };
+    next.src = "/camera-snapshot?t=" + Date.now();
+  }
+
+  function closeLiveCam() {
+    liveCamModal?.classList.remove("open");
+    if (camTimer) { clearInterval(camTimer); camTimer = null; }
+  }
+
+  camToggle?.addEventListener("click", () => {
+    if (!liveCamModal) return;
+    liveCamModal.classList.add("open");
+    refreshLiveCam(true);
+    if (camTimer) clearInterval(camTimer);
+    camTimer = setInterval(() => {
+      if (!document.hidden && liveCamModal.classList.contains("open")) refreshLiveCam(false);
+    }, 2000);
   });
+  liveCamRefreshBtn?.addEventListener("click", () => refreshLiveCam(true));
+  liveCamCloseBtn?.addEventListener("click", closeLiveCam);
+  liveCamModal?.addEventListener("click", (e) => { if (e.target === liveCamModal) closeLiveCam(); });
+  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && liveCamModal?.classList.contains("open")) closeLiveCam(); });
 
   pollPrinter();
   setInterval(pollPrinter, 4000);
@@ -432,7 +468,7 @@
   document.getElementById("toolLoadBtn")?.addEventListener("click", () => runPrinterAction("load_slot"));
   document.getElementById("toolUnloadBtn")?.addEventListener("click", () => runPrinterAction("unload_slot"));
 
-  // --- Pliki G-code na drukarce (z podglądem i parametrami) ---
+  // --- Pliki G-code na drukarce (z podglądem, slotami i pełnym potwierdzeniem) ---
   const filesModal = document.getElementById("filesModal");
   const filesList = document.getElementById("printerFilesList");
   const detailModal = document.getElementById("fileDetailModal");
@@ -440,9 +476,15 @@
   const detailThumbWrap = document.getElementById("fileDetailThumbWrap");
   const detailThumb = document.getElementById("fileDetailThumb");
   const detailMeta = document.getElementById("fileDetailMeta");
+  const detailSlotWrap = document.getElementById("fileDetailSlotWrap");
+  const detailSlotSel = document.getElementById("fileDetailSlot");
+  const detailSlotHint = document.getElementById("fileDetailSlotHint");
+  const detailMatWarn = document.getElementById("fileDetailMatWarn");
   const detail3dBtn = document.getElementById("fileDetail3dBtn");
   const detailCloseBtn = document.getElementById("fileDetailCloseBtn");
   const detailPrintBtn = document.getElementById("fileDetailPrintBtn");
+  const backToDetailBtn = document.getElementById("backToFileDetailBtn");
+  const previewPrintBtn = document.getElementById("previewPrintBtn");
   let activeDetailFile = null;
 
   document.getElementById("filesCloseBtn")?.addEventListener("click", () => filesModal?.classList.remove("open"));
@@ -458,12 +500,137 @@
     return h > 0 ? `${h}h ${m}m` : (m > 0 ? `${m}m` : `${s}s`);
   }
 
+  function materialsCompatible(slotMat, fileMat) {
+    const norm = (s) => (s || "").toUpperCase().replace(/[^A-Z0-9]/g, "");
+    const a = norm(slotMat), b = norm(fileMat);
+    if (!a || !b) return true;
+    if (a === b) return true;
+    for (const base of ["PLA", "PETG", "ABS", "ASA", "TPU", "PA", "PC"]) {
+      if (a.startsWith(base) && b.startsWith(base)) return true;
+    }
+    return false;
+  }
+
+  function populateDetailSlots(detectedSlot) {
+    const mainSel = document.getElementById("slotSelect");
+    if (!detailSlotWrap || !detailSlotSel) return;
+    if (!window.HAS_SPOOLMAN || !mainSel || !mainSel.options.length) {
+      detailSlotWrap.style.display = "none";
+      return;
+    }
+    detailSlotWrap.style.display = "block";
+    detailSlotSel.innerHTML = "";
+    for (const opt of mainSel.options) {
+      const o = document.createElement("option");
+      o.value = opt.value;
+      o.textContent = opt.textContent;
+      o.dataset.material = opt.dataset.material || "";
+      detailSlotSel.appendChild(o);
+    }
+    if (detectedSlot !== null && detectedSlot !== undefined && [...detailSlotSel.options].some(o => o.value === String(detectedSlot))) {
+      detailSlotSel.value = String(detectedSlot);
+    } else {
+      detailSlotSel.value = mainSel.value;
+    }
+    updateDetailSlotHints();
+  }
+
+  function updateDetailSlotHints() {
+    if (!activeDetailFile || !detailSlotSel || !detailSlotHint || !detailMatWarn) return;
+    const det = activeDetailFile.detectedSlot;
+    const chosen = Number(detailSlotSel.value);
+    const chosenOpt = detailSlotSel.options[detailSlotSel.selectedIndex];
+    const slotMat = chosenOpt?.dataset?.material || "";
+    const fileMat = activeDetailFile.materialType || "";
+
+    const parts = [];
+    if (det !== null && det !== undefined) {
+      parts.push(window.t ? window.t("file_slot_detected", { slot: det + 1, idx: det }) : `Zapisany w G-code: Slot ${det + 1} (T${det})`);
+      if (chosen !== det) {
+        parts.push(window.t ? window.t("file_slot_remap_note") : "Wybrano inny slot niż w pliku — zostanie utworzona kopia z nowym slotem.");
+      }
+    } else {
+      parts.push(window.t ? window.t("file_slot_unknown") : "Nie wykryto slotu w G-code (użyje wybranego/bieżącego).");
+    }
+    detailSlotHint.textContent = parts.join(" ");
+
+    if (fileMat && slotMat && !materialsCompatible(slotMat, fileMat)) {
+      detailMatWarn.textContent = window.t
+        ? window.t("file_slot_mismatch", { slotMat, fileMat })
+        : `⚠ Materiał w wybranym slocie (${slotMat}) różni się od materiału w G-code (${fileMat}).`;
+      detailMatWarn.style.display = "block";
+    } else {
+      detailMatWarn.style.display = "none";
+      detailMatWarn.textContent = "";
+    }
+  }
+  detailSlotSel?.addEventListener("change", updateDetailSlotHints);
+
+  function startPrinterFilePrintFlow() {
+    if (!activeDetailFile) return;
+    const f = activeDetailFile;
+    const useSlot = window.HAS_SPOOLMAN && detailSlotSel && detailSlotWrap && detailSlotWrap.style.display !== "none";
+    const chosenSlot = useSlot ? detailSlotSel.value : null;
+    const chosenSlotTxt = useSlot ? (detailSlotSel.options[detailSlotSel.selectedIndex]?.textContent || "") : "";
+
+    detailModal?.classList.remove("open");
+    filesModal?.classList.remove("open");
+
+    const tr = (k, fb) => (window.t ? window.t(k) : fb);
+    const lines = [`<b>${tr("summary_file", "Plik")}:</b> ${f.path}`];
+    if (chosenSlotTxt) lines.push(`<b>${tr("summary_slot", "Slot")}:</b> ${chosenSlotTxt}`);
+    if (f.materialLabel) lines.push(`<b>${tr("meta_material", "Materiał")}:</b> ${f.materialLabel}`);
+    if (f.tempsLabel) lines.push(`<b>${tr("meta_temps", "Temperatury")}:</b> ${f.tempsLabel}`);
+    if (f.durationLabel) lines.push(`<b>${tr("summary_time", "Czas")}:</b> ${f.durationLabel}`);
+    if (detailMatWarn && detailMatWarn.style.display !== "none" && detailMatWarn.textContent) {
+      lines.push(`<span style="color:#fbbf24;">${detailMatWarn.textContent}</span>`);
+    }
+    const summaryHtml = lines.join("<br>");
+
+    const openConfirm = () => {
+      if (window.openPrintConfirmModal) {
+        window.openPrintConfirmModal(summaryHtml, async () => {
+          window.setStatus?.("info", "status_action_running");
+          try {
+            const fd = new FormData();
+            fd.append("filename", f.path);
+            if (chosenSlot !== null && chosenSlot !== "") fd.append("slot", chosenSlot);
+            const pr = await fetch("/api/printer/gcodes/print", { method: "POST", body: fd });
+            const pd = await pr.json().catch(() => ({}));
+            if (!pr.ok) throw new Error(pd.detail || pr.statusText);
+            window.setStatus?.("ok", "status_sent_print", { file: pd.filename || f.path });
+            pollPrinter();
+          } catch (e) {
+            window.setStatus?.("err", "status_control_error", { error: e.message });
+          }
+        });
+      }
+    };
+
+    if (window.openPrePrintCameraCheck) {
+      window.openPrePrintCameraCheck(openConfirm);
+    } else {
+      openConfirm();
+    }
+  }
+
   async function openFileDetail(path, sizeMb) {
-    activeDetailFile = { path, sizeMb, summary: "" };
+    activeDetailFile = {
+      path,
+      sizeMb,
+      summary: "",
+      detectedSlot: null,
+      materialType: "",
+      materialLabel: "",
+      tempsLabel: "",
+      durationLabel: "",
+    };
     detailTitle.textContent = path;
     detailThumbWrap.style.display = "none";
     detailThumb.src = "";
     detailMeta.innerHTML = '<div style="grid-column:1/-1;color:#888;">...</div>';
+    if (detailSlotHint) detailSlotHint.textContent = "";
+    if (detailMatWarn) detailMatWarn.style.display = "none";
     detailModal?.classList.add("open");
 
     try {
@@ -486,18 +653,26 @@
       const mat = [m.filament_type, m.filament_name].filter(Boolean).join(" · ");
       if (mat) rows.push([tr("meta_material", "Materiał"), mat]);
       if (m.layer_height) rows.push([tr("meta_layer", "Warstwa"), `${m.layer_height} mm`]);
+      let tempsStr = "";
       if (m.first_layer_extr_temp || m.first_layer_bed_temp) {
         const tParts = [];
         if (m.first_layer_extr_temp) tParts.push(`🔥 ${Math.round(m.first_layer_extr_temp)}°`);
         if (m.first_layer_bed_temp) tParts.push(`🛏 ${Math.round(m.first_layer_bed_temp)}°`);
         if (m.chamber_temp) tParts.push(`🌡 ${Math.round(m.chamber_temp)}°`);
-        rows.push([tr("meta_temps", "Temperatury"), tParts.join(" / ")]);
+        tempsStr = tParts.join(" / ");
+        rows.push([tr("meta_temps", "Temperatury"), tempsStr]);
       }
       if (m.object_height) rows.push([tr("meta_height", "Wysokość"), `${Number(m.object_height).toFixed(1)} mm`]);
       if (m.nozzle_diameter) rows.push([tr("meta_nozzle", "Dysza"), `${m.nozzle_diameter} mm`]);
       rows.push([tr("meta_size", "Rozmiar"), `${m.size_mb ?? sizeMb} MB`]);
 
+      activeDetailFile.detectedSlot = m.detected_slot ?? null;
+      activeDetailFile.materialType = m.filament_type || "";
+      activeDetailFile.materialLabel = mat;
+      activeDetailFile.tempsLabel = tempsStr;
+      activeDetailFile.durationLabel = dur;
       activeDetailFile.summary = [dur, m.filament_weight_total ? `${Number(m.filament_weight_total).toFixed(1)} g` : "", m.filament_type || ""].filter(Boolean).join(" · ");
+
       detailMeta.innerHTML = "";
       for (const [k, v] of rows) {
         const cell = document.createElement("div");
@@ -505,8 +680,10 @@
         cell.innerHTML = `<div style="font-size:11px;color:#8e8e93;">${k}</div><div style="color:#eee;font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${String(v).replaceAll('"', '&quot;')}">${v}</div>`;
         detailMeta.appendChild(cell);
       }
+      populateDetailSlots(activeDetailFile.detectedSlot);
     } catch {
       detailMeta.innerHTML = `<div style="grid-column:1/-1;color:#aeaeb2;">${window.t ? window.t("file_no_meta") : "Brak metadanych w pliku G-code."}</div>`;
+      populateDetailSlots(null);
     }
   }
 
@@ -519,24 +696,12 @@
     }
   });
 
-  detailPrintBtn?.addEventListener("click", async () => {
-    if (!activeDetailFile) return;
-    detailPrintBtn.disabled = true;
-    try {
-      const fd = new FormData();
-      fd.append("filename", activeDetailFile.path);
-      const pr = await fetch("/api/printer/gcodes/print", { method: "POST", body: fd });
-      if (!pr.ok) throw new Error(pr.statusText);
-      detailModal?.classList.remove("open");
-      filesModal?.classList.remove("open");
-      window.setStatus?.("ok", "status_sent_print", { file: activeDetailFile.path });
-      pollPrinter();
-    } catch (e) {
-      window.setStatus?.("err", "status_control_error", { error: e.message });
-    } finally {
-      detailPrintBtn.disabled = false;
-    }
+  backToDetailBtn?.addEventListener("click", () => {
+    if (activeDetailFile) detailModal?.classList.add("open");
   });
+
+  detailPrintBtn?.addEventListener("click", startPrinterFilePrintFlow);
+  previewPrintBtn?.addEventListener("click", startPrinterFilePrintFlow);
 
   async function loadPrinterFiles() {
     if (!filesList) return;
