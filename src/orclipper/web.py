@@ -3,7 +3,7 @@ import json
 from pathlib import Path
 
 from fastapi import APIRouter, HTTPException
-from fastapi.responses import HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from .config import (
     FILAMENT_DIR,
@@ -23,6 +23,15 @@ from .profiles import (
 
 router = APIRouter()
 TEMPLATE_PATH = Path(__file__).parent / "templates" / "index.html"
+STATIC_DIR = Path(__file__).parent / "static"
+
+@router.get("/static/{file_path:path}")
+def serve_static(file_path: str):
+    base = STATIC_DIR.resolve()
+    target = (base / file_path).resolve()
+    if not target.is_relative_to(base) or not target.is_file():
+        raise HTTPException(status_code=404, detail="Not found")
+    return FileResponse(target, headers={"Cache-Control": "no-cache"})
 HTML_TEMPLATE = TEMPLATE_PATH.read_text(encoding="utf-8")
 
 def _inject_ui_config(resp):

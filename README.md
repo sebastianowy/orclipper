@@ -1,20 +1,28 @@
 # orclipper
 
-Lightweight, printer-agnostic, self-hosted web UI for slicing `.stl`, `.3mf`, and OpenSCAD (`.scad`) models with headless **OrcaSlicer CLI** and sending G-code directly to any **Klipper / Moonraker** 3D printer.
+Lightweight, printer-agnostic, self-hosted web UI for slicing `.stl`, `.3mf`, and OpenSCAD (`.scad`) models with headless **OrcaSlicer CLI** and controlling any **Klipper / Moonraker** 3D printer — without needing to open Fluidd, Mainsail, or Spoolman for everyday prints.
 
 ## Features
 
-- **File & OpenSCAD input:** Upload `.stl` / `.3mf` / `.scad` files or write OpenSCAD code directly in the browser with live 3D preview.
-- **Server-side `.3mf` preview fallback:** Automatically converts Bambu/Orca Production Extension `.3mf` files to binary STL for browser preview.
-- **3D model & G-code viewers:** Interactive Three.js previews with a **layer slider** for inspecting sliced G-code layer by layer.
-- **Automatic build plate sizing:** Reads `printable_area` directly from `profiles/machine.json` to scale the 3D viewport grid (supports both square and rectangular beds).
+- **File & OpenSCAD input:** Upload `.stl` / `.3mf` / `.scad` files or write OpenSCAD code directly in the browser with live 3D preview and local code history.
+- **Robust `.3mf` handling:** Server-side `.3mf` to binary STL preview conversion and automatic `Metadata/` cleanup fallback on OrcaSlicer `rc=232` errors.
+- **3D model & G-code viewers:** Interactive Three.js previews with XYZ rulers, overhang detection, multi-plate queue, and a **layer slider** for inspecting sliced G-code layer by layer.
+- **Automatic build plate sizing & bed type:** Reads `printable_area` from `profiles/machine.json` and resolves `curr_bed_type` via `BED_TYPE` env var, `machine.json`, or `Textured PEI Plate` fallback.
 - **On-the-fly slicing options:**
   - Real-time XYZ dimensioning & uniform or per-axis scaling.
-  - Multi-copy object duplication (`1–100` copies with automatic bed arrangement).
-  - Toggleable auto-orientation, auto-arrangement, Tree supports, and 5 mm brim.
-- **Optional Spoolman / MMU integration:** Fetches active filament slots and color swatches from Spoolman and matches filament profiles automatically. Leave `SPOOLMAN_URL` empty to hide and disable this section.
-- **Pre-print camera check:** Displays a live camera snapshot modal proxied through Moonraker before starting a print so you can verify the build plate is clear.
-- **Dynamic profile discovery:** Drop flattened OrcaSlicer JSON profiles into `profiles/process/` or `profiles/filament/` — no container restart needed.
+  - Multi-copy object duplication (`1–100` copies with automatic multi-plate splitting).
+  - Toggleable auto-orientation, auto-arrangement, Tree supports, and Auto/Manual brim.
+- **Built-in Printer Control (Fluidd / Mainsail replacement):**
+  - Live status bar with color-coded Klipper states, progress bar, and real-time nozzle, bed, and auto-detected chamber temperatures.
+  - Interactive temperature modal with presets, quick Preheat/Cooldown (`PLA`, `PETG`, `ABS/ASA`, `Cooldown`), Pause/Resume/Cancel, Emergency Stop, and Firmware Restart.
+  - Printer tools modal: Home All (`G28`), live Z-offset micro-stepping (`±0.02 mm`), and MMU/Box slot Load & Unload.
+  - Live camera snapshot toggle and pre-print bed check modal proxied through Moonraker.
+  - On-printer G-code browser: inspect thumbnails and print metadata (time, weight, material, layer height, temperatures), load 3D G-code preview, reprint, or delete files.
+- **Standalone Spoolman & MMU integration:**
+  - Active slot dropdown with color swatch, auto-matched filament profile, and live loaded-slot indicator.
+  - Add new spools directly from **SpoolmanDB** or assign existing unassigned spools with automatic unassignment of previous spools and Qidi Box sync.
+  - Built-in spool inventory modal for editing remaining weight, reassigning/unassigning slots, and archiving empty spools. Leave `SPOOLMAN_URL` empty to hide this section.
+- **Dynamic profile discovery & i18n:** Drop flattened OrcaSlicer JSON profiles into `profiles/process/` or `profiles/filament/` and customize translations in `locales/*.json` (mounted as a Docker volume) — no rebuild required.
 
 ## Screenshots
 
@@ -22,10 +30,6 @@ Lightweight, printer-agnostic, self-hosted web UI for slicing `.stl`, `.3mf`, an
 | --- | --- |
 | ![orclipper 1](docs/assets/readme/orclipper1.png) | ![orclipper 2](docs/assets/readme/orclipper2.png) |
 | ![orclipper 3](docs/assets/readme/orclipper3.png) | ![orclipper 4](docs/assets/readme/orclipper4.png) |
-
-# Orclipper
-
-Web slicer interface for OrcaSlicer integrated with Moonraker / Fluidd / Mainsail.
 
 ---
 
@@ -117,7 +121,7 @@ docker exec -i orclipper python3 /app/src/orclipper/extract_profiles.py - < proj
 
 ### Python source layout
 
-Application code is organized as the `orclipper` package under `src/orclipper/`. The web entry point is `orclipper.main:app`; Docker and the host installer configure the package path automatically.
+Application code is organized as the `orclipper` package under `src/orclipper/` (with modular frontend scripts in `src/orclipper/static/js/` and translations in `locales/`). The web entry point is `orclipper.main:app`; Docker and the host installer configure the package path automatically.
 
 ## Notes
 
