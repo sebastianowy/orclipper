@@ -44,13 +44,13 @@ clean_path() {
 
 import_3mf_local() {
   local profiles_dir="./profiles"
-  local extractor="./extract_profiles.py"
+  local extractor="./src/orclipper/extract_profiles.py"
 
   if [[ -f "$MANIFEST" ]]; then
     # shellcheck disable=SC1090
     source "$MANIFEST"
     profiles_dir="${PROFILES_DIR:-${INSTALL_DIR}/profiles}"
-    extractor="${INSTALL_DIR}/app/extract_profiles.py"
+    extractor="${INSTALL_DIR}/app/src/orclipper/extract_profiles.py"
   fi
 
   if [[ ! -f "$extractor" ]]; then
@@ -86,7 +86,7 @@ import_3mf_remote() {
     fi
     log "Uploading & extracting ${threemf} on ${ssh_user}@${ssh_host}..."
     ssh -p "$ssh_port" "${ssh_user}@${ssh_host}" \
-      "bash -c 'source /opt/orclipper/.install-manifest && python3 /opt/orclipper/app/extract_profiles.py - \"\$PROFILES_DIR\"'" < "$threemf"
+      "bash -c 'source /opt/orclipper/.install-manifest && python3 /opt/orclipper/app/src/orclipper/extract_profiles.py - \"\$PROFILES_DIR\"'" < "$threemf"
     confirm "Import another .3mf file?" || break
   done
 }
@@ -274,7 +274,7 @@ Environment=PROFILES_DIR=${PROFILES_DIR}
 Environment=ORCA_SLICER_BIN=${ORCA_BIN}
 Environment=MOONRAKER_URL=${MOONRAKER_URL}
 Environment=FLUIDD_PUBLIC_URL=${FLUIDD_PUBLIC_URL}
-ExecStart=${INSTALL_DIR}/venv/bin/uvicorn --app-dir ${INSTALL_DIR}/app app:app --host 0.0.0.0 --port ${PORT}
+ExecStart=${INSTALL_DIR}/venv/bin/uvicorn --app-dir ${INSTALL_DIR}/app/src orclipper.main:app --host 0.0.0.0 --port ${PORT}
 Restart=on-failure
 RestartSec=5
 Nice=19
@@ -295,7 +295,7 @@ UNIT_EOF
   else
     warn "systemd is not running (container/WSL detected). Skipping service activation."
     log "Start manually with:"
-    log "  PORT=${PORT} PROFILES_DIR=${PROFILES_DIR} ORCA_SLICER_BIN=${ORCA_BIN} MOONRAKER_URL=${MOONRAKER_URL} FLUIDD_PUBLIC_URL=${FLUIDD_PUBLIC_URL} ${INSTALL_DIR}/venv/bin/uvicorn --app-dir ${INSTALL_DIR}/app app:app --host 0.0.0.0 --port ${PORT}"
+    log "  PORT=${PORT} PROFILES_DIR=${PROFILES_DIR} ORCA_SLICER_BIN=${ORCA_BIN} MOONRAKER_URL=${MOONRAKER_URL} FLUIDD_PUBLIC_URL=${FLUIDD_PUBLIC_URL} ${INSTALL_DIR}/venv/bin/uvicorn --app-dir ${INSTALL_DIR}/app/src orclipper.main:app --host 0.0.0.0 --port ${PORT}"
   fi
 
   log "=== Installation complete. Log: ${LOG_FILE} ==="

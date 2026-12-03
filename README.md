@@ -108,10 +108,14 @@ docker compose run --rm extract-profiles
 * **Alternative — stream `.3mf` over `stdin` without placing the file in `./profiles/`:**
 
 ```bash
-docker exec -i orclipper python3 /app/extract_profiles.py - < project.3mf
+docker exec -i orclipper python3 /app/src/orclipper/extract_profiles.py - < project.3mf
 ```
 
 * **Manual `.json` profiles:** Drop flattened profile `.json` files directly into `./profiles/` (mounted to `/profiles`).
+
+### Python source layout
+
+Application code is organized as the `orclipper` package under `src/orclipper/`. The web entry point is `orclipper.main:app`; Docker and the host installer configure the package path automatically.
 
 ## Notes
 

@@ -7,8 +7,6 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 WORKDIR /app
 COPY locales ./locales
-COPY app.py /app/app.py
-COPY spoolman_client.py /app/spoolman_client.py
-COPY extract_profiles.py /app/extract_profiles.py
+COPY src ./src
 
-ENTRYPOINT ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000"]
+ENTRYPOINT ["uvicorn", "--app-dir", "/app/src", "orclipper.main:app", "--host", "0.0.0.0", "--port", "8000"]

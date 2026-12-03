@@ -6,13 +6,12 @@ services:
     env_file:
       - .env
     volumes:
-      - ./app.py:/app/app.py:ro
-      - ./spoolman_client.py:/app/spoolman_client.py:ro
+      - ./src:/app/src:ro
       - ./profiles:/profiles:ro
       - ./orcaslicer-config:/root/.config/OrcaSlicer
     ports:
       - "8085:8000"
-    entrypoint: ["uvicorn", "app:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
+    entrypoint: ["uvicorn", "--app-dir", "/app/src", "orclipper.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
 
   extract-profiles:
     build: .
@@ -26,6 +25,6 @@ services:
         for f in /profiles/*.3mf; do
           [ -f "$$f" ] || continue
           found=1
-          python3 /app/extract_profiles.py "$$f" /profiles
+          python3 /app/src/orclipper/extract_profiles.py "$$f" /profiles
         done
         [ "$$found" -eq 1 ] || echo "No .3mf files found in /profiles"

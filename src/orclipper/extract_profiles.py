@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
 """Wyciąga spłaszczone profile (machine, process, filament) z pliku .3mf zapisanego w OrcaSlicerze."""
 
+import io
 import json
+import os
 import re
 import sys
 import zipfile
@@ -13,11 +15,19 @@ def slugify(name: str) -> str:
     return slug or "profile"
 
 
-def extract_from_3mf(threemf_path: Path, out_dir: Path) -> None:
-    if not threemf_path.is_file():
-        sys.exit(f"Błąd: nie znaleziono pliku {threemf_path}")
+def extract_from_3mf(threemf_path: Path | str, out_dir: Path) -> None:
+    if str(threemf_path) == "-":
+        raw = sys.stdin.buffer.read()
+        if not raw:
+            sys.exit("Błąd: brak danych na stdin.")
+        zf_src = io.BytesIO(raw)
+    else:
+        threemf_path = Path(threemf_path)
+        if not threemf_path.is_file():
+            sys.exit(f"Błąd: nie znaleziono pliku {threemf_path}")
+        zf_src = threemf_path
 
-    with zipfile.ZipFile(threemf_path, "r") as zf:
+    with zipfile.ZipFile(zf_src, "r") as zf:
         config_name = next(
             (n for n in zf.namelist() if n.endswith("Metadata/project_settings.config")),
             None,
@@ -74,8 +84,9 @@ def extract_from_3mf(threemf_path: Path, out_dir: Path) -> None:
 def main() -> None:
     if len(sys.argv) < 2:
         sys.exit("Użycie: python3 extract_profiles.py <projekt.3mf> [katalog_wyjsciowy]")
-    threemf = Path(sys.argv[1])
-    out_dir = Path(sys.argv[2]) if len(sys.argv) >= 3 else Path("profiles")
+    threemf = "-" if sys.argv[1] == "-" else Path(sys.argv[1])
+    default_out = os.getenv("PROFILES_DIR") or ("/profiles" if Path("/profiles").is_dir() else "profiles")
+    out_dir = Path(sys.argv[2]) if len(sys.argv) >= 3 else Path(default_out)
     extract_from_3mf(threemf, out_dir)
 
 

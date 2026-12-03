@@ -41,7 +41,7 @@ function Import-3mfRemote($SshUser, $SshHost, $SshPort) {
         }
 
         Write-Host "[INFO] Extracting profiles on remote host..." -ForegroundColor Cyan
-        $remoteCmd = "bash -c 'source /opt/orclipper/.install-manifest && python3 /opt/orclipper/app/extract_profiles.py $remoteTmp `$PROFILES_DIR; rc=`$?; rm -f $remoteTmp; exit `$rc'"
+        $remoteCmd = "bash -c 'source /opt/orclipper/.install-manifest && python3 /opt/orclipper/app/src/orclipper/extract_profiles.py $remoteTmp `$PROFILES_DIR; rc=`$?; rm -f $remoteTmp; exit `$rc'"
         & ssh -p $SshPort "${SshUser}@${SshHost}" $remoteCmd
         if ($LASTEXITCODE -ne 0) {
             Write-Warning "Profile extraction returned exit code $LASTEXITCODE."

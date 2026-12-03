@@ -1,0 +1,355 @@
+import configparser
+import os
+import re
+import shutil
+
+import requests
+from fastapi import APIRouter, Form
+from fastapi.responses import JSONResponse
+
+from .config import JOBS_DIR, MOONRAKER_URL, SPOOLMAN_URL
+from .jobs import _nat_key
+from .profiles import fetch_slots_info
+
+router = APIRouter()
+
+_QIDI_CATALOG_LOADED = False
+
+QIDI_MATERIAL_IDS = {
+    "PLA": 7,
+    "PLA+": 7,
+    "PLA MATTE": 2,
+    "PLA SILK": 4,
+    "PLA-CF": 5,
+    "PLA-WOOD": 6,
+    "PLA-S": 10,
+    "ABS": 11,
+    "ABS-GF": 12,
+    "ASA": 18,
+    "ASA-AERO": 19,
+    "ASA-CF": 20,
+    "PC": 23,
+    "ULTRAPA": 24,
+    "PA-CF": 25,
+    "ULTRAPA-CF25": 26,
+    "PA12-CF": 27,
+    "PAHT-CF": 30,
+    "PAHT-GF": 31,
+    "PAHT-S": 32,
+    "PA-S": 33,
+    "PC-ABS-FR": 34,
+    "PC/ABS-FR": 34,
+    "TPEE": 35,
+    "PEBA": 36,
+    "PET-CF": 37,
+    "PET-GF": 38,
+    "PETG": 39,
+    "PETG-CF": 42,
+    "PETG-GF": 43,
+    "PPS-CF": 44,
+    "PPS-GF": 46,
+    "PVA": 47,
+    "TPU-AERO 64D": 48,
+    "TPU-AERO": 49,
+    "TPU": 50,
+}
+
+QIDI_COLOR_DICT = {
+    1: "#FAFAFA", 2: "#060606", 3: "#D9E3ED", 4: "#5CF30F",
+    5: "#63E492", 6: "#2850FF", 7: "#FE98FE", 8: "#DFD628",
+    9: "#228332", 10: "#99DEFF", 11: "#1714B0", 12: "#CEC0FE",
+    13: "#CADE4B", 14: "#1353AB", 15: "#5EA9FD", 16: "#A878FF",
+    17: "#FE717A", 18: "#FF362D", 19: "#E2DFCD", 20: "#898F9B",
+    21: "#6E3812", 22: "#CAC59F", 23: "#F28636", 24: "#B87F2B",
+}
+
+def _nearest_qidi_color_id(hex_color: str) -> int | None:
+    import colorsys
+    h = (hex_color or "").strip().lstrip("#")
+    if len(h) != 6:
+        return None
+    try:
+        r, g, b = int(h[0:2], 16), int(h[2:4], 16), int(h[4:6], 16)
+    except ValueError:
+        return None
+    _, s, v = colorsys.rgb_to_hsv(r / 255.0, g / 255.0, b / 255.0)
+    is_chromatic = s >= 0.20 and v >= 0.12
+    best_id, best_dist = None, float("inf")
+    for cid, chex in QIDI_COLOR_DICT.items():
+        ch = chex.lstrip("#")
+        cr, cg, cb = int(ch[0:2], 16), int(ch[2:4], 16), int(ch[4:6], 16)
+        _, cs, _ = colorsys.rgb_to_hsv(cr / 255.0, cg / 255.0, cb / 255.0)
+        dist = (r - cr) ** 2 + (g - cg) ** 2 + (b - cb) ** 2
+        if is_chromatic and cs < 0.15:
+            dist += 30000
+        if dist < best_dist:
+            best_dist = dist
+            best_id = cid
+    return best_id
+
+QIDI_VENDORS = {0: "Generic", 1: "QIDI"}
+
+QIDI_FILA_INFO = {
+    1: ("PLA Rapido", "PLA"), 2: ("PLA Matte", "PLA"), 3: ("PLA Metal", "PLA"),
+    4: ("PLA Silk", "PLA"), 5: ("PLA-CF", "PLA-CF"), 6: ("PLA-Wood", "PLA"),
+    7: ("PLA Basic", "PLA"), 8: ("PLA Matte Basic", "PLA"), 10: ("Support For PLA", "PLA-S"),
+    11: ("ABS Rapido", "ABS"), 12: ("ABS-GF", "ABS-GF"), 13: ("ABS-Metal", "ABS"),
+    14: ("ABS-Odorless", "ABS"), 18: ("ASA", "ASA"), 19: ("ASA-Aero", "ASA-AERO"),
+    20: ("ASA-CF", "ASA-CF"), 23: ("PC", "PC"), 24: ("UltraPA", "UltraPA"),
+    25: ("PA-CF", "PA-CF"), 26: ("UltraPA-CF25", "UltraPA-CF25"), 27: ("PA12-CF", "PA12-CF"),
+    30: ("PAHT-CF", "PAHT-CF"), 31: ("PAHT-GF", "PAHT-GF"), 32: ("Support For PAHT", "PAHT-S"),
+    33: ("Support For PET/PA", "PA-S"), 34: ("PC/ABS-FR", "PC-ABS-FR"), 35: ("TPEE", "TPEE"),
+    36: ("PEBA", "PEBA"), 37: ("PET-CF", "PET-CF"), 38: ("PET-GF", "PET-GF"),
+    39: ("PETG Basic", "PETG"), 40: ("PETG-Tough", "PETG"), 41: ("PETG Rapido", "PETG"),
+    42: ("PETG-CF", "PETG-CF"), 43: ("PETG-GF", "PETG-GF"), 44: ("PPS-CF", "PPS-CF"),
+    45: ("PETG Translucent", "PETG"), 46: ("PPS-GF", "PPS-GF"), 47: ("PVA", "PVA"),
+    48: ("TPU-AERO 64D", "TPU-AERO 64D"), 49: ("TPU-Aero", "TPU-AERO"), 50: ("TPU 95A-HF", "TPU"),
+}
+
+def _ensure_qidi_catalog():
+    global _QIDI_CATALOG_LOADED
+    if _QIDI_CATALOG_LOADED or not MOONRAKER_URL:
+        return
+    try:
+        r = requests.get(f"{MOONRAKER_URL}/server/files/config/officiall_filas_list.cfg", timeout=3)
+        r.raise_for_status()
+        cp = configparser.ConfigParser(interpolation=None)
+        cp.read_string(r.text)
+
+        if cp.has_section("colordict"):
+            for k, v in cp.items("colordict"):
+                if k.isdigit() and v.strip():
+                    QIDI_COLOR_DICT[int(k)] = v.strip()
+
+        if cp.has_section("vendor_list"):
+            for k, v in cp.items("vendor_list"):
+                if k.isdigit() and v.strip():
+                    QIDI_VENDORS[int(k)] = v.strip()
+
+        for sec in cp.sections():
+            if sec.startswith("fila") and sec[4:].isdigit():
+                fid = int(sec[4:])
+                fname = cp.get(sec, "filament", fallback="").strip()
+                ftype = cp.get(sec, "type", fallback="").strip()
+                if fname or ftype:
+                    QIDI_FILA_INFO[fid] = (fname, ftype)
+                    if fname:
+                        QIDI_MATERIAL_IDS.setdefault(fname.upper(), fid)
+                    if ftype:
+                        QIDI_MATERIAL_IDS.setdefault(ftype.upper(), fid)
+
+        _QIDI_CATALOG_LOADED = True
+    except Exception:
+        pass
+
+def _apply_qidi_box_fallback(slots: dict) -> dict:
+    _ensure_qidi_catalog()
+    if not MOONRAKER_URL:
+        return slots
+    missing = [i for i in range(4) if not (slots.get(i) or {}).get("spool_id")]
+    if not missing:
+        return slots
+    try:
+        r = requests.get(f"{MOONRAKER_URL}/printer/objects/query?save_variables", timeout=3)
+        r.raise_for_status()
+        sv = r.json().get("result", {}).get("status", {}).get("save_variables", {}).get("variables", {}) or {}
+    except Exception:
+        return slots
+
+    for i in missing:
+        fil_id = sv.get(f"filament_slot{i}")
+        col_id = sv.get(f"color_slot{i}")
+        ven_id = sv.get(f"vendor_slot{i}")
+        if fil_id is None and col_id is None:
+            continue
+        fila_name, mat_type = QIDI_FILA_INFO.get(int(fil_id), ("", "")) if fil_id is not None else ("", "")
+        vendor_name = QIDI_VENDORS.get(int(ven_id), "") if ven_id is not None else ""
+        color_hex = QIDI_COLOR_DICT.get(int(col_id), "") if col_id is not None else ""
+        label_name = " ".join(x for x in [vendor_name, fila_name] if x).strip()
+        if not label_name and not mat_type:
+            continue
+        entry = slots.get(i) or {}
+        entry.update({
+            "name": label_name or mat_type,
+            "material": mat_type,
+            "color": color_hex,
+            "label": f"Slot {i + 1} (T{i}) — {label_name or mat_type}" + (f" ({mat_type})" if mat_type and mat_type not in label_name else ""),
+        })
+        slots[i] = entry
+    return slots
+
+def _get_moonraker_active_spool_id():
+    if not MOONRAKER_URL:
+        return None
+    try:
+        r = requests.get(f"{MOONRAKER_URL}/server/spoolman/spool_id", timeout=3)
+        r.raise_for_status()
+        return r.json().get("result", {}).get("spool_id")
+    except Exception:
+        return None
+
+def _get_spool_extruder_temp(spool_id: int, default_temp: int) -> int:
+    if not SPOOLMAN_URL or spool_id is None:
+        return default_temp
+    try:
+        r = requests.get(f"{SPOOLMAN_URL}/api/v1/spool/{int(spool_id)}", timeout=3)
+        r.raise_for_status()
+        temp = (r.json().get("filament") or {}).get("settings_extruder_temp")
+        return int(temp) if temp else default_temp
+    except Exception:
+        return default_temp
+
+@router.post("/upload")
+def upload_gcode(
+    job_id: str = Form(...),
+    start_print: bool = Form(False),
+    plate: int = Form(1),
+    filename: str = Form(""),
+    slot: int | None = Form(None),
+    spool_id: int | None = Form(None),
+):
+    if not re.fullmatch(r"[0-9a-f]{12}", job_id):
+        return JSONResponse({"status": "invalid_job"}, status_code=400)
+    job_dir = JOBS_DIR / job_id
+    files = sorted(job_dir.glob("*.gcode"), key=lambda x: _nat_key(x.name)) if job_dir.is_dir() else []
+    if not files:
+        return JSONResponse({"status": "job_expired"}, status_code=404)
+
+    gcode_path = None
+    if filename:
+        cand = job_dir / os.path.basename(filename)
+        if cand.is_file():
+            gcode_path = cand
+    if gcode_path is None:
+        idx = max(0, min(plate - 1, len(files) - 1))
+        gcode_path = files[idx]
+
+    active_spool_id = spool_id
+    if active_spool_id is None and slot is not None:
+        active_spool_id = fetch_slots_info().get(slot, {}).get("spool_id")
+    if active_spool_id is not None and MOONRAKER_URL:
+        try:
+            requests.post(
+                f"{MOONRAKER_URL}/server/spoolman/spool_id",
+                json={"spool_id": int(active_spool_id)},
+                timeout=5,
+            ).raise_for_status()
+        except Exception:
+            pass
+
+    slot_info = fetch_slots_info().get(slot, {}) if slot is not None else {}
+    active_spool_id = spool_id if spool_id is not None else slot_info.get("spool_id")
+
+    if start_print and slot is not None and MOONRAKER_URL:
+        old_spool_id = _get_moonraker_active_spool_id()
+        if active_spool_id is not None and old_spool_id != active_spool_id:
+            old_temp = _get_spool_extruder_temp(old_spool_id, default_temp=240)
+            new_temp = int(slot_info.get("extruder_temp") or _get_spool_extruder_temp(active_spool_id, default_temp=220))
+            slot_num = int(slot) + 1
+            gcode_lines = [
+                f"SAVE_VARIABLE VARIABLE=box1_slot{slot_num}__spool_id VALUE={int(active_spool_id)}",
+                f"SET_GCODE_VARIABLE MACRO=BOX1_SLOT{slot_num} VARIABLE=spool_id VALUE={int(active_spool_id)}",
+            ]
+            mat_id = QIDI_MATERIAL_IDS.get((slot_info.get("material") or "").upper())
+            if mat_id is not None:
+                gcode_lines.append(f"SAVE_VARIABLE VARIABLE=filament_slot{int(slot)} VALUE={mat_id}")
+            color_id = _nearest_qidi_color_id(slot_info.get("color") or "")
+            if color_id is not None:
+                gcode_lines.append(f"SAVE_VARIABLE VARIABLE=color_slot{int(slot)} VALUE={color_id}")
+            gcode_lines.extend([
+                f"M109 S{old_temp}",
+                f"T{int(slot)}",
+                f"M109 S{new_temp}",
+            ])
+            try:
+                requests.post(
+                    f"{MOONRAKER_URL}/printer/gcode/script",
+                    json={"script": "\n".join(gcode_lines)},
+                    timeout=180,
+                ).raise_for_status()
+            except Exception:
+                pass
+
+    if active_spool_id is not None and MOONRAKER_URL:
+        try:
+            requests.post(
+                f"{MOONRAKER_URL}/server/spoolman/spool_id",
+                json={"spool_id": int(active_spool_id)},
+                timeout=5,
+            ).raise_for_status()
+        except Exception:
+            pass
+
+    uploaded_name = gcode_path.name
+    with open(gcode_path, "rb") as f:
+        r = requests.post(
+            f"{MOONRAKER_URL}/server/files/upload",
+            files={"file": (uploaded_name, f)},
+            data={"print": "true" if start_print else "false"},
+            timeout=60,
+        )
+    r.raise_for_status()
+    try:
+        gcode_path.unlink(missing_ok=True)
+        if not any(job_dir.glob("*.gcode")):
+            shutil.rmtree(job_dir, ignore_errors=True)
+    except Exception:
+        pass
+    return {"status": "ok", "file": uploaded_name, "printing": start_print}
+
+@router.get("/api/slots")
+def api_get_slots():
+    return {"enabled": bool(SPOOLMAN_URL), "slots": fetch_slots_info()}
+
+@router.post("/api/slots/sync-box")
+def api_sync_box():
+    _ensure_qidi_catalog()
+    if not MOONRAKER_URL:
+        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    slots = fetch_slots_info()
+    conflicts = [info.get("conflict") for info in slots.values() if info and info.get("conflict")]
+    if conflicts:
+        return JSONResponse({"status": "conflict", "detail": " | ".join(conflicts)}, status_code=409)
+    gcode_lines = []
+    synced = []
+    for i in range(4):
+        info = slots.get(i) or {}
+        sid = info.get("spool_id")
+        if sid is None:
+            continue
+        slot_num = i + 1
+        gcode_lines.append(f"SAVE_VARIABLE VARIABLE=box1_slot{slot_num}__spool_id VALUE={int(sid)}")
+        gcode_lines.append(f"SET_GCODE_VARIABLE MACRO=BOX1_SLOT{slot_num} VARIABLE=spool_id VALUE={int(sid)}")
+        gcode_lines.append(f"SAVE_VARIABLE VARIABLE=value_t{i} VALUE='\"slot{i}\"'")
+        mat_id = QIDI_MATERIAL_IDS.get((info.get("material") or "").upper())
+        if mat_id is not None:
+            gcode_lines.append(f"SAVE_VARIABLE VARIABLE=filament_slot{i} VALUE={mat_id}")
+        color_id = _nearest_qidi_color_id(info.get("color") or "")
+        if color_id is not None:
+            gcode_lines.append(f"SAVE_VARIABLE VARIABLE=color_slot{i} VALUE={color_id}")
+        synced.append(i)
+
+    if not gcode_lines:
+        return {"status": "ok", "synced": [], "message": "Brak przypisanych szpul do synchronizacji"}
+
+    try:
+        r = requests.post(
+            f"{MOONRAKER_URL}/printer/gcode/script",
+            json={"script": "\n".join(gcode_lines)},
+            timeout=15,
+        )
+        r.raise_for_status()
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+    return {"status": "ok", "synced": synced}
+
+@router.post("/api/slots/{slot}")
+def api_assign_slot(slot: int, spool_id: int | None = Form(None)):
+    if not SPOOLMAN_URL:
+        return JSONResponse({"status": "spoolman_not_configured"}, status_code=400)
+    if not (0 <= slot < 4):
+        return JSONResponse({"status": "invalid_slot"}, status_code=400)
+    from .spoolman_client import assign_spool_to_slot
+    assign_spool_to_slot(slot, spool_id)
+    return {"status": "ok", "slot": slot, "spool_id": spool_id}
