@@ -34,6 +34,7 @@ async def slice_model(
     scale_y: float = Form(1.0),
     scale_z: float = Form(1.0),
     enable_support: bool = Form(False),
+    variable_layer_height: bool = Form(False),
     brim_mode: str = Form("auto"),
     brim_width: float = Form(5.0),
     files: list[UploadFile] = File(default=[]),
@@ -171,8 +172,7 @@ async def slice_model(
         eff_machine_path = os.path.join(workdir, "machine_override.json")
         pathlib.Path(eff_machine_path).write_text(json.dumps(m_cfg), encoding="utf-8")
 
-        var_layer = str(form.get("variable_layer_height") or "").lower() in ("1", "true", "on", "yes")
-        if var_layer and "layer_height" in proc_cfg:
+        if variable_layer_height and "layer_height" in proc_cfg:
             proc_cfg.setdefault("adaptive_layer_height", "1")
         proc_cfg.setdefault("curr_bed_type", bed_type)
         eff_proc_path = os.path.join(workdir, "process_override.json")
