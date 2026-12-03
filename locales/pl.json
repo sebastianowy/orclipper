@@ -186,5 +186,8 @@
   "file_slot_detected": "Zapisany w G-code: Slot {slot} (T{idx}).",
   "file_slot_unknown": "Nie wykryto slotu w G-code — użyje wybranego.",
   "file_slot_mismatch": "⚠ Materiał w wybranym slocie ({slotMat}) różni się od materiału w G-code ({fileMat}).",
-  "file_slot_remap_note": "Wybrano inny slot niż w pliku — Orclipper zapisze kopię G-code z nowym slotem przed drukiem."
+  "file_slot_remap_note": "Wybrano inny slot niż w pliku — Orclipper zapisze kopię G-code z nowym slotem przed drukiem.",
+  "file_tab_details": "Szczegóły",
+  "file_tab_3d": "Podgląd 3D",
+  "file_readonly_note": "Gotowy plik G-code — parametry z głównego formularza cięcia (podpory, skala, brim) nie mają na niego wpływu."
 }

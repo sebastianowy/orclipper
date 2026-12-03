@@ -14,8 +14,6 @@
   const cancelBtn = document.getElementById("pCancelBtn");
   const estopBtn = document.getElementById("pEstopBtn");
   const camToggle = document.getElementById("pCamToggleBtn");
-  const camWrap = document.getElementById("pCamWrap");
-  const camLive = document.getElementById("pCamLive");
   let camTimer = null;
   let lastExtTarget = 0;
   let lastBedTarget = 0;
@@ -468,11 +466,15 @@
   document.getElementById("toolLoadBtn")?.addEventListener("click", () => runPrinterAction("load_slot"));
   document.getElementById("toolUnloadBtn")?.addEventListener("click", () => runPrinterAction("unload_slot"));
 
-  // --- Pliki G-code na drukarce (z podglądem, slotami i pełnym potwierdzeniem) ---
+  // --- Pliki G-code na drukarce (modal z zakładkami Szczegóły / Podgląd 3D) ---
   const filesModal = document.getElementById("filesModal");
   const filesList = document.getElementById("printerFilesList");
   const detailModal = document.getElementById("fileDetailModal");
   const detailTitle = document.getElementById("fileDetailTitle");
+  const detailTabDetails = document.getElementById("fileTabDetails");
+  const detailTab3d = document.getElementById("fileTab3d");
+  const detailPaneDetails = document.getElementById("filePaneDetails");
+  const detailPane3d = document.getElementById("filePane3d");
   const detailThumbWrap = document.getElementById("fileDetailThumbWrap");
   const detailThumb = document.getElementById("fileDetailThumb");
   const detailMeta = document.getElementById("fileDetailMeta");
@@ -480,17 +482,36 @@
   const detailSlotSel = document.getElementById("fileDetailSlot");
   const detailSlotHint = document.getElementById("fileDetailSlotHint");
   const detailMatWarn = document.getElementById("fileDetailMatWarn");
-  const detail3dBtn = document.getElementById("fileDetail3dBtn");
   const detailCloseBtn = document.getElementById("fileDetailCloseBtn");
   const detailPrintBtn = document.getElementById("fileDetailPrintBtn");
-  const backToDetailBtn = document.getElementById("backToFileDetailBtn");
-  const previewPrintBtn = document.getElementById("previewPrintBtn");
   let activeDetailFile = null;
+  let loadedModal3dPath = null;
+  let detailBackdropMouseDown = false;
 
   document.getElementById("filesCloseBtn")?.addEventListener("click", () => filesModal?.classList.remove("open"));
   filesModal?.addEventListener("click", (e) => { if (e.target === filesModal) filesModal.classList.remove("open"); });
   detailCloseBtn?.addEventListener("click", () => detailModal?.classList.remove("open"));
-  detailModal?.addEventListener("click", (e) => { if (e.target === detailModal) detailModal.classList.remove("open"); });
+  detailModal?.addEventListener("mousedown", (e) => { detailBackdropMouseDown = (e.target === detailModal); });
+  detailModal?.addEventListener("click", (e) => {
+    if (e.target === detailModal && detailBackdropMouseDown) detailModal.classList.remove("open");
+    detailBackdropMouseDown = false;
+  });
+
+  function setFileDetailTab(mode) {
+    const is3d = mode === "3d";
+    detailTabDetails?.classList.toggle("active", !is3d);
+    detailTab3d?.classList.toggle("active", is3d);
+    if (detailPaneDetails) detailPaneDetails.style.display = is3d ? "none" : "block";
+    if (detailPane3d) detailPane3d.style.display = is3d ? "block" : "none";
+    if (is3d && activeDetailFile && loadedModal3dPath !== activeDetailFile.path) {
+      loadedModal3dPath = activeDetailFile.path;
+      requestAnimationFrame(() => {
+        window.loadModalGcodePreview?.(activeDetailFile.path, activeDetailFile.sizeMb);
+      });
+    }
+  }
+  detailTabDetails?.addEventListener("click", () => setFileDetailTab("details"));
+  detailTab3d?.addEventListener("click", () => setFileDetailTab("3d"));
 
   function fmtDur(sec) {
     const s = Math.round(Number(sec) || 0);
@@ -545,12 +566,12 @@
 
     const parts = [];
     if (det !== null && det !== undefined) {
-      parts.push(window.t ? window.t("file_slot_detected", { slot: det + 1, idx: det }) : `Zapisany w G-code: Slot ${det + 1} (T${det})`);
+      parts.push(window.t ? window.t("file_slot_detected", { slot: det + 1, idx: det }) : `Zapisany w G-code: Slot ${det + 1} (T${det}).`);
       if (chosen !== det) {
         parts.push(window.t ? window.t("file_slot_remap_note") : "Wybrano inny slot niż w pliku — zostanie utworzona kopia z nowym slotem.");
       }
     } else {
-      parts.push(window.t ? window.t("file_slot_unknown") : "Nie wykryto slotu w G-code (użyje wybranego/bieżącego).");
+      parts.push(window.t ? window.t("file_slot_unknown") : "Nie wykryto slotu w G-code — użyje wybranego.");
     }
     detailSlotHint.textContent = parts.join(" ");
 
@@ -618,19 +639,21 @@
     activeDetailFile = {
       path,
       sizeMb,
-      summary: "",
       detectedSlot: null,
       materialType: "",
       materialLabel: "",
       tempsLabel: "",
       durationLabel: "",
     };
+    loadedModal3dPath = null;
+    window.clearModalGcodePreview?.();
+    setFileDetailTab("details");
     detailTitle.textContent = path;
     detailThumbWrap.style.display = "none";
     detailThumb.src = "";
     detailMeta.innerHTML = '<div style="grid-column:1/-1;color:#888;">...</div>';
-    if (detailSlotHint) detailSlotHint.textContent = "";
     if (detailMatWarn) detailMatWarn.style.display = "none";
+    populateDetailSlots(null);
     detailModal?.classList.add("open");
 
     try {
@@ -671,7 +694,6 @@
       activeDetailFile.materialLabel = mat;
       activeDetailFile.tempsLabel = tempsStr;
       activeDetailFile.durationLabel = dur;
-      activeDetailFile.summary = [dur, m.filament_weight_total ? `${Number(m.filament_weight_total).toFixed(1)} g` : "", m.filament_type || ""].filter(Boolean).join(" · ");
 
       detailMeta.innerHTML = "";
       for (const [k, v] of rows) {
@@ -687,21 +709,7 @@
     }
   }
 
-  detail3dBtn?.addEventListener("click", () => {
-    if (!activeDetailFile) return;
-    detailModal?.classList.remove("open");
-    filesModal?.classList.remove("open");
-    if (window.previewPrinterGcode) {
-      window.previewPrinterGcode(activeDetailFile.path, activeDetailFile.sizeMb, activeDetailFile.summary);
-    }
-  });
-
-  backToDetailBtn?.addEventListener("click", () => {
-    if (activeDetailFile) detailModal?.classList.add("open");
-  });
-
   detailPrintBtn?.addEventListener("click", startPrinterFilePrintFlow);
-  previewPrintBtn?.addEventListener("click", startPrinterFilePrintFlow);
 
   async function loadPrinterFiles() {
     if (!filesList) return;

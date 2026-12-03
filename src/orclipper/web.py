@@ -25,6 +25,12 @@ router = APIRouter()
 TEMPLATE_PATH = Path(__file__).parent / "templates" / "index.html"
 STATIC_DIR = Path(__file__).parent / "static"
 
+def _asset_version() -> str:
+    if not STATIC_DIR.is_dir():
+        return "0"
+    mtimes = [p.stat().st_mtime for p in STATIC_DIR.rglob("*") if p.is_file()]
+    return str(int(max(mtimes))) if mtimes else "0"
+
 @router.get("/static/{file_path:path}")
 def serve_static(file_path: str):
     base = STATIC_DIR.resolve()
@@ -42,6 +48,7 @@ def _inject_ui_config(resp):
         "__HAS_SPOOLMAN__": "true" if SPOOLMAN_URL else "false",
         "__HAS_FLUIDD_LINK__": "true" if FLUIDD_PUBLIC_URL else "false",
         "__HAS_SPOOLMAN_LINK__": "true" if SPOOLMAN_PUBLIC_URL else "false",
+        "__ASSET_V__": _asset_version(),
     }
     if isinstance(resp, str):
         for k, v in repls.items():
@@ -82,7 +89,7 @@ def _orig_index():
     fil_opts = render_options(list_profiles(FILAMENT_DIR, "filament"))
     slot_opts = render_slot_options(fetch_slots_info())
     page = (
-        HTML_TEMPLATE
+        TEMPLATE_PATH.read_text(encoding="utf-8")
         .replace("__PROC_OPTS__", proc_opts)
         .replace("__FIL_OPTS__", fil_opts)
         .replace("__SLOT_OPTS__", slot_opts)

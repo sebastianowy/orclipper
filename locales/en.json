@@ -186,5 +186,8 @@
   "file_slot_detected": "Saved in G-code: Slot {slot} (T{idx}).",
   "file_slot_unknown": "No slot detected in G-code — will use selected.",
   "file_slot_mismatch": "⚠ Selected slot material ({slotMat}) differs from G-code material ({fileMat}).",
-  "file_slot_remap_note": "Different slot selected — Orclipper will save a remapped G-code copy before printing."
+  "file_slot_remap_note": "Different slot selected — Orclipper will save a remapped G-code copy before printing.",
+  "file_tab_details": "Details",
+  "file_tab_3d": "3D Preview",
+  "file_readonly_note": "Pre-sliced G-code — main slicer form settings (supports, scale, brim) do not affect this file."
 }

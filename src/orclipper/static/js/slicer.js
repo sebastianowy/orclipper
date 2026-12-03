@@ -502,47 +502,106 @@ import * as THREE from 'three';
     layerSlider.addEventListener('input', () => {
       updateGcodeLayers(parseInt(layerSlider.value, 10));
     });
-    window.previewPrinterGcode = async function(filename, sizeMb, metaSummary, forcePreview = false) {
-      const gWrap = document.getElementById('gcodeViewerWrap');
-      gWrap.style.display = 'block';
-      postSliceActions.style.display = 'none';
-      const ppa = document.getElementById('printerPreviewActions');
-      if (ppa) ppa.style.display = 'grid';
-      plateTabs.style.display = 'none';
-      document.getElementById('gcodeStats').textContent = metaSummary || filename;
-      if (!gcodeViewer) gcodeViewer = createViewer(document.getElementById('gcodeCanvas'));
-      gWrap.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    let modalGcodeViewer = null;
+    let modalGcodeLayers = [];
+    let modalLoadToken = 0;
+    const modalLayerBar = document.getElementById('fileDetailLayerBar');
+    const modalLayerSlider = document.getElementById('fileDetailLayerSlider');
+    const modalLayerLabel = document.getElementById('fileDetailLayerLabel');
+    const modalLargeBar = document.getElementById('fileDetailLargeBar');
+    const modal3dStatus = document.getElementById('fileDetail3dStatus');
+
+    function updateModalGcodeLayers(maxIdx) {
+      for (let i = 0; i < modalGcodeLayers.length; i++) {
+        const visible = i < maxIdx;
+        for (const obj of modalGcodeLayers[i]) obj.visible = visible;
+      }
+      if (modalLayerLabel) modalLayerLabel.textContent = `${maxIdx} / ${modalGcodeLayers.length}`;
+    }
+
+    function setupModalLayerSlider(group) {
+      const map = new Map();
+      let fallback = 0;
+      group.traverse((child) => {
+        if (!child.isLine && !child.isLineSegments && !child.isMesh) return;
+        const m = /^layer(\d+)$/i.exec(child.name || '');
+        const key = m ? parseInt(m[1], 10) : fallback++;
+        if (!map.has(key)) map.set(key, []);
+        map.get(key).push(child);
+      });
+      modalGcodeLayers = [...map.entries()].sort((a, b) => a[0] - b[0]).map(e => e[1]);
+      if (modalGcodeLayers.length > 1 && modalLayerBar && modalLayerSlider) {
+        modalLayerSlider.min = '1';
+        modalLayerSlider.max = String(modalGcodeLayers.length);
+        modalLayerSlider.value = String(modalGcodeLayers.length);
+        modalLayerBar.style.display = 'flex';
+        updateModalGcodeLayers(modalGcodeLayers.length);
+      } else if (modalLayerBar) {
+        modalLayerBar.style.display = 'none';
+      }
+    }
+
+    modalLayerSlider?.addEventListener('input', () => {
+      updateModalGcodeLayers(parseInt(modalLayerSlider.value, 10));
+    });
+
+    window.clearModalGcodePreview = () => {
+      modalLoadToken++;
+      if (modalGcodeViewer) modalGcodeViewer.clear();
+      modalGcodeLayers = [];
+      if (modalLayerBar) modalLayerBar.style.display = 'none';
+      if (modalLargeBar) modalLargeBar.style.display = 'none';
+      if (modal3dStatus) modal3dStatus.style.display = 'none';
+    };
+
+    window.loadModalGcodePreview = async (filename, sizeMb, forcePreview = false) => {
+      const canvasEl = document.getElementById('fileDetail3dCanvas');
+      if (!canvasEl) return;
+      const token = ++modalLoadToken;
+      if (!modalGcodeViewer) modalGcodeViewer = createViewer(canvasEl);
 
       const sz = Number(sizeMb || 0);
       if (!forcePreview && sz > 30) {
-        gcodeViewer.clear();
-        layerBar.style.display = 'none';
-        largeGcodeBar.style.display = 'flex';
-        if (sz > 200) {
-          largeGcodeBar.innerHTML = `<span>${window.t ? window.t('gcode_too_large', { size: sz }) : `Plik G-code ma ${sz} MB (powyżej limitu podglądu 200 MB).`}</span>`;
-        } else {
-          largeGcodeBar.innerHTML = `<span>${window.t ? window.t('gcode_large_prompt', { size: sz }) : `Plik G-code jest duży (${sz} MB). Wygenerować podgląd 3D?`}</span><button type="button" id="forcePrinterPreviewBtn" class="btn-secondary">${window.t ? window.t('btn_generate_preview') : 'Wygeneruj podgląd 3D'}</button>`;
-          document.getElementById('forcePrinterPreviewBtn')?.addEventListener('click', () => window.previewPrinterGcode(filename, sizeMb, metaSummary, true));
+        modalGcodeViewer.clear();
+        if (modalLayerBar) modalLayerBar.style.display = 'none';
+        if (modal3dStatus) modal3dStatus.style.display = 'none';
+        if (modalLargeBar) {
+          modalLargeBar.style.display = 'flex';
+          if (sz > 200) {
+            modalLargeBar.innerHTML = `<span>${window.t ? window.t('gcode_too_large', { size: sz }) : `Plik G-code ma ${sz} MB (powyżej limitu podglądu 200 MB).`}</span>`;
+          } else {
+            modalLargeBar.innerHTML = `<span>${window.t ? window.t('gcode_large_prompt', { size: sz }) : `Plik G-code jest duży (${sz} MB). Wygenerować podgląd 3D?`}</span><button type="button" id="forceModalPreviewBtn" class="btn-secondary">${window.t ? window.t('btn_generate_preview') : 'Wygeneruj podgląd 3D'}</button>`;
+            document.getElementById('forceModalPreviewBtn')?.addEventListener('click', () => window.loadModalGcodePreview(filename, sizeMb, true));
+          }
         }
         return;
       }
 
-      largeGcodeBar.style.display = 'none';
-      gcodeViewer.clear();
-      layerBar.style.display = 'none';
-      setStatus('info', 'status_loading_gcode', { size: sz || '?' });
+      if (modalLargeBar) modalLargeBar.style.display = 'none';
+      if (modalLayerBar) modalLayerBar.style.display = 'none';
+      modalGcodeViewer.clear();
+      if (modal3dStatus) {
+        modal3dStatus.textContent = window.t ? window.t('status_loading_gcode', { size: sz || '?' }) : `Ładowanie G-code (${sz || '?'} MB)...`;
+        modal3dStatus.style.display = 'block';
+      }
+
       try {
         const res = await fetch(`/api/printer/gcodes/raw?filename=${encodeURIComponent(filename)}`);
         if (!res.ok) throw new Error(res.statusText);
         const gcodeText = await res.text();
+        if (token !== modalLoadToken) return;
         const gObj = new GCodeLoader().parse(gcodeText);
         gObj.rotation.x = -Math.PI / 2;
-        gcodeViewer.clear();
-        gcodeViewer.fitObject(gObj);
-        setupLayerSlider(gObj);
-        setStatus('ok', 'status_plate_loaded', { prefix: '', file: filename, meta: metaSummary ? ` (${metaSummary})` : '' });
+        if (modal3dStatus) modal3dStatus.style.display = 'none';
+        modalGcodeViewer.clear();
+        modalGcodeViewer.fitObject(gObj);
+        setupModalLayerSlider(gObj);
       } catch (err) {
-        setStatus('err', 'status_connection_error', { error: err.message });
+        if (token !== modalLoadToken) return;
+        if (modal3dStatus) {
+          modal3dStatus.textContent = window.t ? window.t('status_connection_error', { error: err.message }) : `Błąd: ${err.message}`;
+          modal3dStatus.style.display = 'block';
+        }
       }
     };
 
@@ -849,7 +908,6 @@ import * as THREE from 'three';
         await loadPlate(1);
 
         postSliceActions.style.display = 'grid';
-        const ppaHide = document.getElementById('printerPreviewActions'); if (ppaHide) ppaHide.style.display = 'none';
       } catch (err) {
         setStatus('err', 'status_connection_error', { error: err.message });
       } finally {
