@@ -104,5 +104,10 @@
   "spool_tab_new": "Nowa z bazy",
   "spool_tab_existing": "Istniejąca (spoza boxa)",
   "spool_existing_label": "Szpule spoza boxa",
-  "printer_temp_prompt": "Ustaw temperaturę dla: {heater} (0 = wyłącz)"
+  "printer_temp_prompt": "Ustaw temperaturę dla: {heater} (0 = wyłącz)",
+  "temp_modal_title": "Ustaw temperaturę",
+  "temp_apply": "Ustaw",
+  "printer_preheat": "Preheat",
+  "preheat_modal_title": "Szybkie grzanie",
+  "preheat_cooldown": "Cooldown"
 }

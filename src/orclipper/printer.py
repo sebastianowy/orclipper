@@ -355,21 +355,54 @@ def api_assign_slot(slot: int, spool_id: int | None = Form(None)):
     return {"status": "ok", "slot": slot, "spool_id": spool_id}
 
 
+_CHAMBER_OBJ: str | None = None
+_CHAMBER_CHECKED = False
+
+
+def _detect_chamber_object() -> str | None:
+    global _CHAMBER_OBJ, _CHAMBER_CHECKED
+    if _CHAMBER_CHECKED or not MOONRAKER_URL:
+        return _CHAMBER_OBJ
+    _CHAMBER_CHECKED = True
+    try:
+        r = requests.get(f"{MOONRAKER_URL}/printer/objects/list", timeout=3)
+        r.raise_for_status()
+        objs = r.json().get("result", {}).get("objects", []) or []
+        for pref in ("heater_generic ", "temperature_sensor ", "temperature_fan "):
+            for o in objs:
+                if o.startswith(pref) and "chamber" in o.lower():
+                    _CHAMBER_OBJ = o
+                    return _CHAMBER_OBJ
+    except Exception:
+        _CHAMBER_CHECKED = False
+    return _CHAMBER_OBJ
+
+
 @router.get("/api/printer/status")
 def api_printer_status():
     if not MOONRAKER_URL:
         return JSONResponse({"enabled": False}, status_code=200)
     try:
-        r = requests.get(
-            f"{MOONRAKER_URL}/printer/objects/query?print_stats&display_status&extruder&heater_bed",
-            timeout=3,
-        )
+        chamber_obj = _detect_chamber_object()
+        q = "print_stats&display_status&extruder&heater_bed"
+        if chamber_obj:
+            q += f"&{chamber_obj}"
+        r = requests.get(f"{MOONRAKER_URL}/printer/objects/query?{q}", timeout=3)
         r.raise_for_status()
         st = r.json().get("result", {}).get("status", {}) or {}
         ps = st.get("print_stats") or {}
         ds = st.get("display_status") or {}
         ext = st.get("extruder") or {}
         bed = st.get("heater_bed") or {}
+        chamber = None
+        if chamber_obj and isinstance(st.get(chamber_obj), dict):
+            ch = st[chamber_obj]
+            is_heater = chamber_obj.startswith("heater_generic ")
+            chamber = {
+                "temp": round(ch.get("temperature") or 0, 1),
+                "target": round(ch.get("target") or 0, 1) if "target" in ch else None,
+                "heater": chamber_obj.split(" ", 1)[1] if is_heater else None,
+            }
         return {
             "enabled": True,
             "state": ps.get("state", "standby"),
@@ -384,6 +417,7 @@ def api_printer_status():
                 "temp": round(bed.get("temperature") or 0, 1),
                 "target": round(bed.get("target") or 0, 1),
             },
+            "chamber": chamber,
         }
     except Exception as e:
         return JSONResponse({"enabled": True, "state": "offline", "detail": str(e)}, status_code=200)
@@ -461,6 +495,9 @@ def api_printer_temperature(heater: str = Form(...), target: float = Form(...)):
     if not MOONRAKER_URL:
         return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
     limits = {"extruder": (0.0, 320.0), "heater_bed": (0.0, 120.0)}
+    ch_obj = _detect_chamber_object()
+    if ch_obj and ch_obj.startswith("heater_generic "):
+        limits[ch_obj.split(" ", 1)[1]] = (0.0, 70.0)
     if heater not in limits:
         return JSONResponse({"status": "invalid_heater"}, status_code=400)
     lo, hi = limits[heater]
@@ -546,5 +583,41 @@ def api_spoolman_assign_existing(spool_id: int = Form(...), slot: int = Form(...
         except Exception:
             pass
         return {"status": "ok", "slot": slot, "spool_id": spool_id}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.post("/api/printer/preheat")
+def api_printer_preheat(preset: str = Form(...)):
+    if not MOONRAKER_URL:
+        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    presets = {
+        "pla": (210, 55, 0),
+        "petg": (240, 75, 0),
+        "abs": (260, 100, 50),
+        "cooldown": None,
+    }
+    if preset not in presets:
+        return JSONResponse({"status": "invalid_preset"}, status_code=400)
+    if preset == "cooldown":
+        script = "TURN_OFF_HEATERS"
+    else:
+        ext_t, bed_t, ch_t = presets[preset]
+        lines = [
+            f"SET_HEATER_TEMPERATURE HEATER=extruder TARGET={ext_t}",
+            f"SET_HEATER_TEMPERATURE HEATER=heater_bed TARGET={bed_t}",
+        ]
+        ch_obj = _detect_chamber_object()
+        if ch_obj and ch_obj.startswith("heater_generic "):
+            ch_name = ch_obj.split(" ", 1)[1]
+            lines.append(f"SET_HEATER_TEMPERATURE HEATER={ch_name} TARGET={ch_t}")
+        script = "\n".join(lines)
+    try:
+        requests.post(
+            f"{MOONRAKER_URL}/printer/gcode/script",
+            json={"script": script},
+            timeout=5,
+        ).raise_for_status()
+        return {"status": "ok", "preset": preset}
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
