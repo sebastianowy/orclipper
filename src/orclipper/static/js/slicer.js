@@ -1007,6 +1007,7 @@ previewScadBtn.addEventListener('click', async () => {
     auto_orient: 'Automatycznie obraca model tak, aby miał największą płaską podstawę i wymagał jak najmniej podpór.',
     auto_arrange: 'Automatycznie układa obiekty na stole z bezpiecznym odstępem (włącza się zawsze przy więcej niż 1 kopii).',
     enable_support: 'Podpory drzewiaste (Tree) — tymczasowe gałęzie podtrzymujące nawisy w powietrzu. Łatwe do oderwania po wydruku.',
+    variable_layer_height: 'Zmienna wysokość warstwy — zachowuje krzywą zmiennej grubości warstw zapisaną w pliku .3mf lub profilu (CLI OrcaSlicera nie generuje jej automatycznie z samego STL).',
     brim_mode: 'Rondo (Brim) — cienki kołnierz wokół pierwszej warstwy poprawiający przyczepność wąskich lub wysokich modeli. Tryb Auto dodaje go tylko tam, gdzie model jest niestabilny.'
   };
   for (const [name, text] of Object.entries(tips)) {

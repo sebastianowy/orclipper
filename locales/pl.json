@@ -202,5 +202,7 @@
   "step3_summary_title": "Podsumowanie wydruku",
   "summary_source": "Źródło",
   "summary_remapped_from": "podmiana z",
-  "plate_label": "Stół"
+  "plate_label": "Stół",
+  "variable_layer_height": "Zmienna wysokość warstwy",
+  "tip_variable_layer_height": "Zmienna wysokość warstwy — zachowuje ustawienia zmiennej wysokości warstw z pliku .3mf lub profilu (wersja CLI OrcaSlicera nie generuje jej sama dla surowego STL)."
 }

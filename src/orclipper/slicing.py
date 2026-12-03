@@ -171,6 +171,9 @@ async def slice_model(
         eff_machine_path = os.path.join(workdir, "machine_override.json")
         pathlib.Path(eff_machine_path).write_text(json.dumps(m_cfg), encoding="utf-8")
 
+        var_layer = str(form.get("variable_layer_height") or "").lower() in ("1", "true", "on", "yes")
+        if var_layer and "layer_height" in proc_cfg:
+            proc_cfg.setdefault("adaptive_layer_height", "1")
         proc_cfg.setdefault("curr_bed_type", bed_type)
         eff_proc_path = os.path.join(workdir, "process_override.json")
         pathlib.Path(eff_proc_path).write_text(json.dumps(proc_cfg), encoding="utf-8")
