@@ -1569,21 +1569,22 @@
     </div>
   </div>
   <div id="toolsModal" class="modal-bg">
-    <div class="modal" style="max-width:380px;">
+    <div class="modal" style="max-width:400px;">
       <h3 data-i18n="tools_modal_title">Narzędzia drukarki</h3>
-      <label style="margin-top:8px;" data-i18n="tools_motion">Ruch i poziomowanie</label>
+      <label style="margin-top:8px;" data-i18n="tools_motion">Ruch i Z-offset</label>
       <div class="actions" style="margin-top:6px;">
         <button type="button" id="toolHomeBtn" class="btn-secondary" data-i18n="tools_home">Home All (G28)</button>
         <div style="display:flex;align-items:center;justify-content:center;background:#141417;border:1px solid #333;border-radius:10px;font-size:13px;color:#ccc;min-height:44px;">
-          Z: <strong id="toolZVal" style="margin-left:4px;color:#fff;">0.000 mm</strong>
+          Z-offset: <strong id="toolZVal" style="margin-left:4px;color:#fff;">0.000 mm</strong>
         </div>
       </div>
       <div class="actions" style="margin-top:8px;">
-        <button type="button" id="toolZDownBtn" class="btn-secondary">Z -0.02 mm</button>
-        <button type="button" id="toolZUpBtn" class="btn-secondary">Z +0.02 mm</button>
+        <button type="button" id="toolZDownBtn" class="btn-secondary" style="padding:8px 10px;"><span style="display:flex;flex-direction:column;align-items:center;line-height:1.25;"><span>↓ -0.02 mm</span><span style="font-size:11px;color:#aeaeb2;font-weight:400;" data-i18n="tools_z_closer">Bliżej stołu</span></span></button>
+        <button type="button" id="toolZUpBtn" class="btn-secondary" style="padding:8px 10px;"><span style="display:flex;flex-direction:column;align-items:center;line-height:1.25;"><span>↑ +0.02 mm</span><span style="font-size:11px;color:#aeaeb2;font-weight:400;" data-i18n="tools_z_further">Dalej od stołu</span></span></button>
       </div>
-      <label style="margin-top:14px;" data-i18n="tools_filament">Filament / Box (wybrany slot)</label>
-      <div class="actions" style="margin-top:6px;">
+      <label style="margin-top:14px;" data-i18n="tools_filament">Filament / Box</label>
+      <select id="toolSlotSelect" style="margin-top:6px;font-size:13px;padding:10px;"></select>
+      <div class="actions" style="margin-top:8px;">
         <button type="button" id="toolLoadBtn" class="btn-secondary" data-i18n="tools_load">Load (załaduj)</button>
         <button type="button" id="toolUnloadBtn" class="btn-secondary" data-i18n="tools_unload">Unload (wysuń)</button>
       </div>
@@ -1703,7 +1704,10 @@
       if (!d.enabled) { bar.style.display = "none"; return; }
       bar.style.display = "block";
       const st = d.state || "standby";
-      badge.textContent = st;
+      badge.dataset.state = st;
+      const stKey = "state_" + st;
+      const stTr = window.t ? window.t(stKey) : st;
+      badge.textContent = (stTr && stTr !== stKey) ? stTr : st;
       badge.style.background = st === "printing" ? "#163020" : st === "paused" ? "#3a2e14" : (st === "error" || st === "offline") ? "#3a1c1c" : "#2c2c2e";
       badge.style.color = st === "printing" ? "#7ef2a6" : st === "paused" ? "#ffd60a" : (st === "error" || st === "offline") ? "#ff9c9c" : "#ddd";
       if (d.extruder && extBtn) {
@@ -2014,14 +2018,74 @@
     }
   });
 
+  function applySlotLoadedLabels() {
+    const sel = document.getElementById("slotSelect");
+    if (!sel) return;
+    const tag = window.t ? window.t("slot_loaded_badge") : "Załadowany";
+    for (const opt of sel.options) {
+      if (!opt.dataset.baseLabel) opt.dataset.baseLabel = opt.textContent;
+      opt.textContent = opt.dataset.loaded === "1"
+        ? `● ${opt.dataset.baseLabel} [${tag}]`
+        : opt.dataset.baseLabel;
+    }
+  }
+
+  function syncToolSlotSelect() {
+    const mainSel = document.getElementById("slotSelect");
+    const toolSel = document.getElementById("toolSlotSelect");
+    if (!mainSel || !toolSel) return;
+    const prev = toolSel.value;
+    toolSel.innerHTML = "";
+    for (const opt of mainSel.options) {
+      const o = document.createElement("option");
+      o.value = opt.value;
+      o.textContent = opt.textContent;
+      toolSel.appendChild(o);
+    }
+    toolSel.value = prev !== "" ? prev : mainSel.value;
+  }
+
+  async function refreshLoadedFlags() {
+    try {
+      const r = await fetch("/api/slots");
+      const d = await r.json();
+      const sel = document.getElementById("slotSelect");
+      if (!sel || !d.slots) return;
+      for (const opt of sel.options) {
+        const info = d.slots[opt.value] || d.slots[Number(opt.value)];
+        if (info) opt.dataset.loaded = info.loaded ? "1" : "0";
+      }
+      applySlotLoadedLabels();
+      syncToolSlotSelect();
+    } catch {}
+  }
+
+  applySlotLoadedLabels();
+  document.addEventListener("orclipper:i18n-changed", () => {
+    applySlotLoadedLabels();
+    syncToolSlotSelect();
+    if (badge && badge.dataset.state) {
+      const k = "state_" + badge.dataset.state;
+      const tr = window.t ? window.t(k) : badge.dataset.state;
+      badge.textContent = (tr && tr !== k) ? tr : badge.dataset.state;
+    }
+  });
+
   // --- Narzędzia drukarki (Home, Z-offset, Load/Unload) ---
   const toolsModal = document.getElementById("toolsModal");
-  document.getElementById("pToolsBtn")?.addEventListener("click", () => toolsModal?.classList.add("open"));
+  document.getElementById("pToolsBtn")?.addEventListener("click", () => {
+    syncToolSlotSelect();
+    const mainSel = document.getElementById("slotSelect");
+    const toolSel = document.getElementById("toolSlotSelect");
+    if (mainSel && toolSel) toolSel.value = mainSel.value;
+    toolsModal?.classList.add("open");
+    refreshLoadedFlags();
+  });
   document.getElementById("toolsCloseBtn")?.addEventListener("click", () => toolsModal?.classList.remove("open"));
   toolsModal?.addEventListener("click", (e) => { if (e.target === toolsModal) toolsModal.classList.remove("open"); });
 
   async function runPrinterAction(action) {
-    const slotVal = document.getElementById("slotSelect")?.value || "0";
+    const slotVal = document.getElementById("toolSlotSelect")?.value ?? document.getElementById("slotSelect")?.value ?? "0";
     setStatus("info", "status_action_running");
     try {
       const fd = new FormData();
@@ -2032,6 +2096,7 @@
       if (!r.ok) throw new Error(d.detail || r.statusText);
       setStatus("ok", "status_action_done");
       pollPrinter();
+      if (action === "load_slot" || action === "unload_slot") refreshLoadedFlags();
     } catch (e) {
       setStatus("err", "status_control_error", { error: e.message });
     }
@@ -2135,8 +2200,11 @@
         const top = document.createElement("div");
         top.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
         const dot = s.color_hex ? `<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#${s.color_hex};border:1px solid #555;margin-right:6px;vertical-align:middle;"></span>` : "";
+        const loadedTxt = window.t ? window.t("slot_loaded_badge") : "Załadowany";
+        const loadedBadge = s.loaded ? `<span style="font-size:11px;padding:2px 6px;border-radius:6px;background:#163020;color:#7ef2a6;border:1px solid #30d158;font-weight:700;">● ${loadedTxt}</span>` : "";
         const slotBadge = s.slot ? `<span style="font-size:11px;padding:2px 6px;border-radius:6px;background:#0a84ff;color:#fff;font-weight:700;">Slot ${s.slot}</span>` : "";
-        top.innerHTML = `<div style="font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${dot}<strong>${s.vendor ? s.vendor + " " : ""}${s.name}</strong> <span style="color:#aeaeb2;">(${s.material})</span></div>${slotBadge}`;
+        const badges = (loadedBadge || slotBadge) ? `<div style="display:flex;gap:4px;flex-shrink:0;">${loadedBadge}${slotBadge}</div>` : "";
+        top.innerHTML = `<div style="font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${dot}<strong>${s.vendor ? s.vendor + " " : ""}${s.name}</strong> <span style="color:#aeaeb2;">(${s.material})</span></div>${badges}`;
 
         const controls = document.createElement("div");
         controls.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";

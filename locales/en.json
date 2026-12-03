@@ -157,5 +157,16 @@
   "inv_no_slot": "Unassigned",
   "inv_archive": "Archive",
   "inv_confirm_archive": "Mark spool \"{name}\" as empty (archive)?",
-  "status_spool_updated": "Spool weight updated."
+  "status_spool_updated": "Spool weight updated.",
+  "state_standby": "Standby",
+  "state_printing": "Printing",
+  "state_paused": "Paused",
+  "state_complete": "Complete",
+  "state_cancelled": "Cancelled",
+  "state_error": "Error",
+  "state_shutdown": "Shutdown",
+  "state_offline": "Offline",
+  "tools_z_closer": "Closer to bed",
+  "tools_z_further": "Further from bed",
+  "slot_loaded_badge": "Loaded"
 }

@@ -740,7 +740,13 @@ def api_spoolman_spools_list():
         return {"enabled": False, "spools": []}
     try:
         from .spoolman_client import list_all_spools_summary
-        return {"enabled": True, "spools": list_all_spools_summary()}
+        slots_info = fetch_slots_info()
+        loaded_slots = {i + 1 for i, info in slots_info.items() if info.get("loaded")}
+        loaded_sids = {info.get("spool_id") for info in slots_info.values() if info.get("loaded") and info.get("spool_id") is not None}
+        spools = list_all_spools_summary()
+        for sp in spools:
+            sp["loaded"] = (sp.get("slot") in loaded_slots) or (sp.get("id") in loaded_sids)
+        return {"enabled": True, "spools": spools}
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 

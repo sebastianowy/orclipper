@@ -157,5 +157,16 @@
   "inv_no_slot": "Poza boxem",
   "inv_archive": "Zużyta",
   "inv_confirm_archive": "Oznaczyć szpulę \"{name}\" jako zużytą (archiwizuj)?",
-  "status_spool_updated": "Zaktualizowano wagę szpuli."
+  "status_spool_updated": "Zaktualizowano wagę szpuli.",
+  "state_standby": "Gotowa",
+  "state_printing": "Drukowanie",
+  "state_paused": "Wstrzymano",
+  "state_complete": "Zakończono",
+  "state_cancelled": "Anulowano",
+  "state_error": "Błąd",
+  "state_shutdown": "Zatrzymano (E-Stop)",
+  "state_offline": "Offline",
+  "tools_z_closer": "Bliżej stołu",
+  "tools_z_further": "Dalej od stołu",
+  "slot_loaded_badge": "Załadowany"
 }

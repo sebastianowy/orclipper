@@ -119,6 +119,7 @@ def fetch_slots_info():
             "orca_profile": "",
             "extruder_temp": None,
             "unit_price": None,
+            "loaded": False,
         }
         for i in range(4)
     }
@@ -130,6 +131,11 @@ def fetch_slots_info():
             variables = r.json().get("result", {}).get("status", {}).get("save_variables", {}).get("variables", {})
         except Exception:
             variables = {}
+
+    has_qidi_slots = any(f"slot{k}" in variables for k in range(4))
+    if has_qidi_slots:
+        for i in range(4):
+            slots[i]["loaded"] = (variables.get(f"slot{i}") == 2)
 
     spool_map = {}
     extra_slot_map = {}
@@ -188,7 +194,19 @@ def fetch_slots_info():
             ) if len(extra_slot_dups.get(i, [])) > 1 else "",
             "extruder_temp": fil.get("settings_extruder_temp"),
             "unit_price": unit_price,
+            "loaded": slots[i].get("loaded", False),
         }
+
+    if not has_qidi_slots and MOONRAKER_URL:
+        try:
+            ra = requests.get(f"{MOONRAKER_URL}/server/spoolman/spool_id", timeout=2)
+            active_sid = ra.json().get("result", {}).get("spool_id") if ra.ok else None
+            if active_sid is not None:
+                for i in range(4):
+                    if slots[i].get("spool_id") == active_sid:
+                        slots[i]["loaded"] = True
+        except Exception:
+            pass
     return slots
 
 def render_slot_options(slots):
@@ -200,9 +218,10 @@ def render_slot_options(slots):
         sel = " selected" if i == best_idx else ""
         prof = html.escape(info.get("orca_profile") or "")
         sid = "" if info.get("spool_id") is None else str(info["spool_id"])
+        loaded = "1" if info.get("loaded") else "0"
         out.append(
             f'<option value="{i}"{sel} data-material="{html.escape(info["material"])}" '
-            f'data-color="{html.escape(info["color"])}" data-profile="{prof}" data-spool-id="{sid}" data-conflict="{html.escape(info.get("conflict") or "")}" data-spoolman="{"1" if SPOOLMAN_URL else "0"}">'
+            f'data-color="{html.escape(info["color"])}" data-profile="{prof}" data-spool-id="{sid}" data-loaded="{loaded}" data-conflict="{html.escape(info.get("conflict") or "")}" data-spoolman="{"1" if SPOOLMAN_URL else "0"}">'
             f'{html.escape(info["label"])}</option>'
         )
     return "\n".join(out)
