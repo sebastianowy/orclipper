@@ -239,6 +239,16 @@ def upload_gcode(
         except Exception:
             pass
 
+    if slot is not None and 0 <= int(slot) < 4:
+        try:
+            raw_gc = gcode_path.read_text(encoding="utf-8", errors="ignore")
+            patched_gc = re.sub(r"EXTRUDER=\d+\b", f"EXTRUDER={int(slot)}", raw_gc)
+            patched_gc = re.sub(r"(?m)^T\d+(?=\s*(?:;.*)?$)", f"T{int(slot)}", patched_gc)
+            if patched_gc != raw_gc:
+                gcode_path.write_text(patched_gc, encoding="utf-8")
+        except Exception:
+            pass
+
     slot_info = fetch_slots_info().get(slot, {}) if slot is not None else {}
     active_spool_id = spool_id if spool_id is not None else slot_info.get("spool_id")
 

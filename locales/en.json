@@ -189,5 +189,18 @@
   "file_slot_remap_note": "Different slot selected — Orclipper will save a remapped G-code copy before printing.",
   "file_tab_details": "Details",
   "file_tab_3d": "3D Preview",
-  "file_readonly_note": "Pre-sliced G-code — main slicer form settings (supports, scale, brim) do not affect this file."
+  "file_readonly_note": "Pre-sliced G-code — main slicer form settings (supports, scale, brim) do not affect this file.",
+  "step_1_label": "Prepare",
+  "step_2_label": "Preview & slot",
+  "step_3_label": "Bed & print",
+  "btn_step_back": "← Back",
+  "btn_step_next_bed": "Next: Bed & print →",
+  "btn_open_step2": "Select",
+  "source_sliced": "Fresh slice",
+  "source_printer": "Printer file",
+  "sliced_slot_hint": "Print will use Slot {slot} (T{idx}).",
+  "step3_summary_title": "Print summary",
+  "summary_source": "Source",
+  "summary_remapped_from": "remapped from",
+  "plate_label": "Plate"
 }

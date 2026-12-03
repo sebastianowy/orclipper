@@ -189,5 +189,18 @@
   "file_slot_remap_note": "Wybrano inny slot niż w pliku — Orclipper zapisze kopię G-code z nowym slotem przed drukiem.",
   "file_tab_details": "Szczegóły",
   "file_tab_3d": "Podgląd 3D",
-  "file_readonly_note": "Gotowy plik G-code — parametry z głównego formularza cięcia (podpory, skala, brim) nie mają na niego wpływu."
+  "file_readonly_note": "Gotowy plik G-code — parametry z głównego formularza cięcia (podpory, skala, brim) nie mają na niego wpływu.",
+  "step_1_label": "Przygotowanie",
+  "step_2_label": "Podgląd i slot",
+  "step_3_label": "Stół i druk",
+  "btn_step_back": "← Wstecz",
+  "btn_step_next_bed": "Dalej: Stół i druk →",
+  "btn_open_step2": "Wybierz",
+  "source_sliced": "Nowe cięcie",
+  "source_printer": "Plik z drukarki",
+  "sliced_slot_hint": "Wydruk zostanie wysłany dla Slot {slot} (T{idx}).",
+  "step3_summary_title": "Podsumowanie wydruku",
+  "summary_source": "Źródło",
+  "summary_remapped_from": "podmiana z",
+  "plate_label": "Stół"
 }
