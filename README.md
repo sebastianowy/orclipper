@@ -4,25 +4,21 @@ Lightweight, printer-agnostic, self-hosted web UI for slicing `.stl`, `.3mf`, an
 
 ## Features
 
-- **File & OpenSCAD input:** Upload `.stl` / `.3mf` / `.scad` files or write OpenSCAD code directly in the browser with live 3D preview and local code history.
-- **Robust `.3mf` handling:** Server-side `.3mf` to binary STL preview conversion and automatic `Metadata/` cleanup fallback on OrcaSlicer `rc=232` errors.
-- **3D model & G-code viewers:** Interactive Three.js previews with XYZ rulers, overhang detection, multi-plate queue, and a **layer slider** for inspecting sliced G-code layer by layer.
-- **Automatic build plate sizing & bed type:** Reads `printable_area` from `profiles/machine.json` and resolves `curr_bed_type` via `BED_TYPE` env var, `machine.json`, or `Textured PEI Plate` fallback.
-- **On-the-fly slicing options:**
-  - Real-time XYZ dimensioning & uniform or per-axis scaling.
-  - Multi-copy object duplication (`1–100` copies with automatic multi-plate splitting).
-  - Toggleable auto-orientation, auto-arrangement, Tree supports, and Auto/Manual brim.
+- **3-Step Guided Print Workflow:**
+  - **Step 1 — Prepare & Slice:** Upload `.stl` / `.3mf` / `.scad` files or write OpenSCAD code in the browser with live 3D preview, local code history (with project names), XYZ rulers, overhang detection, per-axis/uniform scaling, multi-copy build plate queue, Tree supports, Auto/Manual brim, and `.3mf` variable layer height preservation.
+  - **Step 2 — Preview & Slot:** Unified Three.js G-code viewer with a layer-by-layer slider, multi-plate tabs, print metadata (time, weight, temperatures, material, thumbnail), and slot assignment with material mismatch warnings — shared between fresh slices and existing on-printer G-code files.
+  - **Step 3 — Bed Check & Print:** Live camera snapshot check, complete print summary with color swatch, and one-tap upload or start.
+- **Robust `.3mf` Handling:** Server-side `.3mf` to binary STL preview conversion and automatic `Metadata/` cleanup fallback on OrcaSlicer `rc=232` errors.
 - **Built-in Printer Control (Fluidd / Mainsail replacement):**
   - Live status bar with color-coded Klipper states, progress bar, and real-time nozzle, bed, and auto-detected chamber temperatures.
   - Interactive temperature modal with presets, quick Preheat/Cooldown (`PLA`, `PETG`, `ABS/ASA`, `Cooldown`), Pause/Resume/Cancel, Emergency Stop, and Firmware Restart.
   - Printer tools modal: Home All (`G28`), live Z-offset micro-stepping (`±0.02 mm`), and MMU/Box slot Load & Unload.
-  - Live camera snapshot toggle and pre-print bed check modal proxied through Moonraker.
-  - On-printer G-code browser: inspect thumbnails and print metadata (time, weight, material, layer height, temperatures), load 3D G-code preview, reprint, or delete files.
-- **Standalone Spoolman & MMU integration:**
-  - Active slot dropdown with color swatch, auto-matched filament profile, and live loaded-slot indicator.
+  - Live camera modal proxied through Moonraker and an on-printer G-code file browser with automatic slot remapping.
+- **Standalone Spoolman & MMU Integration:**
+  - Active slot selector with color swatch, auto-matched filament profile, and live loaded-slot indicator.
   - Add new spools directly from **SpoolmanDB** or assign existing unassigned spools with automatic unassignment of previous spools and Qidi Box sync.
   - Built-in spool inventory modal for editing remaining weight, reassigning/unassigning slots, and archiving empty spools. Leave `SPOOLMAN_URL` empty to hide this section.
-- **Dynamic profile discovery & i18n:** Drop flattened OrcaSlicer JSON profiles into `profiles/process/` or `profiles/filament/` and customize translations in `locales/*.json` (mounted as a Docker volume) — no rebuild required.
+- **Dynamic Profiles, i18n & CI Smoke Tests:** Drop flattened OrcaSlicer JSON profiles into `profiles/process/` or `profiles/filament/`, customize translations in `locales/*.json` (mounted as a Docker volume without rebuilds), and verify changes with `tests/smoke_test.py` and GitHub Actions CI.
 
 ## Screenshots
 
@@ -121,7 +117,7 @@ docker exec -i orclipper python3 /app/src/orclipper/extract_profiles.py - < proj
 
 ### Python source layout
 
-Application code is organized as the `orclipper` package under `src/orclipper/` (with modular frontend scripts in `src/orclipper/static/js/` and translations in `locales/`). The web entry point is `orclipper.main:app`; Docker and the host installer configure the package path automatically.
+Application code is organized as the `orclipper` package under `src/orclipper/` (with modular frontend scripts in `src/orclipper/static/js/`, styles in `src/orclipper/static/css/`, translations in `locales/`, and smoke tests in `tests/smoke_test.py` with GitHub Actions CI in `.github/workflows/ci.yml`). The web entry point is `orclipper.main:app`; Docker and the host installer configure the package path automatically.
 
 ## Notes
 
