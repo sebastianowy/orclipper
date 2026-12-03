@@ -64,26 +64,62 @@ def get_slots_state(available_profiles: set[str]) -> list[dict[str, Any]]:
     return [by_slot.get(i, {"slot": i, "spool_id": None}) for i in range(SLOTS_COUNT)]
 
 
-def assign_spool_to_slot(slot: int, new_spool_id: Optional[int]) -> None:
-    """Czyści poprzednią szpulę w danym slocie i przypisuje nową."""
+def fetch_filaments() -> list[dict[str, Any]]:
     if not SPOOLMAN_URL:
-        raise RuntimeError("SPOOLMAN_URL is not configured")
-    spools = fetch_spools()
+        return []
+    resp = requests.get(f"{SPOOLMAN_URL}/api/v1/filament", timeout=5)
+    resp.raise_for_status()
+    raw = resp.json()
+    return raw.get("items") if isinstance(raw, dict) else (raw or [])
 
-    for sp in spools:
-        if _parse_extra(sp.get("extra"), "slot") == str(slot) and sp["id"] != new_spool_id:
+
+def _clear_slot_spools(slot_num: int, keep_spool_id: Optional[int] = None) -> None:
+    for sp in fetch_spools():
+        if _parse_extra(sp.get("extra"), "slot") == str(slot_num) and sp["id"] != keep_spool_id:
             requests.patch(
                 f"{SPOOLMAN_URL}/api/v1/spool/{sp['id']}",
                 json={"extra": {"slot": json.dumps("")}},
                 timeout=5,
             ).raise_for_status()
 
+
+def assign_spool_to_slot(slot: int, new_spool_id: Optional[int]) -> None:
+    """Czyści poprzednią szpulę w danym slocie (0-based -> 1..4 w Spoolmanie) i przypisuje nową."""
+    if not SPOOLMAN_URL:
+        raise RuntimeError("SPOOLMAN_URL is not configured")
+    slot_num = int(slot) + 1
+    _clear_slot_spools(slot_num, keep_spool_id=new_spool_id)
     if new_spool_id is not None:
         requests.patch(
             f"{SPOOLMAN_URL}/api/v1/spool/{new_spool_id}",
-            json={"extra": {"slot": json.dumps(str(slot))}},
+            json={"extra": {"slot": json.dumps(str(slot_num))}},
             timeout=5,
         ).raise_for_status()
+
+
+def create_spool_and_assign(
+    filament_id: int,
+    slot: int,
+    remaining_weight: Optional[float] = None,
+    price: Optional[float] = None,
+) -> dict[str, Any]:
+    """Tworzy nową szpulę w Spoolmanie, zwalnia poprzednią ze slotu (0-based) i przypisuje nową."""
+    if not SPOOLMAN_URL:
+        raise RuntimeError("SPOOLMAN_URL is not configured")
+    slot_num = int(slot) + 1
+    _clear_slot_spools(slot_num)
+    payload: dict[str, Any] = {
+        "filament_id": int(filament_id),
+        "extra": {"slot": json.dumps(str(slot_num))},
+    }
+    if remaining_weight is not None and remaining_weight > 0:
+        payload["remaining_weight"] = float(remaining_weight)
+        payload["initial_weight"] = float(remaining_weight)
+    if price is not None and price >= 0:
+        payload["price"] = float(price)
+    resp = requests.post(f"{SPOOLMAN_URL}/api/v1/spool", json=payload, timeout=5)
+    resp.raise_for_status()
+    return resp.json()
 
 
 def set_moonraker_active_spool(spool_id: int) -> None:

@@ -124,6 +124,34 @@
     </div>
   </div>
 
+  <div id="printerBar" style="display:none;margin-bottom:14px;padding:10px 12px;border-radius:12px;border:1px solid #2c2c2e;background:#18181b;">
+    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
+      <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+        <span id="pStateBadge" style="font-size:11px;font-weight:700;text-transform:uppercase;padding:3px 7px;border-radius:6px;background:#2c2c2e;color:#ddd;">—</span>
+        <span id="pTemps" style="font-size:13px;color:#ccc;white-space:nowrap;"></span>
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap;">
+        <button type="button" id="pCamToggleBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;" data-i18n="printer_cam">Kamera</button>
+        <button type="button" id="pPauseBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;display:none;" data-i18n="printer_pause">Pauza</button>
+        <button type="button" id="pResumeBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;display:none;" data-i18n="printer_resume">Wznów</button>
+        <button type="button" id="pCancelBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;color:#ffb4a9;display:none;" data-i18n="printer_cancel">Anuluj</button>
+        <button type="button" id="pEstopBtn" style="width:auto;margin:0;padding:5px 9px;font-size:12px;background:#8b1d1d;color:#fff;border:1px solid #ff453a;" data-i18n="printer_estop">E-Stop</button>
+      </div>
+    </div>
+    <div id="pJobRow" style="display:none;margin-top:8px;">
+      <div style="display:flex;justify-content:space-between;font-size:12px;color:#aeaeb2;margin-bottom:4px;">
+        <span id="pJobName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:75%;"></span>
+        <span id="pJobPct">0%</span>
+      </div>
+      <div style="height:6px;border-radius:4px;background:#2c2c2e;overflow:hidden;">
+        <div id="pJobBar" style="height:100%;width:0%;background:#0a84ff;transition:width 0.3s ease;"></div>
+      </div>
+    </div>
+    <div id="pCamWrap" style="display:none;margin-top:10px;border-radius:8px;overflow:hidden;background:#0f0f11;border:1px solid #2c2c2e;text-align:center;">
+      <img id="pCamLive" alt="Kamera" style="width:100%;max-height:280px;object-fit:contain;display:block;">
+    </div>
+  </div>
+
   <form id="sliceForm">
     <div class="tabs">
       <button type="button" id="tabFileBtn" class="tab-btn active" data-i18n="tab_file">Plik z modelem</button>
@@ -192,6 +220,7 @@
       <span id="slotColor" class="color-swatch" title="Kolor filamentu"></span>
       <select id="slotSelect" name="slot" style="flex:1 1 auto;min-width:0;">__SLOT_OPTS__</select>
       <button type="button" id="syncBoxBtn" title="Zsynchronizuj wszystkie 4 sloty ze Spoolmana do Qidi Boxa" style="width:auto;flex:0 0 auto;white-space:nowrap;margin-left:6px;padding:6px 10px;font-size:12px;cursor:pointer;" data-i18n="sync_box" data-i18n-title="sync_box_title">Sync Box</button>
+      <button type="button" id="addSpoolBtn" title="Dodaj nową szpulę i przypisz do slotu" style="width:auto;flex:0 0 auto;white-space:nowrap;margin-left:4px;padding:6px 10px;font-size:12px;cursor:pointer;" data-i18n-title="spool_add_title">+ Szpula</button>
     </div>
 
     <label data-i18n="filament_profile">Profil materiału</label>
@@ -626,7 +655,7 @@
         if (nz / len < -0.76) overhangArea += 0.5 * len;
       }
       if (overhangArea >= 25) {
-        overhangHint.textContent = `⚠ Wykryto duże nawisy (~${Math.round(overhangArea)} mm²) — rozważ włączenie podpór (Tree).`;
+        overhangHint.textContent = window.t ? window.t('overhang_hint', { area: Math.round(overhangArea) }) : `⚠ Wykryto duże nawisy (~${Math.round(overhangArea)} mm²) — rozważ włączenie podpór (Tree).`;
         overhangHint.style.display = 'block';
       } else {
         overhangHint.style.display = 'none';
@@ -1519,6 +1548,187 @@
     pasteBtn.textContent = window.t("scad_paste");
     clearBtn.textContent = window.t("scad_clear");
     renderHistory();
+  });
+})();
+</script>
+
+  <div id="spoolModal" class="modal-bg">
+    <div class="modal">
+      <h3 data-i18n="spool_modal_title">Nowa szpula w slocie</h3>
+      <label style="margin-top:8px;" data-i18n="spool_search">Szukaj filamentu (marka / nazwa / materiał)</label>
+      <input type="text" id="spoolSearch" placeholder="np. SUNLU PLA+">
+      <label data-i18n="spool_filament">Filament</label>
+      <select id="spoolFilSelect"></select>
+      <label data-i18n="spool_slot">Slot docelowy (poprzednia szpula zostanie odpięta)</label>
+      <select id="spoolSlotSelect">
+        <option value="0">Slot 1 (T0)</option>
+        <option value="1">Slot 2 (T1)</option>
+        <option value="2">Slot 3 (T2)</option>
+        <option value="3">Slot 4 (T3)</option>
+      </select>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+        <div>
+          <label data-i18n="spool_weight">Waga (g, opcj.)</label>
+          <input type="number" id="spoolWeight" placeholder="1000" min="1" step="1">
+        </div>
+        <div>
+          <label data-i18n="spool_price">Cena (opcj.)</label>
+          <input type="number" id="spoolPrice" placeholder="—" min="0" step="0.01">
+        </div>
+      </div>
+      <div class="actions">
+        <button type="button" id="spoolCancelBtn" class="btn-secondary" data-i18n="btn_cancel">Anuluj</button>
+        <button type="button" id="spoolSaveBtn" class="btn-danger" data-i18n="spool_save">Zapisz i przypisz</button>
+      </div>
+    </div>
+  </div>
+<script>
+(function() {
+  // --- Panel drukarki ---
+  const bar = document.getElementById("printerBar");
+  const badge = document.getElementById("pStateBadge");
+  const temps = document.getElementById("pTemps");
+  const jobRow = document.getElementById("pJobRow");
+  const jobName = document.getElementById("pJobName");
+  const jobPct = document.getElementById("pJobPct");
+  const jobBar = document.getElementById("pJobBar");
+  const pauseBtn = document.getElementById("pPauseBtn");
+  const resumeBtn = document.getElementById("pResumeBtn");
+  const cancelBtn = document.getElementById("pCancelBtn");
+  const estopBtn = document.getElementById("pEstopBtn");
+  const camToggle = document.getElementById("pCamToggleBtn");
+  const camWrap = document.getElementById("pCamWrap");
+  const camLive = document.getElementById("pCamLive");
+  let camTimer = null;
+
+  async function pollPrinter() {
+    if (document.hidden || !bar) return;
+    try {
+      const r = await fetch("/api/printer/status");
+      const d = await r.json();
+      if (!d.enabled) { bar.style.display = "none"; return; }
+      bar.style.display = "block";
+      const st = d.state || "standby";
+      badge.textContent = st;
+      badge.style.background = st === "printing" ? "#163020" : st === "paused" ? "#3a2e14" : (st === "error" || st === "offline") ? "#3a1c1c" : "#2c2c2e";
+      badge.style.color = st === "printing" ? "#7ef2a6" : st === "paused" ? "#ffd60a" : (st === "error" || st === "offline") ? "#ff9c9c" : "#ddd";
+      if (d.extruder && d.bed) {
+        temps.textContent = `🔥 ${d.extruder.temp}° / ${d.extruder.target}°  ·  🛏 ${d.bed.temp}° / ${d.bed.target}°`;
+      } else {
+        temps.textContent = "";
+      }
+      const active = st === "printing" || st === "paused";
+      jobRow.style.display = active ? "block" : "none";
+      if (active) {
+        jobName.textContent = d.filename || "—";
+        jobPct.textContent = `${d.progress || 0}%`;
+        jobBar.style.width = `${Math.min(100, Math.max(0, d.progress || 0))}%`;
+      }
+      pauseBtn.style.display = st === "printing" ? "" : "none";
+      resumeBtn.style.display = st === "paused" ? "" : "none";
+      cancelBtn.style.display = active ? "" : "none";
+    } catch {}
+  }
+
+  async function sendControl(action, confirmMsg) {
+    if (confirmMsg && !window.confirm(confirmMsg)) return;
+    try {
+      const r = await fetch(`/api/printer/control/${action}`, { method: "POST" });
+      if (!r.ok) throw new Error(r.statusText);
+      pollPrinter();
+    } catch (e) {
+      console.error("Control error:", e);
+    }
+  }
+
+  pauseBtn?.addEventListener("click", () => sendControl("pause"));
+  resumeBtn?.addEventListener("click", () => sendControl("resume"));
+  cancelBtn?.addEventListener("click", () => sendControl("cancel", window.t ? window.t("printer_confirm_cancel") : "Anulować bieżący wydruk?"));
+  estopBtn?.addEventListener("click", () => sendControl("estop", window.t ? window.t("printer_confirm_estop") : "WYŁĄCZENIE AWARYJNE (E-Stop)? Drukarka natychmiast zatrzyma silniki i grzałki."));
+
+  camToggle?.addEventListener("click", () => {
+    const open = camWrap.style.display !== "none";
+    camWrap.style.display = open ? "none" : "block";
+    if (camTimer) { clearInterval(camTimer); camTimer = null; }
+    if (!open) {
+      const refresh = () => { if (!document.hidden) camLive.src = "/camera-snapshot?t=" + Date.now(); };
+      refresh();
+      camTimer = setInterval(refresh, 2500);
+    }
+  });
+
+  pollPrinter();
+  setInterval(pollPrinter, 4000);
+  document.addEventListener("visibilitychange", () => { if (!document.hidden) pollPrinter(); });
+
+  // --- Modal dodawania szpuli ---
+  const addBtn = document.getElementById("addSpoolBtn");
+  const modal = document.getElementById("spoolModal");
+  const searchEl = document.getElementById("spoolSearch");
+  const filSel = document.getElementById("spoolFilSelect");
+  const slotSelModal = document.getElementById("spoolSlotSelect");
+  const mainSlotSel = document.getElementById("slotSelect");
+  const weightEl = document.getElementById("spoolWeight");
+  const priceEl = document.getElementById("spoolPrice");
+  const cancelSpoolBtn = document.getElementById("spoolCancelBtn");
+  const saveSpoolBtn = document.getElementById("spoolSaveBtn");
+  let allFilaments = [];
+
+  if (addBtn && !window.HAS_SPOOLMAN) addBtn.style.display = "none";
+
+  function renderFilaments(filterTxt) {
+    const q = (filterTxt || "").toLowerCase().trim();
+    const list = q ? allFilaments.filter(f => `${f.vendor} ${f.name} ${f.material}`.toLowerCase().includes(q)) : allFilaments;
+    filSel.innerHTML = "";
+    for (const f of list) {
+      const opt = document.createElement("option");
+      opt.value = String(f.id);
+      opt.textContent = `${f.vendor ? f.vendor + " — " : ""}${f.name}${f.material ? " (" + f.material + ")" : ""}`;
+      opt.dataset.weight = f.weight || "";
+      opt.dataset.price = f.price ?? "";
+      filSel.appendChild(opt);
+    }
+  }
+
+  addBtn?.addEventListener("click", async () => {
+    if (mainSlotSel) slotSelModal.value = mainSlotSel.value;
+    searchEl.value = "";
+    weightEl.value = "";
+    priceEl.value = "";
+    modal.classList.add("open");
+    if (!allFilaments.length) {
+      try {
+        const r = await fetch("/api/spoolman/filaments");
+        const d = await r.json();
+        allFilaments = d.filaments || [];
+      } catch {}
+    }
+    renderFilaments("");
+    searchEl.focus();
+  });
+
+  searchEl?.addEventListener("input", () => renderFilaments(searchEl.value));
+  cancelSpoolBtn?.addEventListener("click", () => modal.classList.remove("open"));
+  modal?.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
+
+  saveSpoolBtn?.addEventListener("click", async () => {
+    if (!filSel.value) return;
+    saveSpoolBtn.disabled = true;
+    try {
+      const fd = new FormData();
+      fd.append("filament_id", filSel.value);
+      fd.append("slot", slotSelModal.value);
+      if (weightEl.value) fd.append("remaining_weight", weightEl.value);
+      if (priceEl.value) fd.append("price", priceEl.value);
+      const r = await fetch("/api/spoolman/spools", { method: "POST", body: fd });
+      if (!r.ok) throw new Error(r.statusText);
+      modal.classList.remove("open");
+      window.location.reload();
+    } catch (e) {
+      alert("Błąd zapisu szpuli: " + e.message);
+    } finally {
+      saveSpoolBtn.disabled = false;
+    }
   });
 })();
 </script>

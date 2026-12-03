@@ -84,5 +84,21 @@
   "scad_paste_http": "Użyj Ctrl+V (HTTP)",
   "scad_pasted": "Wklejono",
   "scad_clipboard_empty": "Schowek pusty",
-  "scad_clipboard_denied": "Brak zgody — Ctrl+V"
+  "scad_clipboard_denied": "Brak zgody — Ctrl+V",
+  "overhang_hint": "⚠ Wykryto duże nawisy (~{area} mm²) — rozważ włączenie podpór (Tree).",
+  "printer_cam": "Kamera",
+  "printer_pause": "Pauza",
+  "printer_resume": "Wznów",
+  "printer_cancel": "Anuluj",
+  "printer_estop": "E-Stop",
+  "printer_confirm_cancel": "Anulować bieżący wydruk?",
+  "printer_confirm_estop": "WYŁĄCZENIE AWARYJNE (E-Stop)? Drukarka natychmiast zatrzyma silniki i grzałki.",
+  "spool_add_title": "Dodaj nową szpulę i przypisz do slotu",
+  "spool_modal_title": "Nowa szpula w slocie",
+  "spool_search": "Szukaj filamentu (marka / nazwa / materiał)",
+  "spool_filament": "Filament",
+  "spool_slot": "Slot docelowy (poprzednia szpula zostanie odpięta)",
+  "spool_weight": "Waga (g, opcj.)",
+  "spool_price": "Cena (opcj.)",
+  "spool_save": "Zapisz i przypisz"
 }

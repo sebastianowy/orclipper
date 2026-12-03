@@ -84,5 +84,21 @@
   "scad_paste_http": "Use Ctrl+V (HTTP)",
   "scad_pasted": "Pasted",
   "scad_clipboard_empty": "Clipboard is empty",
-  "scad_clipboard_denied": "Permission denied — Ctrl+V"
+  "scad_clipboard_denied": "Permission denied — Ctrl+V",
+  "overhang_hint": "⚠ Large overhangs detected (~{area} mm²) — consider enabling Tree supports.",
+  "printer_cam": "Camera",
+  "printer_pause": "Pause",
+  "printer_resume": "Resume",
+  "printer_cancel": "Cancel",
+  "printer_estop": "E-Stop",
+  "printer_confirm_cancel": "Cancel the current print?",
+  "printer_confirm_estop": "EMERGENCY STOP? The printer will immediately halt motors and heaters.",
+  "spool_add_title": "Add a new spool and assign to slot",
+  "spool_modal_title": "New spool in slot",
+  "spool_search": "Search filament (brand / name / material)",
+  "spool_filament": "Filament",
+  "spool_slot": "Target slot (previous spool will be unassigned)",
+  "spool_weight": "Weight (g, opt.)",
+  "spool_price": "Price (opt.)",
+  "spool_save": "Save & assign"
 }
