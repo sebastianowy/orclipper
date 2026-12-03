@@ -31,9 +31,9 @@
   <!-- Stały pasek stanu drukarki -->
   <div id="printerBar" style="display:none;margin-bottom:14px;padding:10px 12px;border-radius:12px;border:1px solid #2c2c2e;background:#18181b;">
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-      <div style="display:flex;align-items:center;gap:8px;min-width:0;">
+      <div style="display:flex;align-items:center;gap:6px 8px;min-width:0;flex-wrap:wrap;">
         <span id="pStateBadge" class="state-badge state-offline">—</span>
-        <span id="pTemps" style="display:inline-flex;gap:6px;align-items:center;font-size:13px;color:#ccc;white-space:nowrap;">
+        <span id="pTemps" style="display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:#ccc;">
           <button type="button" id="pExtTempBtn" style="width:auto;margin:0;padding:3px 7px;font-size:12px;background:#222226;border:1px solid #333;border-radius:6px;color:#eee;" title="Ustaw temperaturę dyszy" data-i18n-title="printer_ext_temp_title">🔥 —</button>
           <button type="button" id="pBedTempBtn" style="width:auto;margin:0;padding:3px 7px;font-size:12px;background:#222226;border:1px solid #333;border-radius:6px;color:#eee;" title="Ustaw temperaturę stołu" data-i18n-title="printer_bed_temp_title">🛏 —</button>
           <button type="button" id="pChamberTempBtn" style="display:none;width:auto;margin:0;padding:3px 7px;font-size:12px;background:#222226;border:1px solid #333;border-radius:6px;color:#eee;" title="Temperatura komory" data-i18n-title="printer_chamber_title">🌡 —</button>
@@ -168,7 +168,7 @@
           <input type="checkbox" name="enable_support" value="true">
           <span data-i18n="supports">Podpory (Tree)</span>
         </label>
-        <label class="check-item">
+        <label class="check-item" id="varLayerLabel" style="display:none;">
           <input type="checkbox" id="varLayerEnable" name="variable_layer_height" value="true">
           <span data-i18n="variable_layer_height">Zmienna wysokość warstwy</span>
         </label>

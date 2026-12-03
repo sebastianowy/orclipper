@@ -36,10 +36,22 @@ function setTab(mode) {
   fileInput.required = isFile;
   scadCode.required = !isFile;
   scadName.required = !isFile;
+  if (typeof syncVarLayerVisibility === 'function') syncVarLayerVisibility();
 }
 tabFileBtn.addEventListener('click', () => setTab('file'));
 tabScadBtn.addEventListener('click', () => setTab('scad'));
+
+const varLayerLabel = document.getElementById('varLayerLabel');
+const varLayerEnable = document.getElementById('varLayerEnable');
+function syncVarLayerVisibility() {
+  if (!varLayerLabel) return;
+  const f = fileInput.files && fileInput.files[0];
+  const is3mf = activeTab === 'file' && Boolean(f && f.name.toLowerCase().endsWith('.3mf'));
+  varLayerLabel.style.display = is3mf ? '' : 'none';
+  if (!is3mf && varLayerEnable) varLayerEnable.checked = false;
+}
 setTab('file');
+syncVarLayerVisibility();
 
 const sliceForm = document.getElementById('sliceForm');
 const sliceBtn = document.getElementById('sliceBtn');
@@ -894,6 +906,7 @@ step3PrintBtn?.addEventListener('click', () => executeStep3(true));
 
 // --- Podgląd modelu 3D w Kroku 1 ---
 fileInput.addEventListener('change', async () => {
+  syncVarLayerVisibility();
   initDims(null);
   if (modelViewer) modelViewer.clear();
   document.getElementById('modelViewerWrap').style.display = 'none';
