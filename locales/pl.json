@@ -100,5 +100,9 @@
   "spool_slot": "Slot docelowy (poprzednia szpula zostanie odpięta)",
   "spool_weight": "Waga (g, opcj.)",
   "spool_price": "Cena (opcj.)",
-  "spool_save": "Zapisz i przypisz"
+  "spool_save": "Zapisz i przypisz",
+  "spool_tab_new": "Nowa z bazy",
+  "spool_tab_existing": "Istniejąca (spoza boxa)",
+  "spool_existing_label": "Szpule spoza boxa",
+  "printer_temp_prompt": "Ustaw temperaturę dla: {heater} (0 = wyłącz)"
 }

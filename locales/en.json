@@ -100,5 +100,9 @@
   "spool_slot": "Target slot (previous spool will be unassigned)",
   "spool_weight": "Weight (g, opt.)",
   "spool_price": "Price (opt.)",
-  "spool_save": "Save & assign"
+  "spool_save": "Save & assign",
+  "spool_tab_new": "New from DB",
+  "spool_tab_existing": "Existing (unassigned)",
+  "spool_existing_label": "Unassigned spools",
+  "printer_temp_prompt": "Set target temperature for {heater} (0 = off)"
 }

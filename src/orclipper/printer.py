@@ -454,3 +454,97 @@ def api_spoolman_create_spool(
         return {"status": "ok", "spool": spool, "slots": fetch_slots_info()}
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.post("/api/printer/temperature")
+def api_printer_temperature(heater: str = Form(...), target: float = Form(...)):
+    if not MOONRAKER_URL:
+        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    limits = {"extruder": (0.0, 320.0), "heater_bed": (0.0, 120.0)}
+    if heater not in limits:
+        return JSONResponse({"status": "invalid_heater"}, status_code=400)
+    lo, hi = limits[heater]
+    val = max(lo, min(hi, float(target)))
+    try:
+        requests.post(
+            f"{MOONRAKER_URL}/printer/gcode/script",
+            json={"script": f"SET_HEATER_TEMPERATURE HEATER={heater} TARGET={val:.1f}"},
+            timeout=5,
+        ).raise_for_status()
+        return {"status": "ok", "heater": heater, "target": val}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.get("/api/spoolman/external-filaments")
+def api_spoolman_external_filaments():
+    if not SPOOLMAN_URL:
+        return {"enabled": False, "filaments": []}
+    try:
+        from .spoolman_client import fetch_external_filaments
+        out = [
+            {
+                "id": f.get("id"),
+                "vendor": f.get("manufacturer") or "",
+                "name": f.get("name") or "",
+                "material": (f.get("material") or "").upper(),
+                "weight": f.get("weight"),
+            }
+            for f in fetch_external_filaments()
+        ]
+        out.sort(key=lambda x: (x["vendor"].lower(), x["material"].lower(), x["name"].lower()))
+        return {"enabled": True, "filaments": out}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.get("/api/spoolman/unassigned")
+def api_spoolman_unassigned():
+    if not SPOOLMAN_URL:
+        return {"enabled": False, "spools": []}
+    try:
+        from .spoolman_client import fetch_unassigned_spools
+        return {"enabled": True, "spools": fetch_unassigned_spools()}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.post("/api/spoolman/spools/external")
+def api_spoolman_create_external_spool(
+    external_id: str = Form(...),
+    slot: int = Form(...),
+    remaining_weight: float | None = Form(None),
+    price: float | None = Form(None),
+):
+    if not SPOOLMAN_URL:
+        return JSONResponse({"status": "spoolman_not_configured"}, status_code=400)
+    if not (0 <= slot < 4):
+        return JSONResponse({"status": "invalid_slot"}, status_code=400)
+    try:
+        from .spoolman_client import create_spool_from_external
+        spool = create_spool_from_external(external_id, slot, remaining_weight, price)
+        try:
+            api_sync_box()
+        except Exception:
+            pass
+        return {"status": "ok", "spool": spool}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.post("/api/spoolman/spools/assign")
+def api_spoolman_assign_existing(spool_id: int = Form(...), slot: int = Form(...)):
+    if not SPOOLMAN_URL:
+        return JSONResponse({"status": "spoolman_not_configured"}, status_code=400)
+    if not (0 <= slot < 4):
+        return JSONResponse({"status": "invalid_slot"}, status_code=400)
+    try:
+        from .spoolman_client import assign_spool_to_slot
+        assign_spool_to_slot(slot, spool_id)
+        try:
+            api_sync_box()
+        except Exception:
+            pass
+        return {"status": "ok", "slot": slot, "spool_id": spool_id}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)

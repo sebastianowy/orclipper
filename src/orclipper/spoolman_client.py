@@ -129,3 +129,99 @@ def set_moonraker_active_spool(spool_id: int) -> None:
         json={"spool_id": spool_id},
         timeout=5,
     ).raise_for_status()
+
+
+def fetch_external_filaments() -> list[dict[str, Any]]:
+    if not SPOOLMAN_URL:
+        return []
+    resp = requests.get(f"{SPOOLMAN_URL}/api/v1/external/filament", timeout=10)
+    resp.raise_for_status()
+    raw = resp.json()
+    return raw.get("items") if isinstance(raw, dict) else (raw or [])
+
+
+def fetch_unassigned_spools() -> list[dict[str, Any]]:
+    assigned_slots = {str(i) for i in range(1, SLOTS_COUNT + 1)}
+    out = []
+    for sp in fetch_spools():
+        slot_val = _parse_extra(sp.get("extra"), "slot")
+        if slot_val in assigned_slots:
+            continue
+        fil = sp.get("filament") or {}
+        vendor = (fil.get("vendor") or {}).get("name") or ""
+        out.append({
+            "id": sp.get("id"),
+            "vendor": vendor,
+            "name": fil.get("name") or f"Spool #{sp.get('id')}",
+            "material": (fil.get("material") or "").upper(),
+            "remaining_weight": round(sp.get("remaining_weight") or 0),
+        })
+    out.sort(key=lambda x: (x["vendor"].lower(), x["material"].lower(), x["name"].lower()))
+    return out
+
+
+def _ensure_vendor(name: str) -> Optional[int]:
+    name = (name or "").strip()
+    if not name:
+        return None
+    resp = requests.get(f"{SPOOLMAN_URL}/api/v1/vendor", timeout=5)
+    resp.raise_for_status()
+    raw = resp.json()
+    vendors = raw.get("items") if isinstance(raw, dict) else (raw or [])
+    for v in vendors:
+        if (v.get("name") or "").strip().lower() == name.lower():
+            return v.get("id")
+    cr = requests.post(f"{SPOOLMAN_URL}/api/v1/vendor", json={"name": name}, timeout=5)
+    cr.raise_for_status()
+    return cr.json().get("id")
+
+
+def create_spool_from_external(
+    ext_id: str,
+    slot: int,
+    remaining_weight: Optional[float] = None,
+    price: Optional[float] = None,
+) -> dict[str, Any]:
+    """Znajduje lub tworzy filament z zewnętrznej bazy SpoolmanDB, a następnie tworzy i przypisuje szpulę."""
+    if not SPOOLMAN_URL:
+        raise RuntimeError("SPOOLMAN_URL is not configured")
+    ext_list = fetch_external_filaments()
+    ext = next((x for x in ext_list if str(x.get("id")) == str(ext_id)), None)
+    if not ext:
+        raise ValueError(f"Nie znaleziono filamentu {ext_id} w bazie zewnętrznej")
+
+    # Sprawdź, czy taki filament już istnieje lokalnie w Spoolmanie
+    local_fils = fetch_filaments()
+    fil_id = None
+    for f in local_fils:
+        if f.get("external_id") and str(f.get("external_id")) == str(ext_id):
+            fil_id = f.get("id")
+            break
+
+    if fil_id is None:
+        vendor_id = _ensure_vendor(ext.get("manufacturer") or "")
+        fil_payload: dict[str, Any] = {
+            "name": ext.get("name") or ext_id,
+            "material": ext.get("material") or "PLA",
+            "density": ext.get("density") or 1.24,
+            "diameter": ext.get("diameter") or 1.75,
+            "external_id": str(ext_id),
+        }
+        if vendor_id is not None:
+            fil_payload["vendor_id"] = vendor_id
+        if ext.get("color_hex"):
+            fil_payload["color_hex"] = str(ext["color_hex"]).lstrip("#")
+        if ext.get("weight"):
+            fil_payload["weight"] = ext["weight"]
+        if ext.get("spool_weight"):
+            fil_payload["spool_weight"] = ext["spool_weight"]
+        if ext.get("extruder_temp"):
+            fil_payload["settings_extruder_temp"] = ext["extruder_temp"]
+        if ext.get("bed_temp"):
+            fil_payload["settings_bed_temp"] = ext["bed_temp"]
+        cr = requests.post(f"{SPOOLMAN_URL}/api/v1/filament", json=fil_payload, timeout=5)
+        cr.raise_for_status()
+        fil_id = cr.json().get("id")
+
+    weight = remaining_weight if (remaining_weight is not None and remaining_weight > 0) else ext.get("weight")
+    return create_spool_and_assign(fil_id, slot, weight, price)

@@ -128,7 +128,7 @@
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
       <div style="display:flex;align-items:center;gap:8px;min-width:0;">
         <span id="pStateBadge" style="font-size:11px;font-weight:700;text-transform:uppercase;padding:3px 7px;border-radius:6px;background:#2c2c2e;color:#ddd;">—</span>
-        <span id="pTemps" style="font-size:13px;color:#ccc;white-space:nowrap;"></span>
+        <span id="pTemps" style="display:inline-flex;gap:6px;align-items:center;font-size:13px;color:#ccc;white-space:nowrap;"><button type="button" id="pExtTempBtn" style="width:auto;margin:0;padding:3px 7px;font-size:12px;background:#222226;border:1px solid #333;border-radius:6px;color:#eee;" title="Ustaw temperaturę dyszy">🔥 —</button><button type="button" id="pBedTempBtn" style="width:auto;margin:0;padding:3px 7px;font-size:12px;background:#222226;border:1px solid #333;border-radius:6px;color:#eee;" title="Ustaw temperaturę stołu">🛏 —</button></span>
       </div>
       <div style="display:flex;gap:6px;flex-wrap:wrap;">
         <button type="button" id="pCamToggleBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;" data-i18n="printer_cam">Kamera</button>
@@ -1554,11 +1554,31 @@
 
   <div id="spoolModal" class="modal-bg">
     <div class="modal">
-      <h3 data-i18n="spool_modal_title">Nowa szpula w slocie</h3>
-      <label style="margin-top:8px;" data-i18n="spool_search">Szukaj filamentu (marka / nazwa / materiał)</label>
-      <input type="text" id="spoolSearch" placeholder="np. SUNLU PLA+">
-      <label data-i18n="spool_filament">Filament</label>
-      <select id="spoolFilSelect"></select>
+      <h3 data-i18n="spool_modal_title">Szpula w slocie</h3>
+      <div class="tabs" style="margin-bottom:10px;">
+        <button type="button" id="spoolTabNew" class="tab-btn active" data-i18n="spool_tab_new">Nowa z bazy</button>
+        <button type="button" id="spoolTabExisting" class="tab-btn" data-i18n="spool_tab_existing">Istniejąca (spoza boxa)</button>
+      </div>
+      <div id="spoolPaneNew">
+        <label style="margin-top:4px;" data-i18n="spool_search">Szukaj w bazie (marka / nazwa / materiał)</label>
+        <input type="text" id="spoolSearch" placeholder="np. SUNLU PLA+">
+        <label data-i18n="spool_filament">Filament (SpoolmanDB)</label>
+        <select id="spoolFilSelect"></select>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
+          <div>
+            <label data-i18n="spool_weight">Waga (g, opcj.)</label>
+            <input type="number" id="spoolWeight" placeholder="1000" min="1" step="1">
+          </div>
+          <div>
+            <label data-i18n="spool_price">Cena (opcj.)</label>
+            <input type="number" id="spoolPrice" placeholder="—" min="0" step="0.01">
+          </div>
+        </div>
+      </div>
+      <div id="spoolPaneExisting" style="display:none;">
+        <label style="margin-top:4px;" data-i18n="spool_existing_label">Szpule spoza boxa</label>
+        <select id="spoolExistingSelect"></select>
+      </div>
       <label data-i18n="spool_slot">Slot docelowy (poprzednia szpula zostanie odpięta)</label>
       <select id="spoolSlotSelect">
         <option value="0">Slot 1 (T0)</option>
@@ -1566,16 +1586,6 @@
         <option value="2">Slot 3 (T2)</option>
         <option value="3">Slot 4 (T3)</option>
       </select>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;">
-        <div>
-          <label data-i18n="spool_weight">Waga (g, opcj.)</label>
-          <input type="number" id="spoolWeight" placeholder="1000" min="1" step="1">
-        </div>
-        <div>
-          <label data-i18n="spool_price">Cena (opcj.)</label>
-          <input type="number" id="spoolPrice" placeholder="—" min="0" step="0.01">
-        </div>
-      </div>
       <div class="actions">
         <button type="button" id="spoolCancelBtn" class="btn-secondary" data-i18n="btn_cancel">Anuluj</button>
         <button type="button" id="spoolSaveBtn" class="btn-danger" data-i18n="spool_save">Zapisz i przypisz</button>
@@ -1584,10 +1594,11 @@
   </div>
 <script>
 (function() {
-  // --- Panel drukarki ---
+  // --- Panel drukarki + ręczne temperatury ---
   const bar = document.getElementById("printerBar");
   const badge = document.getElementById("pStateBadge");
-  const temps = document.getElementById("pTemps");
+  const extBtn = document.getElementById("pExtTempBtn");
+  const bedBtn = document.getElementById("pBedTempBtn");
   const jobRow = document.getElementById("pJobRow");
   const jobName = document.getElementById("pJobName");
   const jobPct = document.getElementById("pJobPct");
@@ -1600,6 +1611,8 @@
   const camWrap = document.getElementById("pCamWrap");
   const camLive = document.getElementById("pCamLive");
   let camTimer = null;
+  let lastExtTarget = 0;
+  let lastBedTarget = 0;
 
   async function pollPrinter() {
     if (document.hidden || !bar) return;
@@ -1612,10 +1625,13 @@
       badge.textContent = st;
       badge.style.background = st === "printing" ? "#163020" : st === "paused" ? "#3a2e14" : (st === "error" || st === "offline") ? "#3a1c1c" : "#2c2c2e";
       badge.style.color = st === "printing" ? "#7ef2a6" : st === "paused" ? "#ffd60a" : (st === "error" || st === "offline") ? "#ff9c9c" : "#ddd";
-      if (d.extruder && d.bed) {
-        temps.textContent = `🔥 ${d.extruder.temp}° / ${d.extruder.target}°  ·  🛏 ${d.bed.temp}° / ${d.bed.target}°`;
-      } else {
-        temps.textContent = "";
+      if (d.extruder && extBtn) {
+        lastExtTarget = d.extruder.target || 0;
+        extBtn.textContent = `🔥 ${d.extruder.temp}° / ${d.extruder.target}°`;
+      }
+      if (d.bed && bedBtn) {
+        lastBedTarget = d.bed.target || 0;
+        bedBtn.textContent = `🛏 ${d.bed.temp}° / ${d.bed.target}°`;
       }
       const active = st === "printing" || st === "paused";
       jobRow.style.display = active ? "block" : "none";
@@ -1629,6 +1645,27 @@
       cancelBtn.style.display = active ? "" : "none";
     } catch {}
   }
+
+  async function setTemp(heater, currentTarget, label) {
+    const msg = window.t ? window.t("printer_temp_prompt", { heater: label }) : `Ustaw temperaturę dla: ${label} (0 = wyłącz)`;
+    const raw = window.prompt(msg, String(currentTarget || 0));
+    if (raw === null) return;
+    const val = parseFloat(raw);
+    if (Number.isNaN(val) || val < 0) return;
+    try {
+      const fd = new FormData();
+      fd.append("heater", heater);
+      fd.append("target", String(val));
+      const r = await fetch("/api/printer/temperature", { method: "POST", body: fd });
+      if (!r.ok) throw new Error(r.statusText);
+      pollPrinter();
+    } catch (e) {
+      console.error("Temp error:", e);
+    }
+  }
+
+  extBtn?.addEventListener("click", () => setTemp("extruder", lastExtTarget, "Extruder"));
+  bedBtn?.addEventListener("click", () => setTemp("heater_bed", lastBedTarget, "Bed"));
 
   async function sendControl(action, confirmMsg) {
     if (confirmMsg && !window.confirm(confirmMsg)) return;
@@ -1661,32 +1698,73 @@
   setInterval(pollPrinter, 4000);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) pollPrinter(); });
 
-  // --- Modal dodawania szpuli ---
+  // --- Modal szpuli (2 tryby: Nowa z SpoolmanDB / Istniejąca spoza boxa) ---
   const addBtn = document.getElementById("addSpoolBtn");
   const modal = document.getElementById("spoolModal");
+  const tabNew = document.getElementById("spoolTabNew");
+  const tabExisting = document.getElementById("spoolTabExisting");
+  const paneNew = document.getElementById("spoolPaneNew");
+  const paneExisting = document.getElementById("spoolPaneExisting");
   const searchEl = document.getElementById("spoolSearch");
   const filSel = document.getElementById("spoolFilSelect");
+  const existingSel = document.getElementById("spoolExistingSelect");
   const slotSelModal = document.getElementById("spoolSlotSelect");
   const mainSlotSel = document.getElementById("slotSelect");
   const weightEl = document.getElementById("spoolWeight");
   const priceEl = document.getElementById("spoolPrice");
   const cancelSpoolBtn = document.getElementById("spoolCancelBtn");
   const saveSpoolBtn = document.getElementById("spoolSaveBtn");
-  let allFilaments = [];
+  let spoolMode = "new";
+  let extFilaments = [];
 
   if (addBtn && !window.HAS_SPOOLMAN) addBtn.style.display = "none";
 
-  function renderFilaments(filterTxt) {
-    const q = (filterTxt || "").toLowerCase().trim();
-    const list = q ? allFilaments.filter(f => `${f.vendor} ${f.name} ${f.material}`.toLowerCase().includes(q)) : allFilaments;
+  function setSpoolMode(mode) {
+    spoolMode = mode;
+    tabNew.classList.toggle("active", mode === "new");
+    tabExisting.classList.toggle("active", mode === "existing");
+    paneNew.style.display = mode === "new" ? "" : "none";
+    paneExisting.style.display = mode === "existing" ? "" : "none";
+  }
+  tabNew?.addEventListener("click", () => setSpoolMode("new"));
+  tabExisting?.addEventListener("click", () => setSpoolMode("existing"));
+
+  function renderExtFilaments(filterTxt) {
+    const terms = (filterTxt || "").toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const matches = terms.length
+      ? extFilaments.filter(f => {
+          const hay = `${f.vendor} ${f.name} ${f.material}`.toLowerCase();
+          return terms.every(t => hay.includes(t));
+        })
+      : extFilaments;
     filSel.innerHTML = "";
-    for (const f of list) {
+    for (const f of matches.slice(0, 100)) {
       const opt = document.createElement("option");
       opt.value = String(f.id);
       opt.textContent = `${f.vendor ? f.vendor + " — " : ""}${f.name}${f.material ? " (" + f.material + ")" : ""}`;
-      opt.dataset.weight = f.weight || "";
-      opt.dataset.price = f.price ?? "";
       filSel.appendChild(opt);
+    }
+  }
+
+  async function loadUnassigned() {
+    existingSel.innerHTML = '<option value="">...</option>';
+    try {
+      const r = await fetch("/api/spoolman/unassigned");
+      const d = await r.json();
+      const list = d.spools || [];
+      existingSel.innerHTML = "";
+      if (!list.length) {
+        existingSel.innerHTML = '<option value="">—</option>';
+        return;
+      }
+      for (const s of list) {
+        const opt = document.createElement("option");
+        opt.value = String(s.id);
+        opt.textContent = `#${s.id} ${s.vendor ? s.vendor + " " : ""}${s.name} (${s.material}, ${s.remaining_weight} g)`;
+        existingSel.appendChild(opt);
+      }
+    } catch {
+      existingSel.innerHTML = '<option value="">—</option>';
     }
   }
 
@@ -1695,32 +1773,43 @@
     searchEl.value = "";
     weightEl.value = "";
     priceEl.value = "";
+    setSpoolMode("new");
     modal.classList.add("open");
-    if (!allFilaments.length) {
+    loadUnassigned();
+    if (!extFilaments.length) {
+      filSel.innerHTML = '<option value="">...</option>';
       try {
-        const r = await fetch("/api/spoolman/filaments");
+        const r = await fetch("/api/spoolman/external-filaments");
         const d = await r.json();
-        allFilaments = d.filaments || [];
+        extFilaments = d.filaments || [];
       } catch {}
     }
-    renderFilaments("");
+    renderExtFilaments("");
     searchEl.focus();
   });
 
-  searchEl?.addEventListener("input", () => renderFilaments(searchEl.value));
+  searchEl?.addEventListener("input", () => renderExtFilaments(searchEl.value));
   cancelSpoolBtn?.addEventListener("click", () => modal.classList.remove("open"));
   modal?.addEventListener("click", (e) => { if (e.target === modal) modal.classList.remove("open"); });
 
   saveSpoolBtn?.addEventListener("click", async () => {
-    if (!filSel.value) return;
     saveSpoolBtn.disabled = true;
     try {
       const fd = new FormData();
-      fd.append("filament_id", filSel.value);
       fd.append("slot", slotSelModal.value);
-      if (weightEl.value) fd.append("remaining_weight", weightEl.value);
-      if (priceEl.value) fd.append("price", priceEl.value);
-      const r = await fetch("/api/spoolman/spools", { method: "POST", body: fd });
+      let url = "";
+      if (spoolMode === "new") {
+        if (!filSel.value) return;
+        url = "/api/spoolman/spools/external";
+        fd.append("external_id", filSel.value);
+        if (weightEl.value) fd.append("remaining_weight", weightEl.value);
+        if (priceEl.value) fd.append("price", priceEl.value);
+      } else {
+        if (!existingSel.value) return;
+        url = "/api/spoolman/spools/assign";
+        fd.append("spool_id", existingSel.value);
+      }
+      const r = await fetch(url, { method: "POST", body: fd });
       if (!r.ok) throw new Error(r.statusText);
       modal.classList.remove("open");
       window.location.reload();
