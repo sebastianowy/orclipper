@@ -16,7 +16,7 @@
             if (lbl.nextElementSibling) lbl.nextElementSibling.style.display = "none";
           }
         });
-        const slotEl = document.getElementById("slotSelect") || document.getElementById("slots");
+        const slotEl = document.getElementById("slotSelect");
         if (slotEl) slotEl.style.display = "none";
       }
     })();
