@@ -120,6 +120,7 @@ def fetch_slots_info():
             "extruder_temp": None,
             "unit_price": None,
             "loaded": False,
+            "box_state": None,
         }
         for i in range(4)
     }
@@ -135,7 +136,10 @@ def fetch_slots_info():
     has_qidi_slots = any(f"slot{k}" in variables for k in range(4))
     if has_qidi_slots:
         for i in range(4):
-            slots[i]["loaded"] = (variables.get(f"slot{i}") == 2)
+            raw_st = variables.get(f"slot{i}")
+            st_int = int(raw_st) if raw_st is not None else 0
+            slots[i]["box_state"] = st_int
+            slots[i]["loaded"] = (st_int == 2)
 
     spool_map = {}
     extra_slot_map = {}
@@ -195,6 +199,7 @@ def fetch_slots_info():
             "extruder_temp": fil.get("settings_extruder_temp"),
             "unit_price": unit_price,
             "loaded": slots[i].get("loaded", False),
+            "box_state": slots[i].get("box_state"),
         }
 
     if not has_qidi_slots and MOONRAKER_URL:

@@ -16,6 +16,7 @@
   const camToggle = document.getElementById("pCamToggleBtn");
   let camTimer = null;
   let currentPrinterState = "offline";
+  let boxActionBusy = false;
   let lastExtTarget = 0;
   let lastBedTarget = 0;
   let lastChamberTarget = 0;
@@ -52,7 +53,7 @@
       const wasActive = currentPrinterState === "printing" || currentPrinterState === "paused";
       const nowActive = st === "printing" || st === "paused";
       currentPrinterState = st;
-      if (wasActive !== nowActive && document.getElementById("inventoryModal")?.classList.contains("open")) {
+      if (!boxActionBusy && wasActive !== nowActive && document.getElementById("inventoryModal")?.classList.contains("open")) {
         if (typeof loadInventory === "function") loadInventory();
       }
       badge.dataset.state = st;
@@ -295,21 +296,6 @@
     }
   }
 
-  function syncToolSlotSelect() {
-    const mainSel = document.getElementById("slotSelect");
-    const toolSel = document.getElementById("toolSlotSelect");
-    if (!mainSel || !toolSel) return;
-    const prev = toolSel.value;
-    toolSel.innerHTML = "";
-    for (const opt of mainSel.options) {
-      const o = document.createElement("option");
-      o.value = opt.value;
-      o.textContent = opt.textContent;
-      toolSel.appendChild(o);
-    }
-    toolSel.value = prev !== "" ? prev : mainSel.value;
-  }
-
   async function refreshLoadedFlags() {
     try {
       const r = await fetch("/api/slots");
@@ -321,14 +307,12 @@
         if (info) opt.dataset.loaded = info.loaded ? "1" : "0";
       }
       applySlotLoadedLabels();
-      syncToolSlotSelect();
     } catch {}
   }
 
   applySlotLoadedLabels();
   document.addEventListener("orclipper:i18n-changed", () => {
     applySlotLoadedLabels();
-    syncToolSlotSelect();
     if (badge && badge.dataset.state) {
       const k = "state_" + badge.dataset.state;
       const tr = window.t ? window.t(k) : badge.dataset.state;
@@ -339,29 +323,21 @@
   // --- Narzędzia drukarki (Home, Z-offset, Load/Unload) ---
   const toolsModal = document.getElementById("toolsModal");
   document.getElementById("pToolsBtn")?.addEventListener("click", () => {
-    syncToolSlotSelect();
-    const mainSel = document.getElementById("slotSelect");
-    const toolSel = document.getElementById("toolSlotSelect");
-    if (mainSel && toolSel) toolSel.value = mainSel.value;
     toolsModal?.classList.add("open");
-    refreshLoadedFlags();
   });
   document.getElementById("toolsCloseBtn")?.addEventListener("click", () => toolsModal?.classList.remove("open"));
   toolsModal?.addEventListener("click", (e) => { if (e.target === toolsModal) toolsModal.classList.remove("open"); });
 
   async function runPrinterAction(action) {
-    const slotVal = document.getElementById("toolSlotSelect")?.value ?? document.getElementById("slotSelect")?.value ?? "0";
     window.setStatus?.("info", "status_action_running");
     try {
       const fd = new FormData();
       fd.append("action", action);
-      fd.append("slot", slotVal);
       const r = await fetch("/api/printer/action", { method: "POST", body: fd });
       const d = await r.json().catch(() => ({}));
       if (!r.ok) throw new Error(d.detail || r.statusText);
       window.setStatus?.("ok", "status_action_done");
       pollPrinter();
-      if (action === "load_slot" || action === "unload_slot") refreshLoadedFlags();
     } catch (e) {
       window.setStatus?.("err", "status_control_error", { error: e.message });
     }
@@ -369,8 +345,6 @@
   document.getElementById("toolHomeBtn")?.addEventListener("click", () => runPrinterAction("home"));
   document.getElementById("toolZDownBtn")?.addEventListener("click", () => runPrinterAction("z_down"));
   document.getElementById("toolZUpBtn")?.addEventListener("click", () => runPrinterAction("z_up"));
-  document.getElementById("toolLoadBtn")?.addEventListener("click", () => runPrinterAction("load_slot"));
-  document.getElementById("toolUnloadBtn")?.addEventListener("click", () => runPrinterAction("unload_slot"));
 
   // --- Firmware Restart ---
   document.getElementById("pFwRestartBtn")?.addEventListener("click", async () => {
@@ -453,7 +427,7 @@
     loadPrinterFiles();
   });
 
-  // --- Magazyn szpul (waga, pełna waga, cena, sloty, archiwizacja) ---
+  // --- Magazyn szpul (waga, cena, sloty, Load/Unload/Uninstall, archiwizacja) ---
   const invBtn = document.getElementById("manageSpoolsBtn");
   const invModal = document.getElementById("inventoryModal");
   const invList = document.getElementById("invList");
@@ -466,6 +440,101 @@
   document.getElementById("invCloseBtn")?.addEventListener("click", () => invModal?.classList.remove("open"));
   invModal?.addEventListener("click", (e) => { if (e.target === invModal) invModal.classList.remove("open"); });
 
+  let invMsgEl = null;
+  function showInvMsg(kind, text) {
+    if (!invModal || !invList) return;
+    if (!invMsgEl) {
+      invMsgEl = document.createElement("div");
+      invMsgEl.style.cssText = "display:none;margin:8px 0 0;padding:8px 10px;border-radius:8px;font-size:12px;line-height:1.35;";
+      invList.parentElement.insertBefore(invMsgEl, invList);
+    }
+    if (!text) {
+      invMsgEl.style.display = "none";
+      invMsgEl.textContent = "";
+      return;
+    }
+    if (kind === "err") {
+      invMsgEl.style.background = "rgba(239,68,68,0.16)";
+      invMsgEl.style.border = "1px solid rgba(239,68,68,0.45)";
+      invMsgEl.style.color = "#fca5a5";
+    } else if (kind === "info") {
+      invMsgEl.style.background = "rgba(10,132,255,0.16)";
+      invMsgEl.style.border = "1px solid rgba(10,132,255,0.45)";
+      invMsgEl.style.color = "#9cd0ff";
+    } else {
+      invMsgEl.style.background = "rgba(48,209,88,0.16)";
+      invMsgEl.style.border = "1px solid rgba(48,209,88,0.45)";
+      invMsgEl.style.color = "#7ef2a6";
+    }
+    invMsgEl.textContent = text;
+    invMsgEl.style.display = "block";
+  }
+
+  async function refreshSlotsFromApi() {
+    try {
+      const r = await fetch("/api/slots");
+      if (!r.ok) return;
+      const d = await r.json();
+      const slots = d.slots || {};
+      const mainSel = document.getElementById("slotSelect");
+      if (mainSel) {
+        for (const opt of mainSel.options) {
+          const info = slots[opt.value] || slots[Number(opt.value)];
+          if (!info) continue;
+          opt.textContent = info.label || `Slot ${Number(opt.value) + 1}`;
+          opt.dataset.baseText = opt.textContent;
+          opt.dataset.material = info.material || "";
+          opt.dataset.color = info.color || "";
+          opt.dataset.profile = info.orca_profile || "";
+          opt.dataset.spoolId = info.spool_id !== null && info.spool_id !== undefined ? String(info.spool_id) : "";
+          opt.dataset.loaded = info.loaded ? "1" : "0";
+          opt.dataset.conflict = info.conflict || "";
+        }
+        applySlotLoadedLabels();
+        mainSel.dispatchEvent(new Event("change"));
+      }
+      const step2Sel = document.getElementById("step2SlotSelect");
+      if (step2Sel && mainSel) {
+        const prev = step2Sel.value;
+        step2Sel.innerHTML = mainSel.innerHTML;
+        if (prev !== "") step2Sel.value = prev;
+        step2Sel.dispatchEvent(new Event("change"));
+      }
+    } catch {}
+  }
+
+  async function runSpoolBoxAction(action, slotIdx, btnEl, busyLabel) {
+    if (boxActionBusy) return;
+    const tr = (k, fb, vars) => (window.t ? window.t(k, vars) : fb);
+    boxActionBusy = true;
+    const origHtml = btnEl.innerHTML;
+    const controlsToLock = [...(invList?.querySelectorAll(".inv-box-btn, .inv-footer select, .inv-arch-btn") || [])];
+    const prevDisabled = new Map(controlsToLock.map((el) => [el, el.disabled]));
+    controlsToLock.forEach((el) => { el.disabled = true; });
+    btnEl.classList.add("is-busy");
+    btnEl.innerHTML = `<span class="inv-spin"></span><span>${busyLabel}</span>`;
+    showInvMsg("info", tr("inv_box_running", `Wykonywanie dla Slotu ${slotIdx + 1}: ${busyLabel}`, { slot: slotIdx + 1, action: busyLabel }));
+
+    try {
+      const fd = new FormData();
+      fd.append("action", action);
+      fd.append("slot", String(slotIdx));
+      const res = await fetch("/api/printer/action", { method: "POST", body: fd });
+      const pd = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(pd.detail || pd.status || res.statusText);
+      showInvMsg("ok", tr("inv_box_done", `Zakończono (Slot ${slotIdx + 1}).`, { slot: slotIdx + 1 }));
+      boxActionBusy = false;
+      await refreshSlotsFromApi();
+      await loadInventory();
+    } catch (e) {
+      boxActionBusy = false;
+      btnEl.classList.remove("is-busy");
+      btnEl.innerHTML = origHtml;
+      controlsToLock.forEach((el) => { el.disabled = prevDisabled.get(el) || false; });
+      showInvMsg("err", tr("inv_box_err", `Błąd akcji Boxa: ${e.message}`, { error: e.message }));
+    }
+  }
+
   async function loadInventory() {
     if (!invList) return;
     invList.innerHTML = '<div style="color:#888;font-size:13px;">...</div>';
@@ -474,23 +543,34 @@
       const d = await r.json();
       const spools = d.spools || [];
       const isPrintActive = Boolean(d.printing) || currentPrinterState === "printing" || currentPrinterState === "paused";
+      const hasBox = Boolean(d.has_box);
+      const moonrakerEnabled = d.moonraker_enabled !== false;
       invList.innerHTML = "";
       const tr = (k, fb) => (window.t ? window.t(k) : fb);
 
       for (const s of spools) {
-        const inUse = Boolean(s.in_use) || (isPrintActive && Boolean(s.loaded));
+        const boxState = (s.box_state !== null && s.box_state !== undefined) ? Number(s.box_state) : null;
+        const isLoaded = boxState !== null ? (boxState === 2) : Boolean(s.loaded);
+        const inUse = Boolean(s.in_use) || (isPrintActive && isLoaded);
         const card = document.createElement("div");
         card.className = "inv-card";
 
         const top = document.createElement("div");
         top.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
         const dot = s.color_hex ? `<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#${s.color_hex};border:1px solid #555;margin-right:6px;vertical-align:middle;"></span>` : "";
-        const loadedTxt = tr("slot_loaded_badge", "Załadowany");
-        const inUseTxt = tr("inv_in_use_badge", "W druku");
-        const inUseBadge = inUse ? `<span class="inv-lock-badge">🔒 ${inUseTxt}</span>` : "";
-        const loadedBadge = (!inUse && s.loaded) ? `<span style="font-size:11px;padding:2px 6px;border-radius:6px;background:#163020;color:#7ef2a6;border:1px solid #30d158;font-weight:700;">● ${loadedTxt}</span>` : "";
+
+        let stateBadge = "";
+        if (inUse) {
+          stateBadge = `<span class="inv-lock-badge">🔒 ${tr("inv_in_use_badge", "W druku")}</span>`;
+        } else if (isLoaded) {
+          stateBadge = `<span style="font-size:11px;padding:2px 6px;border-radius:6px;background:#163020;color:#7ef2a6;border:1px solid #30d158;font-weight:700;">● ${tr("inv_state_loaded", "W głowicy")}</span>`;
+        } else if (s.slot && boxState === 1) {
+          stateBadge = `<span class="inv-state-box">● ${tr("inv_state_in_box", "W boxie")}</span>`;
+        } else if (s.slot && boxState === 0) {
+          stateBadge = `<span class="inv-state-empty">○ ${tr("inv_state_uninstalled", "Wyjęty")}</span>`;
+        }
         const slotBadge = s.slot ? `<span style="font-size:11px;padding:2px 6px;border-radius:6px;background:#0a84ff;color:#fff;font-weight:700;">Slot ${s.slot}</span>` : "";
-        const badges = (inUseBadge || loadedBadge || slotBadge) ? `<div style="display:flex;gap:4px;flex-shrink:0;">${inUseBadge}${loadedBadge}${slotBadge}</div>` : "";
+        const badges = (stateBadge || slotBadge) ? `<div style="display:flex;gap:4px;flex-shrink:0;">${stateBadge}${slotBadge}</div>` : "";
         top.innerHTML = `<div style="font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${dot}<strong>${s.vendor ? s.vendor + " " : ""}${s.name}</strong> <span style="color:#aeaeb2;">(${s.material})</span></div>${badges}`;
 
         const fields = document.createElement("div");
@@ -549,10 +629,10 @@
             if (pd.remaining_weight !== null && pd.remaining_weight !== undefined) remInp.value = String(pd.remaining_weight);
             if (pd.initial_weight !== null && pd.initial_weight !== undefined) initInp.value = String(pd.initial_weight);
             if (pd.price !== null && pd.price !== undefined) priceInp.value = String(pd.price);
-            window.setStatus?.("ok", "status_spool_updated");
+            showInvMsg("ok", tr("status_spool_updated", "Zapisano zmiany szpuli."));
             window.loadPricing?.();
           } catch (e) {
-            window.setStatus?.("err", "status_spool_save_error", { error: e.message });
+            showInvMsg("err", e.message);
           } finally {
             saveBtn.disabled = false;
           }
@@ -560,35 +640,101 @@
 
         fields.append(remWrap, initWrap, priceWrap, saveBtn);
 
+        let boxRow = null;
+        if (s.slot && moonrakerEnabled) {
+          const slotIdx = s.slot - 1;
+          boxRow = document.createElement("div");
+          boxRow.className = hasBox ? "inv-box-actions" : "inv-box-actions two-cols";
+
+          const loadBtn = document.createElement("button");
+          loadBtn.type = "button";
+          loadBtn.className = "inv-box-btn inv-box-btn-load";
+          loadBtn.textContent = tr("tools_load", "Załaduj");
+          const canLoad = !isPrintActive && !boxActionBusy && !isLoaded && !(hasBox && boxState === 0);
+          loadBtn.disabled = !canLoad;
+          if (!canLoad) {
+            loadBtn.title = isPrintActive
+              ? tr("inv_locked_printing", "Zablokowane podczas druku")
+              : (isLoaded ? tr("inv_tip_already_loaded", "Filament jest już załadowany w głowicy") : tr("inv_tip_no_filament", "Brak filamentu w podajniku slotu — wsuń filament do Boxa"));
+          }
+          loadBtn.addEventListener("click", () => runSpoolBoxAction("load_slot", slotIdx, loadBtn, tr("inv_loading", "Ładowanie…")));
+
+          const unloadBtn = document.createElement("button");
+          unloadBtn.type = "button";
+          unloadBtn.className = "inv-box-btn inv-box-btn-unload";
+          unloadBtn.textContent = tr("tools_unload", "Wysuń");
+          const canUnload = !isPrintActive && !boxActionBusy && isLoaded;
+          unloadBtn.disabled = !canUnload;
+          if (!canUnload) {
+            unloadBtn.title = isPrintActive
+              ? tr("inv_locked_printing", "Zablokowane podczas druku")
+              : tr("inv_tip_not_loaded", "Ta szpula nie jest obecnie załadowana w głowicy");
+          }
+          unloadBtn.addEventListener("click", () => runSpoolBoxAction("unload_slot", slotIdx, unloadBtn, tr("inv_unloading", "Wysuwanie…")));
+
+          boxRow.append(loadBtn, unloadBtn);
+
+          if (hasBox) {
+            const uninstallBtn = document.createElement("button");
+            uninstallBtn.type = "button";
+            uninstallBtn.className = "inv-box-btn inv-box-btn-uninstall";
+            uninstallBtn.textContent = tr("tools_uninstall", "Odinstaluj");
+            const canUninstall = !isPrintActive && !boxActionBusy && !isLoaded && boxState === 1;
+            uninstallBtn.disabled = !canUninstall;
+            if (!canUninstall) {
+              uninstallBtn.title = isPrintActive
+                ? tr("inv_locked_printing", "Zablokowane podczas druku")
+                : (isLoaded ? tr("inv_tip_unload_first", "Najpierw wysuń filament z głowicy (Wysuń)") : tr("inv_tip_already_uninstalled", "Slot jest już pusty / odinstalowany"));
+            }
+            uninstallBtn.addEventListener("click", () => runSpoolBoxAction("uninstall_slot", slotIdx, uninstallBtn, tr("inv_uninstalling", "Odinstalowywanie…")));
+            boxRow.appendChild(uninstallBtn);
+          }
+        }
+
         const footer = document.createElement("div");
         footer.className = "inv-footer";
 
         const slotPick = document.createElement("select");
         slotPick.innerHTML = `<option value="">${tr("inv_no_slot", "Poza boxem")}</option><option value="0">Slot 1</option><option value="1">Slot 2</option><option value="2">Slot 3</option><option value="3">Slot 4</option>`;
         if (s.slot) slotPick.value = String(s.slot - 1);
-        if (inUse) {
+        if (inUse || boxActionBusy) {
           slotPick.disabled = true;
           slotPick.title = tr("inv_locked_printing", "Edycja zablokowana — ta szpula jest teraz używana w trakcie druku");
         }
         slotPick.addEventListener("change", async () => {
-          if (slotPick.value === "") {
-            if (!s.slot) return;
-            await fetch(`/api/slots/${s.slot - 1}/unassign`, { method: "POST" });
-          } else {
-            const fd = new FormData();
-            fd.append("spool_id", String(s.id));
-            fd.append("slot", slotPick.value);
-            await fetch("/api/spoolman/spools/assign", { method: "POST", body: fd });
+          const prevVal = s.slot ? String(s.slot - 1) : "";
+          showInvMsg("", "");
+          slotPick.disabled = true;
+          try {
+            let res;
+            if (slotPick.value === "") {
+              if (!s.slot) return;
+              res = await fetch(`/api/slots/${s.slot - 1}/unassign`, { method: "POST" });
+            } else {
+              const fd = new FormData();
+              fd.append("spool_id", String(s.id));
+              fd.append("slot", slotPick.value);
+              res = await fetch("/api/spoolman/spools/assign", { method: "POST", body: fd });
+            }
+            const pd = await res.json().catch(() => ({}));
+            if (!res.ok) throw new Error(pd.detail || pd.status || res.statusText);
+            await refreshSlotsFromApi();
+            await loadInventory();
+            window.loadPricing?.();
+          } catch (e) {
+            slotPick.value = prevVal;
+            showInvMsg("err", `Błąd zmiany slotu: ${e.message}`);
+          } finally {
+            slotPick.disabled = false;
           }
-          window.location.reload();
         });
 
         const archBtn = document.createElement("button");
         archBtn.type = "button";
-        archBtn.className = "btn-secondary";
+        archBtn.className = "btn-secondary inv-arch-btn";
         archBtn.style.cssText = "width:auto;height:30px;margin:0;padding:0 10px;font-size:12px;color:#ffb4a9;";
         archBtn.textContent = tr("inv_archive", "Zużyta");
-        if (inUse) {
+        if (inUse || boxActionBusy) {
           archBtn.disabled = true;
           archBtn.title = tr("inv_locked_printing", "Edycja zablokowana — ta szpula jest teraz używana w trakcie druku");
         }
@@ -598,11 +744,19 @@
           const fd = new FormData();
           fd.append("archived", "true");
           const ar = await fetch(`/api/spoolman/spools/${s.id}`, { method: "PATCH", body: fd });
-          if (ar.ok) window.location.reload();
+          const ad = await ar.json().catch(() => ({}));
+          if (!ar.ok) {
+            showInvMsg("err", `Błąd archiwizacji: ${ad.detail || ad.status || ar.statusText}`);
+            return;
+          }
+          await refreshSlotsFromApi();
+          await loadInventory();
+          window.loadPricing?.();
         });
 
         footer.append(slotPick, archBtn);
-        card.append(top, fields, footer);
+        if (boxRow) card.append(top, fields, boxRow, footer);
+        else card.append(top, fields, footer);
         invList.appendChild(card);
       }
     } catch {
@@ -610,6 +764,7 @@
     }
   }
   invBtn?.addEventListener("click", () => {
+    showInvMsg("", "");
     invModal?.classList.add("open");
     loadInventory();
   });

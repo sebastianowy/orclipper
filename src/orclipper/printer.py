@@ -592,8 +592,12 @@ def api_spoolman_assign_existing(spool_id: int = Form(...), slot: int = Form(...
     if not (0 <= slot < 4):
         return JSONResponse({"status": "invalid_slot"}, status_code=400)
     try:
+        prev_slots = fetch_slots_info()
+        old_slot = next((idx for idx, info in prev_slots.items() if info.get("spool_id") == spool_id), None)
         from .spoolman_client import assign_spool_to_slot
         assign_spool_to_slot(slot, spool_id)
+        if old_slot is not None and old_slot != slot:
+            _clear_klipper_slot_spool(old_slot)
         try:
             api_sync_box()
         except Exception:
@@ -655,42 +659,50 @@ def api_printer_action(action: str = Form(...), slot: int = Form(0)):
     if not MOONRAKER_URL:
         return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
     try:
+        slot_idx = max(0, min(3, int(slot)))
         if action == "home":
             script = "G28"
         elif action == "z_up":
             script = "SET_GCODE_OFFSET Z_ADJUST=0.02 MOVE=1"
         elif action == "z_down":
             script = "SET_GCODE_OFFSET Z_ADJUST=-0.02 MOVE=1"
+        elif action == "uninstall_slot":
+            script = f"E_BOX SLOT={slot_idx}"
         elif action in ("load_slot", "unload_slot"):
-            r = requests.get(f"{MOONRAKER_URL}/printer/objects/query?extruder", timeout=3)
-            r.raise_for_status()
-            ext = (r.json().get("result", {}).get("status", {}) or {}).get("extruder") or {}
-            cur_t = float(ext.get("temperature") or 0)
-            slot_info = fetch_slots_info().get(int(slot), {}) if 0 <= int(slot) < 4 else {}
-            target_t = int(slot_info.get("extruder_temp") or 220)
-            lines = []
-            if cur_t < max(190, target_t - 15):
-                lines.append(f"M109 S{target_t}")
-            if action == "load_slot":
-                lines.append(f"T{int(slot)}")
+            r_obj = requests.get(f"{MOONRAKER_URL}/printer/objects/list", timeout=3)
+            objs = r_obj.json().get("result", {}).get("objects", []) if r_obj.ok else []
+            macros = {o.split(" ", 1)[1].upper(): o.split(" ", 1)[1] for o in objs if o.startswith("gcode_macro ")}
+
+            if action == "load_slot" and "E_LOAD" in macros:
+                script = f'{macros["E_LOAD"]} SLOT={slot_idx}'
+            elif action == "unload_slot" and "E_UNLOAD" in macros:
+                script = f'{macros["E_UNLOAD"]} SLOT={slot_idx}'
             else:
-                r_obj = requests.get(f"{MOONRAKER_URL}/printer/objects/list", timeout=3)
-                objs = r_obj.json().get("result", {}).get("objects", []) if r_obj.ok else []
-                macros = {o.split(" ", 1)[1].upper(): o.split(" ", 1)[1] for o in objs if o.startswith("gcode_macro ")}
-                if "UNLOAD_FILAMENT" in macros:
-                    lines.append(macros["UNLOAD_FILAMENT"])
+                r = requests.get(f"{MOONRAKER_URL}/printer/objects/query?extruder", timeout=3)
+                r.raise_for_status()
+                ext = (r.json().get("result", {}).get("status", {}) or {}).get("extruder") or {}
+                cur_t = float(ext.get("temperature") or 0)
+                slot_info = fetch_slots_info().get(slot_idx, {})
+                target_t = int(slot_info.get("extruder_temp") or 220)
+                lines = []
+                if cur_t < max(190, target_t - 15):
+                    lines.append(f"M109 S{target_t}")
+                if action == "load_slot":
+                    lines.append(f"T{slot_idx}")
+                elif "UNLOAD_FILAMENT" in macros:
+                    lines.append(f'{macros["UNLOAD_FILAMENT"]} T={slot_idx}')
                 else:
                     lines.extend(["M83", "G92 E0", "G1 E-50 F300", "M82"])
-            script = "\n".join(lines)
+                script = "\n".join(lines)
         else:
             return JSONResponse({"status": "invalid_action"}, status_code=400)
 
         requests.post(
             f"{MOONRAKER_URL}/printer/gcode/script",
             json={"script": script},
-            timeout=180 if action in ("load_slot", "unload_slot") else 10,
+            timeout=240 if action in ("load_slot", "unload_slot", "uninstall_slot") else 10,
         ).raise_for_status()
-        return {"status": "ok", "action": action}
+        return {"status": "ok", "action": action, "slot": slot_idx, "script": script}
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 
@@ -864,12 +876,17 @@ def _orig_api_spoolman_spools_list():
 @router.get("/api/spoolman/spools")
 def api_spoolman_spools_list():
     import requests as _requests
-    from .config import SPOOLMAN_URL as _SPOOLMAN_URL
+    from .config import MOONRAKER_URL as _MOONRAKER_URL, SPOOLMAN_URL as _SPOOLMAN_URL
+    from .profiles import fetch_slots_info as _fetch_slots_info
 
     res = _orig_api_spoolman_spools_list()
     if isinstance(res, dict) and res.get("enabled") and _SPOOLMAN_URL:
         is_printing, active_spool_id = _get_active_print_spool()
+        slots_info = _fetch_slots_info()
+        has_box = any(info.get("box_state") is not None for info in slots_info.values())
         res["printing"] = is_printing
+        res["has_box"] = has_box
+        res["moonraker_enabled"] = bool(_MOONRAKER_URL)
         spools_list = res.get("spools") or []
         by_id = {}
         try:
@@ -894,6 +911,14 @@ def api_spoolman_spools_list():
                 item["price"] = round(float(raw_price), 2)
             elif "price" not in item:
                 item["price"] = None
+            slot_num = item.get("slot")
+            box_st = None
+            if isinstance(slot_num, int) and 1 <= slot_num <= 4:
+                s_info = slots_info.get(slot_num - 1) or {}
+                box_st = s_info.get("box_state")
+                if box_st is not None:
+                    item["loaded"] = (box_st == 2)
+            item["box_state"] = box_st
             is_active = bool(item.get("loaded")) or (
                 active_spool_id is not None and sid is not None and int(sid) == active_spool_id
             )
@@ -953,6 +978,24 @@ def api_spoolman_spool_patch(
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 
 
+def _clear_klipper_slot_spool(slot: int) -> None:
+    if not MOONRAKER_URL or not (0 <= int(slot) < 4):
+        return
+    slot_num = int(slot) + 1
+    script = (
+        f"SAVE_VARIABLE VARIABLE=box1_slot{slot_num}__spool_id VALUE=0\n"
+        f"SET_GCODE_VARIABLE MACRO=BOX1_SLOT{slot_num} VARIABLE=spool_id VALUE=0"
+    )
+    try:
+        requests.post(
+            f"{MOONRAKER_URL}/printer/gcode/script",
+            json={"script": script},
+            timeout=10,
+        ).raise_for_status()
+    except Exception:
+        pass
+
+
 @router.post("/api/slots/{slot}/unassign")
 def api_slot_unassign(slot: int):
     if not SPOOLMAN_URL:
@@ -962,6 +1005,7 @@ def api_slot_unassign(slot: int):
     try:
         from .spoolman_client import assign_spool_to_slot
         assign_spool_to_slot(slot, None)
+        _clear_klipper_slot_spool(slot)
         return {"status": "ok", "slot": slot}
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)

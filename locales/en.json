@@ -256,5 +256,20 @@
   "infill_desc_lightning": "Minimal filament use — supports top surfaces only (models & figurines).",
   "rotate_section": "Orientation (90° rotation)",
   "rotate_reset": "Reset",
-  "rotate_auto_orient_off": "Auto-orient disabled to keep manual rotation."
+  "rotate_auto_orient_off": "Auto-orient disabled to keep manual rotation.",
+  "tools_uninstall": "Uninstall",
+  "inv_state_loaded": "Loaded",
+  "inv_state_in_box": "In box",
+  "inv_state_uninstalled": "Empty",
+  "inv_loading": "Loading…",
+  "inv_unloading": "Unloading…",
+  "inv_uninstalling": "Uninstalling…",
+  "inv_box_running": "Slot {slot}: {action}",
+  "inv_box_done": "Slot {slot} action finished.",
+  "inv_box_err": "Box action error: {error}",
+  "inv_tip_already_loaded": "Filament is already loaded in the toolhead",
+  "inv_tip_no_filament": "No filament detected in slot feeder — insert filament into Box first",
+  "inv_tip_not_loaded": "This spool is not currently loaded in the toolhead",
+  "inv_tip_unload_first": "Unload filament from toolhead first",
+  "inv_tip_already_uninstalled": "Slot is already empty / uninstalled"
 }

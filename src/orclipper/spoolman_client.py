@@ -75,14 +75,22 @@ def fetch_filaments() -> list[dict[str, Any]]:
     return raw.get("items") if isinstance(raw, dict) else (raw or [])
 
 
+def _clear_spool_slot(spool_id: int) -> None:
+    url = f"{SPOOLMAN_URL}/api/v1/spool/{spool_id}"
+    last_resp = None
+    # W Spoolmanie pusty string "" usuwa klucz extra; dla pola choice z "0" fallback na json.dumps("0")
+    for val in ("", json.dumps("0")):
+        last_resp = requests.patch(url, json={"extra": {"slot": val}}, timeout=5)
+        if last_resp.ok:
+            return
+    if last_resp is not None:
+        last_resp.raise_for_status()
+
+
 def _clear_slot_spools(slot_num: int, keep_spool_id: Optional[int] = None) -> None:
     for sp in fetch_spools():
         if _parse_extra(sp.get("extra"), "slot") == str(slot_num) and sp["id"] != keep_spool_id:
-            requests.patch(
-                f"{SPOOLMAN_URL}/api/v1/spool/{sp['id']}",
-                json={"extra": {"slot": json.dumps("")}},
-                timeout=5,
-            ).raise_for_status()
+            _clear_spool_slot(sp["id"])
 
 
 def assign_spool_to_slot(slot: int, new_spool_id: Optional[int]) -> None:

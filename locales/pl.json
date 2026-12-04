@@ -256,5 +256,20 @@
   "infill_desc_lightning": "Minimalne zużycie filamentu — podpiera wyłącznie górne ścianki (figurki, dekoracje).",
   "rotate_section": "Orientacja (obrót o 90°)",
   "rotate_reset": "Reset",
-  "rotate_auto_orient_off": "Auto-orientacja wyłączona, aby zachować ręczny obrót."
+  "rotate_auto_orient_off": "Auto-orientacja wyłączona, aby zachować ręczny obrót.",
+  "tools_uninstall": "Odinstaluj",
+  "inv_state_loaded": "W głowicy",
+  "inv_state_in_box": "W boxie",
+  "inv_state_uninstalled": "Wyjęty",
+  "inv_loading": "Ładowanie…",
+  "inv_unloading": "Wysuwanie…",
+  "inv_uninstalling": "Odinstalowywanie…",
+  "inv_box_running": "Slot {slot}: {action}",
+  "inv_box_done": "Zakończono akcję dla Slotu {slot}.",
+  "inv_box_err": "Błąd akcji Boxa: {error}",
+  "inv_tip_already_loaded": "Filament jest już załadowany w głowicy",
+  "inv_tip_no_filament": "Brak filamentu w podajniku slotu — wsuń filament do Boxa",
+  "inv_tip_not_loaded": "Ta szpula nie jest obecnie załadowana w głowicy",
+  "inv_tip_unload_first": "Najpierw wysuń filament z głowicy (Wysuń)",
+  "inv_tip_already_uninstalled": "Slot jest już pusty / odinstalowany"
 }

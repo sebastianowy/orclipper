@@ -162,6 +162,10 @@ class OrclipperSmokeTests(unittest.TestCase):
         self.assertIn("printer_avg_watts", pdata)
         self.assertEqual(pdata["spool_cost_per_g"], {})
 
+        act_res = self.client.post("/api/printer/action", data={"action": "uninstall_slot", "slot": "2"})
+        self.assertEqual(act_res.status_code, 400)
+        self.assertEqual(act_res.json()["status"], "moonraker_not_configured")
+
     def test_06_slice_endpoint_pipeline(self):
         r_missing = self.client.post(
             "/slice",
