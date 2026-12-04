@@ -1,3 +1,66 @@
+// --- Polling zadań w tle dla startu druku (/upload i /api/printer/gcodes/print) ---
+async function _orclipperFetchPrint(url, opts) {
+  const res = await fetch(url, opts);
+  if (!res.ok) return res;
+  const data = await res.clone().json().catch(() => null);
+  if (!data || data.status !== 'started' || !data.task_id) {
+    return res;
+  }
+
+  const phaseKeys = {
+    queued: 'status_print_queued',
+    remapping: 'status_print_remapping',
+    switching_filament: 'status_print_switching',
+    uploading: 'status_print_uploading',
+    starting: 'status_print_starting',
+  };
+  let lastPhase = 'queued';
+  window.setStatus?.('info', phaseKeys.queued);
+
+  const deadline = Date.now() + 420000;
+  let netFails = 0;
+  while (Date.now() < deadline) {
+    await new Promise((r) => setTimeout(r, 2000));
+    let stRes;
+    try {
+      stRes = await fetch(`/api/printer/print/status?task_id=${encodeURIComponent(data.task_id)}`);
+      if (!stRes.ok) throw new Error(`HTTP ${stRes.status}`);
+      netFails = 0;
+    } catch (err) {
+      netFails += 1;
+      if (netFails >= 5) {
+        return new Response(
+          JSON.stringify({ status: 'error', detail: err.message || 'Connection lost while checking print status' }),
+          { status: 502, statusText: 'Bad Gateway', headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      continue;
+    }
+    const st = await stRes.json().catch(() => ({}));
+    if (st.phase && st.phase !== lastPhase && phaseKeys[st.phase]) {
+      lastPhase = st.phase;
+      window.setStatus?.('info', phaseKeys[st.phase]);
+    }
+    if (st.done || !st.running) {
+      if (st.error) {
+        return new Response(
+          JSON.stringify({ status: 'error', detail: st.error }),
+          { status: 502, statusText: 'Bad Gateway', headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+      const finalBody = st.result || { status: 'ok', file: data.file, filename: data.filename, printing: true };
+      return new Response(
+        JSON.stringify(finalBody),
+        { status: 200, statusText: 'OK', headers: { 'Content-Type': 'application/json' } }
+      );
+    }
+  }
+  return new Response(
+    JSON.stringify({ status: 'error', detail: 'Timed out waiting for print start' }),
+    { status: 504, statusText: 'Gateway Timeout', headers: { 'Content-Type': 'application/json' } }
+  );
+}
+
 import * as THREE from 'three';
 import { OrbitControls } from 'three/addons/controls/OrbitControls.js';
 import { STLLoader } from 'three/addons/loaders/STLLoader.js';
@@ -1192,7 +1255,7 @@ async function executeStep3(startPrint) {
         fd.append('slot', opt.value);
         if (opt.dataset.spoolId) fd.append('spool_id', opt.dataset.spoolId);
       }
-      const res = await fetch('/upload', { method: 'POST', body: fd });
+      const res = await _orclipperFetchPrint('/upload', { method: 'POST', body: fd });
       const data = await res.json();
       if (!res.ok) throw new Error(data.detail || data.status || res.statusText);
       activeArtifact.sentPlates.add(activeArtifact.activePlateIndex);
@@ -1205,7 +1268,7 @@ async function executeStep3(startPrint) {
       if (window.HAS_SPOOLMAN && step2SlotSelect && step2SlotSelect.options.length) {
         fd.append('slot', step2SlotSelect.value);
       }
-      const res = await fetch('/api/printer/gcodes/print', { method: 'POST', body: fd });
+      const res = await _orclipperFetchPrint('/api/printer/gcodes/print', { method: 'POST', body: fd });
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || res.statusText);
       setStatus('ok', 'status_sent_print', { file: data.filename || activeArtifact.file });

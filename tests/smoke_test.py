@@ -170,6 +170,10 @@ class OrclipperSmokeTests(unittest.TestCase):
         self.assertEqual(st_res.status_code, 200)
         self.assertFalse(st_res.json()["running"])
 
+        pst_res = self.client.get("/api/printer/print/status")
+        self.assertEqual(pst_res.status_code, 200)
+        self.assertFalse(pst_res.json()["running"])
+
     def test_06_slice_endpoint_pipeline(self):
         r_missing = self.client.post(
             "/slice",

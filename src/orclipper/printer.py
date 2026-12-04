@@ -201,6 +201,148 @@ def _get_spool_extruder_temp(spool_id: int, default_temp: int) -> int:
     except Exception:
         return default_temp
 
+# --- Zadania w tle: start wydruku (/upload i /api/printer/gcodes/print) ---
+import threading as _print_threading
+import uuid as _print_uuid
+
+_PRINT_TASK_LOCK = _print_threading.Lock()
+_PRINT_TASK: dict = {
+    "task_id": None,
+    "running": False,
+    "done": True,
+    "phase": "idle",
+    "file": None,
+    "error": None,
+    "result": None,
+}
+
+
+def _extract_moonraker_err(resp) -> str:
+    detail = (resp.text or "").strip()
+    try:
+        j = resp.json()
+        detail = (j.get("error") or {}).get("message") or j.get("detail") or detail
+    except Exception:
+        pass
+    return f"HTTP {resp.status_code}: {detail[:300]}" if detail else f"HTTP {resp.status_code}"
+
+
+def _set_print_phase(task_id: str, phase: str) -> None:
+    with _PRINT_TASK_LOCK:
+        if _PRINT_TASK.get("task_id") == task_id:
+            _PRINT_TASK["phase"] = phase
+
+
+def _finish_print_task(task_id: str, result: dict | None = None, error: str | None = None) -> None:
+    with _PRINT_TASK_LOCK:
+        if _PRINT_TASK.get("task_id") == task_id:
+            _PRINT_TASK["running"] = False
+            _PRINT_TASK["done"] = True
+            _PRINT_TASK["phase"] = "error" if error else "done"
+            _PRINT_TASK["error"] = error
+            _PRINT_TASK["result"] = result
+
+
+def _is_box_task_running() -> bool:
+    lock = globals().get("_BOX_TASK_LOCK")
+    task = globals().get("_BOX_TASK")
+    if lock is None or task is None:
+        return False
+    with lock:
+        return bool(task.get("running"))
+
+
+@router.get("/api/printer/print/status")
+def api_printer_print_status(task_id: str | None = None):
+    with _PRINT_TASK_LOCK:
+        st = dict(_PRINT_TASK)
+    if task_id and st.get("task_id") and st["task_id"] != task_id:
+        return {
+            "task_id": task_id,
+            "running": False,
+            "done": True,
+            "phase": "done",
+            "file": None,
+            "error": None,
+            "result": None,
+        }
+    return st
+
+
+def _run_upload_print_bg(
+    task_id: str,
+    gcode_path,
+    job_dir,
+    uploaded_name: str,
+    slot: int | None,
+    active_spool_id: int | None,
+    slot_info: dict,
+) -> None:
+    try:
+        if slot is not None and active_spool_id is not None and MOONRAKER_URL:
+            old_spool_id = _get_moonraker_active_spool_id()
+            if old_spool_id != active_spool_id:
+                _set_print_phase(task_id, "switching_filament")
+                old_temp = _get_spool_extruder_temp(old_spool_id, default_temp=240)
+                new_temp = int(slot_info.get("extruder_temp") or _get_spool_extruder_temp(active_spool_id, default_temp=220))
+                slot_num = int(slot) + 1
+                gcode_lines = [
+                    f"SAVE_VARIABLE VARIABLE=box1_slot{slot_num}__spool_id VALUE={int(active_spool_id)}",
+                    f"SET_GCODE_VARIABLE MACRO=BOX1_SLOT{slot_num} VARIABLE=spool_id VALUE={int(active_spool_id)}",
+                ]
+                mat_id = QIDI_MATERIAL_IDS.get((slot_info.get("material") or "").upper())
+                if mat_id is not None:
+                    gcode_lines.append(f"SAVE_VARIABLE VARIABLE=filament_slot{int(slot)} VALUE={mat_id}")
+                color_id = _nearest_qidi_color_id(slot_info.get("color") or "")
+                if color_id is not None:
+                    gcode_lines.append(f"SAVE_VARIABLE VARIABLE=color_slot{int(slot)} VALUE={color_id}")
+                gcode_lines.extend([
+                    f"M109 S{old_temp}",
+                    f"T{int(slot)}",
+                    f"M109 S{new_temp}",
+                ])
+                try:
+                    requests.post(
+                        f"{MOONRAKER_URL}/printer/gcode/script",
+                        json={"script": "\n".join(gcode_lines)},
+                        timeout=360,
+                    ).raise_for_status()
+                except Exception:
+                    pass
+
+        if active_spool_id is not None and MOONRAKER_URL:
+            try:
+                requests.post(
+                    f"{MOONRAKER_URL}/server/spoolman/spool_id",
+                    json={"spool_id": int(active_spool_id)},
+                    timeout=5,
+                ).raise_for_status()
+            except Exception:
+                pass
+
+        _set_print_phase(task_id, "uploading")
+        with open(gcode_path, "rb") as f:
+            r = requests.post(
+                f"{MOONRAKER_URL}/server/files/upload",
+                files={"file": (uploaded_name, f)},
+                data={"print": "true"},
+                timeout=120,
+            )
+        if not r.ok:
+            raise RuntimeError(_extract_moonraker_err(r))
+
+        try:
+            gcode_path.unlink(missing_ok=True)
+            if not any(job_dir.glob("*.gcode")):
+                shutil.rmtree(job_dir, ignore_errors=True)
+        except Exception:
+            pass
+
+        _finish_print_task(task_id, result={"status": "ok", "file": uploaded_name, "printing": True})
+    except Exception as e:
+        _finish_print_task(task_id, error=str(e))
+
+
 @router.post("/upload")
 def upload_gcode(
     job_id: str = Form(...),
@@ -212,6 +354,8 @@ def upload_gcode(
 ):
     if not re.fullmatch(r"[0-9a-f]{12}", job_id):
         return JSONResponse({"status": "invalid_job"}, status_code=400)
+    if not MOONRAKER_URL:
+        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
     job_dir = JOBS_DIR / job_id
     files = sorted(job_dir.glob("*.gcode"), key=lambda x: _nat_key(x.name)) if job_dir.is_dir() else []
     if not files:
@@ -226,19 +370,6 @@ def upload_gcode(
         idx = max(0, min(plate - 1, len(files) - 1))
         gcode_path = files[idx]
 
-    active_spool_id = spool_id
-    if active_spool_id is None and slot is not None:
-        active_spool_id = fetch_slots_info().get(slot, {}).get("spool_id")
-    if active_spool_id is not None and MOONRAKER_URL:
-        try:
-            requests.post(
-                f"{MOONRAKER_URL}/server/spoolman/spool_id",
-                json={"spool_id": int(active_spool_id)},
-                timeout=5,
-            ).raise_for_status()
-        except Exception:
-            pass
-
     if slot is not None and 0 <= int(slot) < 4:
         try:
             raw_gc = gcode_path.read_text(encoding="utf-8", errors="ignore")
@@ -251,38 +382,38 @@ def upload_gcode(
 
     slot_info = fetch_slots_info().get(slot, {}) if slot is not None else {}
     active_spool_id = spool_id if spool_id is not None else slot_info.get("spool_id")
+    uploaded_name = gcode_path.name
 
-    if start_print and slot is not None and MOONRAKER_URL:
-        old_spool_id = _get_moonraker_active_spool_id()
-        if active_spool_id is not None and old_spool_id != active_spool_id:
-            old_temp = _get_spool_extruder_temp(old_spool_id, default_temp=240)
-            new_temp = int(slot_info.get("extruder_temp") or _get_spool_extruder_temp(active_spool_id, default_temp=220))
-            slot_num = int(slot) + 1
-            gcode_lines = [
-                f"SAVE_VARIABLE VARIABLE=box1_slot{slot_num}__spool_id VALUE={int(active_spool_id)}",
-                f"SET_GCODE_VARIABLE MACRO=BOX1_SLOT{slot_num} VARIABLE=spool_id VALUE={int(active_spool_id)}",
-            ]
-            mat_id = QIDI_MATERIAL_IDS.get((slot_info.get("material") or "").upper())
-            if mat_id is not None:
-                gcode_lines.append(f"SAVE_VARIABLE VARIABLE=filament_slot{int(slot)} VALUE={mat_id}")
-            color_id = _nearest_qidi_color_id(slot_info.get("color") or "")
-            if color_id is not None:
-                gcode_lines.append(f"SAVE_VARIABLE VARIABLE=color_slot{int(slot)} VALUE={color_id}")
-            gcode_lines.extend([
-                f"M109 S{old_temp}",
-                f"T{int(slot)}",
-                f"M109 S{new_temp}",
-            ])
-            try:
-                requests.post(
-                    f"{MOONRAKER_URL}/printer/gcode/script",
-                    json={"script": "\n".join(gcode_lines)},
-                    timeout=180,
-                ).raise_for_status()
-            except Exception:
-                pass
+    if start_print:
+        if _is_box_task_running():
+            return JSONResponse(
+                {"status": "busy", "detail": "Trwa już operacja Qidi Boxa — poczekaj na jej zakończenie."},
+                status_code=409,
+            )
+        task_id = _print_uuid.uuid4().hex[:12]
+        with _PRINT_TASK_LOCK:
+            if _PRINT_TASK.get("running"):
+                return JSONResponse(
+                    {"status": "busy", "detail": "Trwa już uruchamianie innego wydruku — poczekaj chwilę."},
+                    status_code=409,
+                )
+            _PRINT_TASK.update({
+                "task_id": task_id,
+                "running": True,
+                "done": False,
+                "phase": "queued",
+                "file": uploaded_name,
+                "error": None,
+                "result": None,
+            })
+        _print_threading.Thread(
+            target=_run_upload_print_bg,
+            args=(task_id, gcode_path, job_dir, uploaded_name, slot, active_spool_id, slot_info),
+            daemon=True,
+        ).start()
+        return {"status": "started", "task_id": task_id, "file": uploaded_name, "printing": True}
 
-    if active_spool_id is not None and MOONRAKER_URL:
+    if active_spool_id is not None:
         try:
             requests.post(
                 f"{MOONRAKER_URL}/server/spoolman/spool_id",
@@ -292,22 +423,26 @@ def upload_gcode(
         except Exception:
             pass
 
-    uploaded_name = gcode_path.name
-    with open(gcode_path, "rb") as f:
-        r = requests.post(
-            f"{MOONRAKER_URL}/server/files/upload",
-            files={"file": (uploaded_name, f)},
-            data={"print": "true" if start_print else "false"},
-            timeout=60,
-        )
-    r.raise_for_status()
+    try:
+        with open(gcode_path, "rb") as f:
+            r = requests.post(
+                f"{MOONRAKER_URL}/server/files/upload",
+                files={"file": (uploaded_name, f)},
+                data={"print": "false"},
+                timeout=60,
+            )
+        if not r.ok:
+            return JSONResponse({"status": "error", "detail": _extract_moonraker_err(r)}, status_code=502)
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
     try:
         gcode_path.unlink(missing_ok=True)
         if not any(job_dir.glob("*.gcode")):
             shutil.rmtree(job_dir, ignore_errors=True)
     except Exception:
         pass
-    return {"status": "ok", "file": uploaded_name, "printing": start_print}
+    return {"status": "ok", "file": uploaded_name, "printing": False}
 
 @router.get("/api/slots")
 def api_get_slots():
@@ -712,6 +847,11 @@ def api_printer_action(action: str = Form(...), slot: int = Form(0)):
         is_box_action = action in ("load_slot", "unload_slot", "uninstall_slot")
         if is_box_action:
             with _BOX_TASK_LOCK:
+                if _PRINT_TASK.get("running"):
+                    return JSONResponse(
+                        {"status": "busy", "detail": "Trwa uruchamianie wydruku — poczekaj na zakończenie wymiany filamentu."},
+                        status_code=409,
+                    )
                 if _BOX_TASK.get("running"):
                     return JSONResponse(
                         {"status": "busy", "detail": "Trwa już inna operacja Qidi Boxa — poczekaj na jej zakończenie."},
@@ -807,63 +947,61 @@ def api_printer_gcodes():
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 
 
-@router.post("/api/printer/gcodes/print")
-def api_printer_gcodes_print(filename: str = Form(...), slot: int | None = Form(None)):
-    if not MOONRAKER_URL:
-        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
-    clean = _safe_gcode_relpath(filename)
-    if not clean:
-        return JSONResponse({"status": "invalid_filename"}, status_code=400)
+def _run_gcodes_print_bg(task_id: str, clean: str, slot: int | None) -> None:
     try:
         target_file = clean
         if slot is not None and 0 <= int(slot) < 4:
-            slot = int(slot)
+            slot_idx = int(slot)
             detected = _detect_gcode_slot(clean)
-            slot_info = fetch_slots_info().get(slot, {})
+            slot_info = fetch_slots_info().get(slot_idx, {})
             active_spool_id = slot_info.get("spool_id")
 
-            if detected is not None and detected != slot:
+            if detected is not None and detected != slot_idx:
+                _set_print_phase(task_id, "remapping")
                 rg = requests.get(
                     f"{MOONRAKER_URL}/server/files/gcodes/{quote(clean, safe='/')}",
                     timeout=30,
                 )
-                rg.raise_for_status()
+                if not rg.ok:
+                    raise RuntimeError(_extract_moonraker_err(rg))
                 gcode = rg.content.decode("utf-8", errors="ignore")
-                gcode = re.sub(r"EXTRUDER=\d+\b", f"EXTRUDER={slot}", gcode)
-                gcode = re.sub(r"(?m)^T\d+(?=\s*(?:;.*)?$)", f"T{slot}", gcode)
+                gcode = re.sub(r"EXTRUDER=\d+\b", f"EXTRUDER={slot_idx}", gcode)
+                gcode = re.sub(r"(?m)^T\d+(?=\s*(?:;.*)?$)", f"T{slot_idx}", gcode)
                 stem, ext = posixpath.splitext(clean)
                 stem = re.sub(r"_T\d+$", "", stem)
-                target_file = f"{stem}_T{slot}{ext or '.gcode'}"
+                target_file = f"{stem}_T{slot_idx}{ext or '.gcode'}"
                 ru = requests.post(
                     f"{MOONRAKER_URL}/server/files/upload",
                     files={"file": (posixpath.basename(target_file), gcode.encode("utf-8"))},
                     data={"path": posixpath.dirname(target_file), "print": "false"},
                     timeout=60,
                 )
-                ru.raise_for_status()
+                if not ru.ok:
+                    raise RuntimeError(_extract_moonraker_err(ru))
 
             if active_spool_id is not None:
                 old_spool_id = _get_moonraker_active_spool_id()
                 if old_spool_id != active_spool_id:
+                    _set_print_phase(task_id, "switching_filament")
                     old_temp = _get_spool_extruder_temp(old_spool_id, default_temp=240)
                     new_temp = int(slot_info.get("extruder_temp") or _get_spool_extruder_temp(active_spool_id, default_temp=220))
-                    slot_num = slot + 1
+                    slot_num = slot_idx + 1
                     gcode_lines = [
                         f"SAVE_VARIABLE VARIABLE=box1_slot{slot_num}__spool_id VALUE={int(active_spool_id)}",
                         f"SET_GCODE_VARIABLE MACRO=BOX1_SLOT{slot_num} VARIABLE=spool_id VALUE={int(active_spool_id)}",
                     ]
                     mat_id = QIDI_MATERIAL_IDS.get((slot_info.get("material") or "").upper())
                     if mat_id is not None:
-                        gcode_lines.append(f"SAVE_VARIABLE VARIABLE=filament_slot{slot} VALUE={mat_id}")
+                        gcode_lines.append(f"SAVE_VARIABLE VARIABLE=filament_slot{slot_idx} VALUE={mat_id}")
                     color_id = _nearest_qidi_color_id(slot_info.get("color") or "")
                     if color_id is not None:
-                        gcode_lines.append(f"SAVE_VARIABLE VARIABLE=color_slot{slot} VALUE={color_id}")
-                    gcode_lines.extend([f"M109 S{old_temp}", f"T{slot}", f"M109 S{new_temp}"])
+                        gcode_lines.append(f"SAVE_VARIABLE VARIABLE=color_slot{slot_idx} VALUE={color_id}")
+                    gcode_lines.extend([f"M109 S{old_temp}", f"T{slot_idx}", f"M109 S{new_temp}"])
                     try:
                         requests.post(
                             f"{MOONRAKER_URL}/printer/gcode/script",
                             json={"script": "\n".join(gcode_lines)},
-                            timeout=180,
+                            timeout=360,
                         ).raise_for_status()
                     except Exception:
                         pass
@@ -876,14 +1014,53 @@ def api_printer_gcodes_print(filename: str = Form(...), slot: int | None = Form(
                 except Exception:
                     pass
 
-        requests.post(
+        _set_print_phase(task_id, "starting")
+        rs = requests.post(
             f"{MOONRAKER_URL}/printer/print/start",
             json={"filename": target_file},
-            timeout=10,
-        ).raise_for_status()
-        return {"status": "ok", "filename": target_file}
+            timeout=15,
+        )
+        if not rs.ok:
+            raise RuntimeError(_extract_moonraker_err(rs))
+        _finish_print_task(task_id, result={"status": "ok", "filename": target_file})
     except Exception as e:
-        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+        _finish_print_task(task_id, error=str(e))
+
+
+@router.post("/api/printer/gcodes/print")
+def api_printer_gcodes_print(filename: str = Form(...), slot: int | None = Form(None)):
+    if not MOONRAKER_URL:
+        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    clean = _safe_gcode_relpath(filename)
+    if not clean:
+        return JSONResponse({"status": "invalid_filename"}, status_code=400)
+    if _is_box_task_running():
+        return JSONResponse(
+            {"status": "busy", "detail": "Trwa już operacja Qidi Boxa — poczekaj na jej zakończenie."},
+            status_code=409,
+        )
+    task_id = _print_uuid.uuid4().hex[:12]
+    with _PRINT_TASK_LOCK:
+        if _PRINT_TASK.get("running"):
+            return JSONResponse(
+                {"status": "busy", "detail": "Trwa już uruchamianie innego wydruku — poczekaj chwilę."},
+                status_code=409,
+            )
+        _PRINT_TASK.update({
+            "task_id": task_id,
+            "running": True,
+            "done": False,
+            "phase": "queued",
+            "file": clean,
+            "error": None,
+            "result": None,
+        })
+    _print_threading.Thread(
+        target=_run_gcodes_print_bg,
+        args=(task_id, clean, slot),
+        daemon=True,
+    ).start()
+    return {"status": "started", "task_id": task_id, "filename": clean}
 
 
 @router.delete("/api/printer/gcodes")

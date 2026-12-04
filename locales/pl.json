@@ -271,5 +271,10 @@
   "inv_tip_no_filament": "Brak filamentu w podajniku slotu — wsuń filament do Boxa",
   "inv_tip_not_loaded": "Ta szpula nie jest obecnie załadowana w głowicy",
   "inv_tip_unload_first": "Najpierw wysuń filament z głowicy (Wysuń)",
-  "inv_tip_already_uninstalled": "Slot jest już pusty / odinstalowany"
+  "inv_tip_already_uninstalled": "Slot jest już pusty / odinstalowany",
+  "status_print_queued": "Przygotowywanie wydruku…",
+  "status_print_remapping": "Przepisywanie wybranego slotu w G-code…",
+  "status_print_switching": "Wymiana filamentu (grzanie dyszy i ładowanie slotu)…",
+  "status_print_uploading": "Wysyłanie G-code na drukarkę i start…",
+  "status_print_starting": "Uruchamianie wydruku na drukarce…"
 }

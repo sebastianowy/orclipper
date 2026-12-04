@@ -271,5 +271,10 @@
   "inv_tip_no_filament": "No filament detected in slot feeder — insert filament into Box first",
   "inv_tip_not_loaded": "This spool is not currently loaded in the toolhead",
   "inv_tip_unload_first": "Unload filament from toolhead first",
-  "inv_tip_already_uninstalled": "Slot is already empty / uninstalled"
+  "inv_tip_already_uninstalled": "Slot is already empty / uninstalled",
+  "status_print_queued": "Preparing print job…",
+  "status_print_remapping": "Remapping selected slot in G-code…",
+  "status_print_switching": "Switching filament (heating nozzle and loading slot)…",
+  "status_print_uploading": "Uploading G-code and starting print…",
+  "status_print_starting": "Starting print on printer…"
 }
