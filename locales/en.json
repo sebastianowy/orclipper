@@ -219,5 +219,7 @@
   "inv_remaining": "Left (g)",
   "inv_initial": "Full (g)",
   "inv_price": "Price",
-  "inv_save": "Save"
+  "inv_save": "Save",
+  "inv_in_use_badge": "Printing",
+  "inv_locked_printing": "Locked — this spool is currently in use during printing"
 }

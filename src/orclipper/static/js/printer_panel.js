@@ -15,6 +15,7 @@
   const estopBtn = document.getElementById("pEstopBtn");
   const camToggle = document.getElementById("pCamToggleBtn");
   let camTimer = null;
+  let currentPrinterState = "offline";
   let lastExtTarget = 0;
   let lastBedTarget = 0;
   let lastChamberTarget = 0;
@@ -48,6 +49,12 @@
       }
       bar.style.display = "flex";
       const st = d.state || "standby";
+      const wasActive = currentPrinterState === "printing" || currentPrinterState === "paused";
+      const nowActive = st === "printing" || st === "paused";
+      currentPrinterState = st;
+      if (wasActive !== nowActive && document.getElementById("inventoryModal")?.classList.contains("open")) {
+        if (typeof loadInventory === "function") loadInventory();
+      }
       badge.dataset.state = st;
       const stKey = "state_" + st;
       const stTr = window.t ? window.t(stKey) : st;
@@ -466,10 +473,12 @@
       const r = await fetch("/api/spoolman/spools");
       const d = await r.json();
       const spools = d.spools || [];
+      const isPrintActive = Boolean(d.printing) || currentPrinterState === "printing" || currentPrinterState === "paused";
       invList.innerHTML = "";
       const tr = (k, fb) => (window.t ? window.t(k) : fb);
 
       for (const s of spools) {
+        const inUse = Boolean(s.in_use) || (isPrintActive && Boolean(s.loaded));
         const card = document.createElement("div");
         card.className = "inv-card";
 
@@ -477,9 +486,11 @@
         top.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
         const dot = s.color_hex ? `<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#${s.color_hex};border:1px solid #555;margin-right:6px;vertical-align:middle;"></span>` : "";
         const loadedTxt = tr("slot_loaded_badge", "Załadowany");
-        const loadedBadge = s.loaded ? `<span style="font-size:11px;padding:2px 6px;border-radius:6px;background:#163020;color:#7ef2a6;border:1px solid #30d158;font-weight:700;">● ${loadedTxt}</span>` : "";
+        const inUseTxt = tr("inv_in_use_badge", "W druku");
+        const inUseBadge = inUse ? `<span class="inv-lock-badge">🔒 ${inUseTxt}</span>` : "";
+        const loadedBadge = (!inUse && s.loaded) ? `<span style="font-size:11px;padding:2px 6px;border-radius:6px;background:#163020;color:#7ef2a6;border:1px solid #30d158;font-weight:700;">● ${loadedTxt}</span>` : "";
         const slotBadge = s.slot ? `<span style="font-size:11px;padding:2px 6px;border-radius:6px;background:#0a84ff;color:#fff;font-weight:700;">Slot ${s.slot}</span>` : "";
-        const badges = (loadedBadge || slotBadge) ? `<div style="display:flex;gap:4px;flex-shrink:0;">${loadedBadge}${slotBadge}</div>` : "";
+        const badges = (inUseBadge || loadedBadge || slotBadge) ? `<div style="display:flex;gap:4px;flex-shrink:0;">${inUseBadge}${loadedBadge}${slotBadge}</div>` : "";
         top.innerHTML = `<div style="font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${dot}<strong>${s.vendor ? s.vendor + " " : ""}${s.name}</strong> <span style="color:#aeaeb2;">(${s.material})</span></div>${badges}`;
 
         const fields = document.createElement("div");
@@ -487,12 +498,16 @@
 
         const remWrap = document.createElement("label");
         remWrap.className = "inv-field";
-        remWrap.innerHTML = `<span>${tr("inv_remaining", "Pozostało (g)")}</span>`;
+        remWrap.innerHTML = `<span>${inUse ? "🔒 " : ""}${tr("inv_remaining", "Pozostało (g)")}</span>`;
         const remInp = document.createElement("input");
         remInp.type = "number";
         remInp.min = "0";
         remInp.step = "1";
         remInp.value = String(s.remaining_weight ?? 0);
+        if (inUse) {
+          remInp.disabled = true;
+          remInp.title = tr("inv_locked_printing", "Edycja zablokowana — ta szpula jest teraz używana w trakcie druku");
+        }
         remWrap.appendChild(remInp);
 
         const initWrap = document.createElement("label");
@@ -523,13 +538,17 @@
         saveBtn.textContent = tr("inv_save", "Zapisz");
         saveBtn.addEventListener("click", async () => {
           const fd = new FormData();
-          if (remInp.value.trim() !== "") fd.append("remaining_weight", remInp.value.trim());
+          if (!remInp.disabled && remInp.value.trim() !== "") fd.append("remaining_weight", remInp.value.trim());
           if (initInp.value.trim() !== "") fd.append("initial_weight", initInp.value.trim());
           if (priceInp.value.trim() !== "") fd.append("price", priceInp.value.trim());
           saveBtn.disabled = true;
           try {
             const pr = await fetch(`/api/spoolman/spools/${s.id}`, { method: "PATCH", body: fd });
-            if (!pr.ok) throw new Error(pr.statusText);
+            const pd = await pr.json().catch(() => ({}));
+            if (!pr.ok) throw new Error(pd.detail || pr.statusText);
+            if (pd.remaining_weight !== null && pd.remaining_weight !== undefined) remInp.value = String(pd.remaining_weight);
+            if (pd.initial_weight !== null && pd.initial_weight !== undefined) initInp.value = String(pd.initial_weight);
+            if (pd.price !== null && pd.price !== undefined) priceInp.value = String(pd.price);
             window.setStatus?.("ok", "status_spool_updated");
             window.loadPricing?.();
           } catch (e) {
@@ -547,6 +566,10 @@
         const slotPick = document.createElement("select");
         slotPick.innerHTML = `<option value="">${tr("inv_no_slot", "Poza boxem")}</option><option value="0">Slot 1</option><option value="1">Slot 2</option><option value="2">Slot 3</option><option value="3">Slot 4</option>`;
         if (s.slot) slotPick.value = String(s.slot - 1);
+        if (inUse) {
+          slotPick.disabled = true;
+          slotPick.title = tr("inv_locked_printing", "Edycja zablokowana — ta szpula jest teraz używana w trakcie druku");
+        }
         slotPick.addEventListener("change", async () => {
           if (slotPick.value === "") {
             if (!s.slot) return;
@@ -565,6 +588,10 @@
         archBtn.className = "btn-secondary";
         archBtn.style.cssText = "width:auto;height:30px;margin:0;padding:0 10px;font-size:12px;color:#ffb4a9;";
         archBtn.textContent = tr("inv_archive", "Zużyta");
+        if (inUse) {
+          archBtn.disabled = true;
+          archBtn.title = tr("inv_locked_printing", "Edycja zablokowana — ta szpula jest teraz używana w trakcie druku");
+        }
         archBtn.addEventListener("click", async () => {
           const msg = window.t ? window.t("inv_confirm_archive", { name: s.name }) : `Oznaczyć szpulę "${s.name}" jako zużytą (archiwizuj)?`;
           if (!(await uiConfirm(msg, true))) return;

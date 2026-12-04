@@ -219,5 +219,7 @@
   "inv_remaining": "Pozostało (g)",
   "inv_initial": "Pełna (g)",
   "inv_price": "Cena",
-  "inv_save": "Zapisz"
+  "inv_save": "Zapisz",
+  "inv_in_use_badge": "W druku",
+  "inv_locked_printing": "Edycja zablokowana — ta szpula jest teraz używana w trakcie druku"
 }

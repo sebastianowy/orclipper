@@ -809,8 +809,43 @@ def api_printer_gcodes_delete(filename: str = Query(...)):
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 
 
-@router.get("/api/spoolman/spools")
-def api_spoolman_spools_list():
+def _get_active_print_spool() -> tuple[bool, int | None]:
+    import requests as _requests
+    from .config import MOONRAKER_URL as _MOONRAKER_URL
+
+    if not _MOONRAKER_URL:
+        return False, None
+    base = _MOONRAKER_URL.rstrip("/")
+    try:
+        r = _requests.get(f"{base}/printer/objects/query?print_stats", timeout=2)
+        if not r.ok:
+            return False, None
+        state = (
+            r.json()
+            .get("result", {})
+            .get("status", {})
+            .get("print_stats", {})
+            .get("state", "")
+            .lower()
+        )
+        if state not in ("printing", "paused"):
+            return False, None
+    except Exception:
+        return False, None
+
+    active_id = None
+    try:
+        rs = _requests.get(f"{base}/server/spoolman/spool_id", timeout=2)
+        if rs.ok:
+            sid = rs.json().get("result", {}).get("spool_id")
+            if sid is not None:
+                active_id = int(sid)
+    except Exception:
+        pass
+    return True, active_id
+
+
+def _orig_api_spoolman_spools_list():
     if not SPOOLMAN_URL:
         return {"enabled": False, "spools": []}
     try:
@@ -826,6 +861,46 @@ def api_spoolman_spools_list():
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 
 
+@router.get("/api/spoolman/spools")
+def api_spoolman_spools_list():
+    import requests as _requests
+    from .config import SPOOLMAN_URL as _SPOOLMAN_URL
+
+    res = _orig_api_spoolman_spools_list()
+    if isinstance(res, dict) and res.get("enabled") and _SPOOLMAN_URL:
+        is_printing, active_spool_id = _get_active_print_spool()
+        res["printing"] = is_printing
+        spools_list = res.get("spools") or []
+        by_id = {}
+        try:
+            r = _requests.get(f"{_SPOOLMAN_URL.rstrip('/')}/api/v1/spool", timeout=5)
+            if r.ok:
+                by_id = {sp.get("id"): sp for sp in r.json() if isinstance(sp, dict)}
+        except Exception:
+            pass
+        for item in spools_list:
+            if not isinstance(item, dict):
+                continue
+            sid = item.get("id")
+            raw_sp = by_id.get(sid) or {}
+            fil = raw_sp.get("filament") or {}
+            raw_init = raw_sp.get("initial_weight") or fil.get("weight")
+            if raw_init is not None:
+                item["initial_weight"] = round(float(raw_init))
+            elif item.get("initial_weight") is None:
+                item["initial_weight"] = 1000
+            raw_price = raw_sp.get("price") if raw_sp.get("price") is not None else fil.get("price")
+            if raw_price is not None:
+                item["price"] = round(float(raw_price), 2)
+            elif "price" not in item:
+                item["price"] = None
+            is_active = bool(item.get("loaded")) or (
+                active_spool_id is not None and sid is not None and int(sid) == active_spool_id
+            )
+            item["in_use"] = bool(is_printing and is_active)
+    return res
+
+
 @router.patch("/api/spoolman/spools/{spool_id}")
 def api_spoolman_spool_patch(
     spool_id: int,
@@ -839,6 +914,13 @@ def api_spoolman_spool_patch(
 
     if not _SPOOLMAN_URL:
         return JSONResponse({"status": "spoolman_not_configured"}, status_code=400)
+    if remaining_weight is not None:
+        is_printing, active_spool_id = _get_active_print_spool()
+        if is_printing and active_spool_id is not None and int(active_spool_id) == int(spool_id):
+            return JSONResponse(
+                {"status": "spool_in_use", "detail": "Cannot edit remaining weight while spool is in use"},
+                status_code=409,
+            )
     payload = {}
     if remaining_weight is not None:
         payload["remaining_weight"] = float(remaining_weight)
@@ -857,7 +939,16 @@ def api_spoolman_spool_patch(
             timeout=10,
         )
         r.raise_for_status()
-        return {"status": "ok"}
+        updated = r.json() if r.content else {}
+        fil = updated.get("filament") or {}
+        out_price = updated.get("price") if updated.get("price") is not None else fil.get("price")
+        out_init = updated.get("initial_weight") or fil.get("weight")
+        return {
+            "status": "ok",
+            "remaining_weight": round(float(updated["remaining_weight"])) if updated.get("remaining_weight") is not None else None,
+            "initial_weight": round(float(out_init)) if out_init is not None else None,
+            "price": round(float(out_price), 2) if out_price is not None else None,
+        }
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 
