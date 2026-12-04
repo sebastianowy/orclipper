@@ -29,36 +29,52 @@
   </div>
 
   <!-- Stały pasek stanu drukarki -->
-  <div id="printerBar" style="display:none;margin-bottom:14px;padding:10px 12px;border-radius:12px;border:1px solid #2c2c2e;background:#18181b;">
-    <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;">
-      <div style="display:flex;align-items:center;gap:6px 8px;min-width:0;flex-wrap:wrap;">
-        <span id="pStateBadge" class="state-badge state-offline">—</span>
-        <span id="pTemps" style="display:inline-flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:13px;color:#ccc;">
-          <button type="button" id="pExtTempBtn" style="width:auto;margin:0;padding:3px 7px;font-size:12px;background:#222226;border:1px solid #333;border-radius:6px;color:#eee;" title="Ustaw temperaturę dyszy" data-i18n-title="printer_ext_temp_title">🔥 —</button>
-          <button type="button" id="pBedTempBtn" style="width:auto;margin:0;padding:3px 7px;font-size:12px;background:#222226;border:1px solid #333;border-radius:6px;color:#eee;" title="Ustaw temperaturę stołu" data-i18n-title="printer_bed_temp_title">🛏 —</button>
-          <button type="button" id="pChamberTempBtn" style="display:none;width:auto;margin:0;padding:3px 7px;font-size:12px;background:#222226;border:1px solid #333;border-radius:6px;color:#eee;" title="Temperatura komory" data-i18n-title="printer_chamber_title">🌡 —</button>
-        </span>
-      </div>
-      <div style="display:flex;gap:6px;flex-wrap:wrap;">
-        <button type="button" id="pCamToggleBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;" data-i18n="printer_cam">Kamera</button>
-        <button type="button" id="pPreheatBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;" data-i18n="printer_preheat">Grzanie</button>
-        <button type="button" id="pToolsBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;" data-i18n="printer_tools">Narzędzia</button>
-        <button type="button" id="pFilesBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;" data-i18n="printer_files">Pliki</button>
-        <button type="button" id="pPauseBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;display:none;" data-i18n="printer_pause">Pauza</button>
-        <button type="button" id="pResumeBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;display:none;" data-i18n="printer_resume">Wznów</button>
-        <button type="button" id="pCancelBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;color:#ffb4a9;display:none;" data-i18n="printer_cancel">Anuluj</button>
-        <button type="button" id="pFwRestartBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;border-color:#ff9f0a;color:#ffd60a;display:none;" data-i18n="printer_fw_restart">FW Restart</button>
-        <button type="button" id="pEstopBtn" class="btn-secondary" style="width:auto;margin:0;padding:5px 9px;font-size:12px;background:#8b1d1d;color:#fff;border:1px solid #ff453a;" data-i18n="printer_estop">E-Stop</button>
+  <div id="printerBar" class="printer-card" style="display:none;">
+    <div class="p-row-head">
+      <span id="pStateBadge" class="state-badge state-offline">—</span>
+      <div class="p-head-danger">
+        <button type="button" id="pFwRestartBtn" class="p-btn p-btn-warn" style="display:none;" data-i18n="printer_fw_restart">FW Restart</button>
+        <button type="button" id="pEstopBtn" class="p-btn p-btn-estop" data-i18n="printer_estop">E-Stop</button>
       </div>
     </div>
-    <div id="pJobRow" style="display:none;margin-top:8px;">
-      <div style="display:flex;justify-content:space-between;font-size:12px;color:#aeaeb2;margin-bottom:4px;">
-        <span id="pJobName" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;max-width:75%;"></span>
-        <span id="pJobPct">0%</span>
+
+    <div class="p-row-temps">
+      <div id="pTemps" class="p-temps-group">
+        <button type="button" id="pExtTempBtn" class="p-temp-pill" title="Ustaw temperaturę dyszy" data-i18n-title="printer_ext_temp_title">🔥 —</button>
+        <button type="button" id="pBedTempBtn" class="p-temp-pill" title="Ustaw temperaturę stołu" data-i18n-title="printer_bed_temp_title">🛏 —</button>
+        <button type="button" id="pChamberTempBtn" class="p-temp-pill" style="display:none;" title="Temperatura komory" data-i18n-title="printer_chamber_title">🌡 —</button>
       </div>
-      <div style="height:6px;border-radius:4px;background:#2c2c2e;overflow:hidden;">
-        <div id="pJobBar" style="height:100%;width:0%;background:#0a84ff;transition:width 0.3s ease;"></div>
+      <button type="button" id="pPreheatBtn" class="p-btn p-btn-subtle" data-i18n="printer_presets">Presety</button>
+    </div>
+
+    <div id="pJobRow" class="p-job-box" style="display:none;">
+      <div class="p-job-head">
+        <span id="pJobName" class="p-job-name"></span>
+        <span id="pJobPct" class="p-job-pct">0%</span>
       </div>
+      <div class="p-job-track">
+        <div id="pJobBar" class="p-job-fill"></div>
+      </div>
+      <div class="p-job-actions">
+        <button type="button" id="pPauseBtn" class="p-btn p-btn-job" style="display:none;" data-i18n="printer_pause">Pauza</button>
+        <button type="button" id="pResumeBtn" class="p-btn p-btn-job p-btn-resume" style="display:none;" data-i18n="printer_resume">Wznów</button>
+        <button type="button" id="pCancelBtn" class="p-btn p-btn-job p-btn-cancel" style="display:none;" data-i18n="printer_cancel">Anuluj</button>
+      </div>
+    </div>
+
+    <div class="p-row-tools">
+      <button type="button" id="pCamToggleBtn" class="p-tool-btn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
+        <span data-i18n="printer_cam">Kamera</span>
+      </button>
+      <button type="button" id="pFilesBtn" class="p-tool-btn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
+        <span data-i18n="printer_files">Pliki</span>
+      </button>
+      <button type="button" id="pToolsBtn" class="p-tool-btn">
+        <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/></svg>
+        <span data-i18n="printer_tools">Narzędzia</span>
+      </button>
     </div>
   </div>
 

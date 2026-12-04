@@ -204,5 +204,6 @@
   "summary_remapped_from": "remapped from",
   "plate_label": "Plate",
   "variable_layer_height": "Variable layer height",
-  "tip_variable_layer_height": "Variable layer height — preserves variable layer settings from a .3mf file or profile (OrcaSlicer CLI does not auto-generate it from raw STL)."
+  "tip_variable_layer_height": "Variable layer height — preserves variable layer settings from a .3mf file or profile (OrcaSlicer CLI does not auto-generate it from raw STL).",
+  "printer_presets": "Presets"
 }

@@ -26,7 +26,7 @@
       const r = await fetch("/api/printer/status");
       const d = await r.json();
       if (!d.enabled) { bar.style.display = "none"; return; }
-      bar.style.display = "block";
+      bar.style.display = "flex";
       const st = d.state || "standby";
       badge.dataset.state = st;
       const stKey = "state_" + st;

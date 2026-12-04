@@ -204,5 +204,6 @@
   "summary_remapped_from": "podmiana z",
   "plate_label": "Stół",
   "variable_layer_height": "Zmienna wysokość warstwy",
-  "tip_variable_layer_height": "Zmienna wysokość warstwy — zachowuje ustawienia zmiennej wysokości warstw z pliku .3mf lub profilu (wersja CLI OrcaSlicera nie generuje jej sama dla surowego STL)."
+  "tip_variable_layer_height": "Zmienna wysokość warstwy — zachowuje ustawienia zmiennej wysokości warstw z pliku .3mf lub profilu (wersja CLI OrcaSlicera nie generuje jej sama dla surowego STL).",
+  "printer_presets": "Presety"
 }

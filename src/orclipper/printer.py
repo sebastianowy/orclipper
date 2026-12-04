@@ -733,7 +733,6 @@ def api_printer_gcodes_print(filename: str = Form(...), slot: int | None = Form(
             slot_info = fetch_slots_info().get(slot, {})
             active_spool_id = slot_info.get("spool_id")
 
-            # Jeśli użytkownik wybrał inny slot niż zapisany w G-code — utwórz kopię z podmienionym slotem
             if detected is not None and detected != slot:
                 rg = requests.get(
                     f"{MOONRAKER_URL}/server/files/gcodes/{quote(clean, safe='/')}",
@@ -749,10 +748,7 @@ def api_printer_gcodes_print(filename: str = Form(...), slot: int | None = Form(
                 ru = requests.post(
                     f"{MOONRAKER_URL}/server/files/upload",
                     files={"file": (posixpath.basename(target_file), gcode.encode("utf-8"))},
-                    data={
-                        "path": posixpath.dirname(target_file),
-                        "print": "false",
-                    },
+                    data={"path": posixpath.dirname(target_file), "print": "false"},
                     timeout=60,
                 )
                 ru.raise_for_status()

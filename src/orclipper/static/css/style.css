@@ -140,3 +140,46 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .modal { background: #1d1d1f; border: 1px solid #333; border-radius: 14px; padding: 20px; max-width: 440px; width: 100%; }
 .modal h3 { margin: 0 0 10px; }
 .modal p { margin: 6px 0; font-size: 14px; color: #ccc; }
+
+/* 4-strefowa belka drukarki */
+.printer-card { margin-bottom: 14px; padding: 12px; border-radius: 12px; border: 1px solid #2c2c2e; background: #18181b; display: flex; flex-direction: column; gap: 10px; }
+.p-row-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.p-head-danger { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.p-row-temps { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid #242429; }
+.p-temps-group { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; min-width: 0; }
+.p-temp-pill { width: auto; margin: 0; padding: 5px 9px; font-size: 12px; font-weight: 600; background: #222226; border: 1px solid #323238; border-radius: 8px; color: #eee; white-space: nowrap; }
+.p-temp-pill:hover { background: #2a2a30; border-color: #444; }
+.p-btn { width: auto; margin: 0; padding: 5px 10px; font-size: 12px; font-weight: 600; border-radius: 8px; border: 1px solid #333; background: #222226; color: #ddd; display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; }
+.p-btn:hover { background: #2c2c32; color: #fff; }
+.p-btn-subtle { background: transparent; border-color: #36363d; color: #b4b4bc; padding: 5px 9px; }
+.p-btn-warn { border-color: #ff9f0a; color: #ffd60a; background: rgba(255, 159, 10, 0.12); }
+.p-btn-estop { background: #7f1d1d; border-color: #ef4444; color: #fff; padding: 5px 11px; }
+.p-btn-estop:hover { background: #991b1b; }
+.p-job-box { padding: 10px; border-radius: 10px; background: #121215; border: 1px solid #26262c; }
+.p-job-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 12px; color: #c7c7cc; margin-bottom: 6px; }
+.p-job-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; font-weight: 600; color: #f2f2f7; }
+.p-job-pct { flex-shrink: 0; font-variant-numeric: tabular-nums; color: #7cc4ff; font-weight: 700; }
+.p-job-track { height: 6px; border-radius: 4px; background: #26262c; overflow: hidden; }
+.p-job-fill { height: 100%; width: 0%; background: #0a84ff; transition: width 0.3s ease; }
+.p-job-actions { display: flex; gap: 8px; margin-top: 9px; }
+.p-btn-job { flex: 1 1 0; min-height: 34px; background: #222228; border-color: #35353d; }
+.p-btn-resume { background: rgba(48, 209, 88, 0.16); border-color: rgba(48, 209, 88, 0.5); color: #7ef2a6; }
+.p-btn-cancel { color: #fca5a5; border-color: rgba(239, 68, 68, 0.35); }
+.p-row-tools { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; padding-top: 8px; border-top: 1px solid #242429; }
+.p-tool-btn { margin: 0; padding: 7px 6px; min-height: 36px; border-radius: 8px; background: #222226; border: 1px solid #303036; color: #e5e5ea; font-size: 12px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
+.p-tool-btn:hover { background: #2c2c32; border-color: #444; color: #fff; }
+
+/* Kompaktowy nagłówek mobilny */
+@media (max-width: 520px) {
+  body { margin-top: 12px; }
+  .topbar { flex-wrap: nowrap; gap: 6px; margin-bottom: 10px; }
+  .header-bar { gap: 6px; min-width: 0; }
+  .header-bar h1 { font-size: 1.25rem; }
+  .lang-select { height: 28px; padding: 0 6px; font-size: 12px; border-radius: 7px; }
+  .nav-links { gap: 4px; flex-shrink: 0; }
+  .nav-links a { height: 28px; padding: 0 7px; font-size: 11px; font-weight: 600; color: #a1a1aa; background: transparent; border: 1px solid #2b2b31; border-radius: 7px; }
+  .nav-links a::after { content: " ↗"; font-size: 10px; opacity: 0.7; }
+}
+@media (max-width: 350px) {
+  .topbar { flex-wrap: wrap; }
+}
