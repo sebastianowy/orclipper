@@ -253,5 +253,8 @@
   "infill_desc_alignedrectilinear": "Równoległe linie w jednym kierunku — bardzo szybki, sztywny głównie w jednej osi.",
   "infill_desc_triangles": "Bardzo duża sztywność w płaszczyźnie XY, odporny na ściskanie boczne.",
   "infill_desc_3dhoneycomb": "Wysoka wytrzymałość w 3D, ale wolniejszy druk i więcej drgań.",
-  "infill_desc_lightning": "Minimalne zużycie filamentu — podpiera wyłącznie górne ścianki (figurki, dekoracje)."
+  "infill_desc_lightning": "Minimalne zużycie filamentu — podpiera wyłącznie górne ścianki (figurki, dekoracje).",
+  "rotate_section": "Orientacja (obrót o 90°)",
+  "rotate_reset": "Reset",
+  "rotate_auto_orient_off": "Auto-orientacja wyłączona, aby zachować ręczny obrót."
 }

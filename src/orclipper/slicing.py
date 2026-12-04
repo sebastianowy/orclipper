@@ -14,7 +14,7 @@ from fastapi.responses import FileResponse, JSONResponse
 
 from .config import JOBS_DIR, MACHINE_PROFILE, ORCA_CONFIG_DIR, ORCA_SLICER_BIN, PROCESS_DIR
 from .jobs import cleanup_old_jobs, _nat_key, parse_gcode_stats
-from .model_utils import compile_scad_to_stl, convert_3mf_to_stl_bytes, scale_stl_file
+from .model_utils import compile_scad_to_stl, convert_3mf_to_stl_bytes, transform_stl_file
 from .profiles import _resolve_filament_path, fetch_slots_info
 
 router = APIRouter()
@@ -33,6 +33,9 @@ async def slice_model(
     scale_x: float = Form(1.0),
     scale_y: float = Form(1.0),
     scale_z: float = Form(1.0),
+    rot_x: int = Form(0),
+    rot_y: int = Form(0),
+    rot_z: int = Form(0),
     enable_support: bool = Form(False),
     variable_layer_height: bool = Form(False),
     wall_loops: str = Form(""),
@@ -62,18 +65,23 @@ async def slice_model(
         all_inputs = []
         input_groups = []
 
-        def _maybe_scale(in_path, sx, sy, sz):
+        def _maybe_transform(in_path, sx, sy, sz, rx=0, ry=0, rz=0):
             sx = max(0.01, min(float(sx), 20.0))
             sy = max(0.01, min(float(sy), 20.0))
             sz = max(0.01, min(float(sz), 20.0))
-            if abs(sx - 1.0) > 1e-4 or abs(sy - 1.0) > 1e-4 or abs(sz - 1.0) > 1e-4:
+            rx = (int(round(float(rx or 0) / 90)) % 4) * 90
+            ry = (int(round(float(ry or 0) / 90)) % 4) * 90
+            rz = (int(round(float(rz or 0) / 90)) % 4) * 90
+            has_scale = abs(sx - 1.0) > 1e-4 or abs(sy - 1.0) > 1e-4 or abs(sz - 1.0) > 1e-4
+            has_rot = bool(rx or ry or rz)
+            if has_scale or has_rot:
                 if in_path.lower().endswith('.3mf'):
                     tmp_stl = os.path.join(workdir, pathlib.Path(in_path).stem + '_conv.stl')
                     pathlib.Path(tmp_stl).write_bytes(convert_3mf_to_stl_bytes(pathlib.Path(in_path).read_bytes()))
                     in_path = tmp_stl
-                scaled_stl = os.path.join(workdir, pathlib.Path(in_path).stem + '_scaled.stl')
-                scale_stl_file(in_path, scaled_stl, sx, sy, sz)
-                return scaled_stl
+                out_stl = os.path.join(workdir, pathlib.Path(in_path).stem + '_xform.stl')
+                transform_stl_file(in_path, out_stl, sx, sy, sz, rx, ry, rz)
+                return out_stl
             return in_path
 
         if items_meta.strip():
@@ -112,7 +120,7 @@ async def slice_model(
                         return JSONResponse({"status": "scad_error", "stderr": (scad_res.stderr or scad_res.stdout)[-1500:]}, status_code=400)
                 else:
                     continue
-                in_path = _maybe_scale(in_path, item.get("scale_x", 1.0), item.get("scale_y", 1.0), item.get("scale_z", 1.0))
+                in_path = _maybe_transform(in_path, item.get("scale_x", 1.0), item.get("scale_y", 1.0), item.get("scale_z", 1.0), item.get("rot_x", 0), item.get("rot_y", 0), item.get("rot_z", 0))
                 all_inputs.extend([in_path] * icopies)
                 input_groups.append([in_path] * icopies)
             if not all_inputs:
@@ -146,7 +154,7 @@ async def slice_model(
             else:
                 return JSONResponse({"status": "missing_input"}, status_code=400)
 
-            input_path = _maybe_scale(input_path, scale_x, scale_y, scale_z)
+            input_path = _maybe_transform(input_path, scale_x, scale_y, scale_z, rot_x, rot_y, rot_z)
             copies = max(1, min(copies, 100))
             all_inputs = [input_path] * copies
             input_groups = [all_inputs]

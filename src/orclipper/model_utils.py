@@ -6,33 +6,113 @@ import subprocess
 import xml.etree.ElementTree as ET
 import zipfile
 
-def scale_stl_file(in_path: str, out_path: str, sx: float, sy: float, sz: float):
+def _mul3(a, b):
+    return (
+        a[0]*b[0] + a[1]*b[3] + a[2]*b[6],
+        a[0]*b[1] + a[1]*b[4] + a[2]*b[7],
+        a[0]*b[2] + a[1]*b[5] + a[2]*b[8],
+        a[3]*b[0] + a[4]*b[3] + a[5]*b[6],
+        a[3]*b[1] + a[4]*b[4] + a[5]*b[7],
+        a[3]*b[2] + a[4]*b[5] + a[5]*b[8],
+        a[6]*b[0] + a[7]*b[3] + a[8]*b[6],
+        a[6]*b[1] + a[7]*b[4] + a[8]*b[7],
+        a[6]*b[2] + a[7]*b[5] + a[8]*b[8],
+    )
+
+
+def _rot_matrix_90(rx: int = 0, ry: int = 0, rz: int = 0):
+    def _pow(base, steps):
+        m = (1, 0, 0, 0, 1, 0, 0, 0, 1)
+        for _ in range(steps % 4):
+            m = _mul3(base, m)
+        return m
+    mx = _pow((1, 0, 0, 0, 0, -1, 0, 1, 0), int(round(rx / 90)))
+    my = _pow((0, 0, 1, 0, 1, 0, -1, 0, 0), int(round(ry / 90)))
+    mz = _pow((0, -1, 0, 1, 0, 0, 0, 0, 1), int(round(rz / 90)))
+    return _mul3(mz, _mul3(my, mx))
+
+
+def transform_stl_file(
+    in_path: str,
+    out_path: str,
+    sx: float = 1.0,
+    sy: float = 1.0,
+    sz: float = 1.0,
+    rx: int = 0,
+    ry: int = 0,
+    rz: int = 0,
+):
+    rx = (int(round(rx / 90)) % 4) * 90
+    ry = (int(round(ry / 90)) % 4) * 90
+    rz = (int(round(rz / 90)) % 4) * 90
+    has_rot = bool(rx or ry or rz)
+    m = _rot_matrix_90(rx, ry, rz) if has_rot else (1, 0, 0, 0, 1, 0, 0, 0, 1)
+
+    def _rot_pt(x: float, y: float, z: float):
+        if not has_rot:
+            return x, y, z
+        return (
+            m[0] * x + m[1] * y + m[2] * z,
+            m[3] * x + m[4] * y + m[5] * z,
+            m[6] * x + m[7] * y + m[8] * z,
+        )
+
     raw = pathlib.Path(in_path).read_bytes()
     is_bin = False
     if len(raw) >= 84:
         tri_count = struct.unpack_from('<I', raw, 80)[0]
         if len(raw) == 84 + tri_count * 50:
             is_bin = True
-            buf = bytearray(raw[:84])
             unpack_tri = struct.Struct('<12fH').unpack_from
             pack_tri = struct.Struct('<12fH').pack
+            tris = []
+            min_z = float('inf')
             for i in range(tri_count):
                 vals = unpack_tri(raw, 84 + i * 50)
+                v1 = _rot_pt(vals[3], vals[4], vals[5])
+                v2 = _rot_pt(vals[6], vals[7], vals[8])
+                v3 = _rot_pt(vals[9], vals[10], vals[11])
+                if has_rot:
+                    min_z = min(min_z, v1[2], v2[2], v3[2])
+                tris.append((v1, v2, v3, vals[12]))
+            z_off = min_z if (has_rot and min_z != float('inf')) else 0.0
+            buf = bytearray(raw[:84])
+            for v1, v2, v3, attr in tris:
                 buf.extend(pack_tri(
                     0.0, 0.0, 0.0,
-                    vals[3] * sx, vals[4] * sy, vals[5] * sz,
-                    vals[6] * sx, vals[7] * sy, vals[8] * sz,
-                    vals[9] * sx, vals[10] * sy, vals[11] * sz,
-                    vals[12],
+                    v1[0] * sx, v1[1] * sy, (v1[2] - z_off) * sz,
+                    v2[0] * sx, v2[1] * sy, (v2[2] - z_off) * sz,
+                    v3[0] * sx, v3[1] * sy, (v3[2] - z_off) * sz,
+                    attr,
                 ))
             pathlib.Path(out_path).write_bytes(bytes(buf))
     if not is_bin:
         text = raw.decode('utf-8', errors='ignore')
-        def _repl(m):
-            x, y, z = float(m.group(1)) * sx, float(m.group(2)) * sy, float(m.group(3)) * sz
-            return f'vertex {x:.6g} {y:.6g} {z:.6g}'
-        scaled = re.sub(r'vertex\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)', _repl, text)
-        pathlib.Path(out_path).write_text(scaled, encoding='utf-8')
+        v_pat = re.compile(r'vertex\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)\s+([-+0-9.eE]+)')
+        rot_verts = [
+            _rot_pt(float(match.group(1)), float(match.group(2)), float(match.group(3)))
+            for match in v_pat.finditer(text)
+        ]
+        z_off = min((v[2] for v in rot_verts), default=0.0) if has_rot else 0.0
+        it = iter(rot_verts)
+
+        def _repl(_m):
+            vx, vy, vz = next(it)
+            return f'vertex {vx * sx:.6g} {vy * sy:.6g} {(vz - z_off) * sz:.6g}'
+
+        out_text = v_pat.sub(_repl, text)
+        if has_rot:
+            out_text = re.sub(
+                r'facet\s+normal\s+[-+0-9.eE]+\s+[-+0-9.eE]+\s+[-+0-9.eE]+',
+                'facet normal 0 0 0',
+                out_text,
+            )
+        pathlib.Path(out_path).write_text(out_text, encoding='utf-8')
+
+
+def scale_stl_file(in_path: str, out_path: str, sx: float, sy: float, sz: float):
+    transform_stl_file(in_path, out_path, sx, sy, sz, 0, 0, 0)
+
 
 def compile_scad_to_stl(scad_path: str, stl_path: str):
     return subprocess.run(

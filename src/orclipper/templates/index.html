@@ -154,6 +154,19 @@
             <input type="number" id="dimZ" placeholder="—" min="0.1" step="0.1">
           </div>
         </div>
+        <div class="rot-section">
+          <div class="rot-head">
+            <span class="rot-label" data-i18n="rotate_section">Orientacja (obrót o 90°)</span>
+            <span id="rotBadge" class="rot-badge">0°</span>
+          </div>
+          <div class="rot-btns">
+            <button type="button" class="rot-btn" data-rot-axis="x">↻ X 90°</button>
+            <button type="button" class="rot-btn" data-rot-axis="y">↻ Y 90°</button>
+            <button type="button" class="rot-btn" data-rot-axis="z">↻ Z 90°</button>
+            <button type="button" id="rotResetBtn" class="rot-btn rot-btn-reset" disabled data-i18n="rotate_reset">Reset</button>
+          </div>
+          <div id="rotHint" class="rot-hint" style="display:none;" data-i18n="rotate_auto_orient_off">Auto-orientacja wyłączona, aby zachować ręczny obrót.</div>
+        </div>
       </div>
 
       <label data-i18n="slot_mmu">Slot / MMU (Spoolman)</label>

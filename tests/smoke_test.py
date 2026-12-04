@@ -63,7 +63,7 @@ os.environ["SPOOLMAN_PUBLIC_URL"] = ""
 
 from fastapi.testclient import TestClient
 from orclipper.main import app
-from orclipper.model_utils import scale_stl_file
+from orclipper.model_utils import scale_stl_file, transform_stl_file
 
 
 class OrclipperSmokeTests(unittest.TestCase):
@@ -117,6 +117,10 @@ class OrclipperSmokeTests(unittest.TestCase):
         scale_stl_file(str(in_stl), str(out_stl), 2.0, 2.0, 2.0)
         scaled_txt = out_stl.read_text(encoding="utf-8")
         self.assertIn("vertex 20 0 0", scaled_txt)
+        rot_stl = TMP_PATH / "rot.stl"
+        transform_stl_file(str(in_stl), str(rot_stl), 1.0, 1.0, 1.0, rx=90, ry=0, rz=0)
+        rot_txt = rot_stl.read_text(encoding="utf-8")
+        self.assertIn("vertex 0 0 10", rot_txt)
 
     def test_04_web_and_static_routes(self):
         r = self.client.get("/")

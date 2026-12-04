@@ -5,7 +5,7 @@ Lightweight, printer-agnostic, self-hosted web UI for slicing `.stl`, `.3mf`, an
 ## Features
 
 - **3-Step Guided Print Workflow:**
-  - **Step 1 — Prepare & Slice:** Upload `.stl` / `.3mf` / `.scad` files or write OpenSCAD code in the browser with live 3D preview, local code history (with project names), XYZ rulers, overhang detection, per-axis/uniform scaling, multi-copy build plate queue, Tree supports, Auto/Manual brim, `.3mf` variable layer height preservation, and per-print overrides (layer height, wall loops, top/bottom shell layers, infill density & pattern with live SVG pattern preview and quick presets).
+  - **Step 1 — Prepare & Slice:** Upload `.stl` / `.3mf` / `.scad` files or write OpenSCAD code in the browser with live 3D preview, local code history (with project names), XYZ rulers, overhang detection, per-axis/uniform scaling, 90° X/Y/Z rotation, multi-copy build plate queue, Tree supports, Auto/Manual brim, `.3mf` variable layer height preservation, and per-print overrides (layer height, wall loops, top/bottom shell layers, infill density & pattern with live SVG pattern preview and quick presets).
   - **Step 2 — Preview & Slot:** Unified Three.js G-code viewer with a layer-by-layer slider, multi-plate tabs, print metadata (time, weight, temperatures, material, thumbnail, estimated cost), and slot assignment with material mismatch warnings — shared between fresh slices and existing on-printer G-code files.
   - **Step 3 — Bed Check & Print:** Live camera snapshot check, complete print summary with color swatch and itemized cost breakdown, and one-tap upload or start.
 - **Print Cost Calculation:**

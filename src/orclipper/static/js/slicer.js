@@ -98,6 +98,132 @@ const dimY = document.getElementById('dimY');
 const dimZ = document.getElementById('dimZ');
 let origDims = null;
 let scaleFactors = { x: 1, y: 1, z: 1 };
+let rotMat = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+let rotAngles = { x: 0, y: 0, z: 0 };
+let autoDisabledOrient = false;
+
+const _ROT_RX90 = [1, 0, 0, 0, 0, -1, 0, 1, 0];
+const _ROT_RY90 = [0, 0, 1, 0, 1, 0, -1, 0, 0];
+const _ROT_RZ90 = [0, -1, 0, 1, 0, 0, 0, 0, 1];
+const _ROT_MUL3 = (a, b) => [
+  a[0]*b[0] + a[1]*b[3] + a[2]*b[6], a[0]*b[1] + a[1]*b[4] + a[2]*b[7], a[0]*b[2] + a[1]*b[5] + a[2]*b[8],
+  a[3]*b[0] + a[4]*b[3] + a[5]*b[6], a[3]*b[1] + a[4]*b[4] + a[5]*b[7], a[3]*b[2] + a[4]*b[5] + a[5]*b[8],
+  a[6]*b[0] + a[7]*b[3] + a[8]*b[6], a[6]*b[1] + a[7]*b[4] + a[8]*b[7], a[6]*b[2] + a[7]*b[5] + a[8]*b[8],
+];
+const _ROT_POW3 = (base, n) => {
+  let m = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  for (let i = 0; i < (n % 4); i++) m = _ROT_MUL3(base, m);
+  return m;
+};
+const _ROT_LOOKUP = new Map();
+for (const rx of [0, 90, 180, 270]) {
+  for (const ry of [0, 90, 180, 270]) {
+    for (const rz of [0, 90, 180, 270]) {
+      const m = _ROT_MUL3(_ROT_POW3(_ROT_RZ90, rz / 90), _ROT_MUL3(_ROT_POW3(_ROT_RY90, ry / 90), _ROT_POW3(_ROT_RX90, rx / 90)));
+      const key = m.join(',');
+      const score = ((rx ? 1 : 0) + (ry ? 1 : 0) + (rz ? 1 : 0)) * 1000 + rx + ry + rz;
+      const prev = _ROT_LOOKUP.get(key);
+      if (!prev || score < prev.score) _ROT_LOOKUP.set(key, { x: rx, y: ry, z: rz, score });
+    }
+  }
+}
+
+function updateRotationUI() {
+  const badge = document.getElementById('rotBadge');
+  const resetBtn = document.getElementById('rotResetBtn');
+  const hint = document.getElementById('rotHint');
+  const hasRot = Boolean(rotAngles.x || rotAngles.y || rotAngles.z);
+  const parts = [];
+  if (rotAngles.x) parts.push(`X ${rotAngles.x}°`);
+  if (rotAngles.y) parts.push(`Y ${rotAngles.y}°`);
+  if (rotAngles.z) parts.push(`Z ${rotAngles.z}°`);
+  if (badge) {
+    badge.textContent = hasRot ? parts.join(' · ') : '0°';
+    badge.classList.toggle('active', hasRot);
+  }
+  if (resetBtn) resetBtn.disabled = !hasRot;
+  if (hint) {
+    const ao = document.querySelector('input[name="auto_orient"]');
+    hint.style.display = (hasRot && ao && !ao.checked) ? 'block' : 'none';
+  }
+}
+
+function resetRotationState(applyToViewer = false) {
+  rotMat = [1, 0, 0, 0, 1, 0, 0, 0, 1];
+  rotAngles = { x: 0, y: 0, z: 0 };
+  const ao = document.querySelector('input[name="auto_orient"]');
+  if (autoDisabledOrient && ao) {
+    ao.checked = true;
+    autoDisabledOrient = false;
+  }
+  if (applyToViewer) {
+    const v = activeTab === 'scad' ? scadViewer : modelViewer;
+    const res = v?.applyCadRotation?.(rotMat);
+    if (res) {
+      origDims = res.dims;
+      if (uniformScale.checked) {
+        const f = scaleFactors.x || 1;
+        dimX.value = (origDims.x * f).toFixed(1);
+        dimY.value = (origDims.y * f).toFixed(1);
+        dimZ.value = (origDims.z * f).toFixed(1);
+      } else {
+        scaleFactors = { x: 1, y: 1, z: 1 };
+        scalePct.value = '100';
+        dimX.value = origDims.x.toFixed(1);
+        dimY.value = origDims.y.toFixed(1);
+        dimZ.value = origDims.z.toFixed(1);
+      }
+      applyPreviewScale();
+      if (res.geom) checkOverhangs(res.geom);
+    }
+  }
+  updateRotationUI();
+}
+
+function rotateModelAxis(axis) {
+  const step = axis === 'x' ? _ROT_RX90 : (axis === 'y' ? _ROT_RY90 : _ROT_RZ90);
+  rotMat = _ROT_MUL3(step, rotMat);
+  const entry = _ROT_LOOKUP.get(rotMat.join(','));
+  rotAngles = entry ? { x: entry.x, y: entry.y, z: entry.z } : { x: 0, y: 0, z: 0 };
+  const hasRot = Boolean(rotAngles.x || rotAngles.y || rotAngles.z);
+  const ao = document.querySelector('input[name="auto_orient"]');
+  if (hasRot && ao && ao.checked) {
+    ao.checked = false;
+    autoDisabledOrient = true;
+  } else if (!hasRot && autoDisabledOrient && ao) {
+    ao.checked = true;
+    autoDisabledOrient = false;
+  }
+  const v = activeTab === 'scad' ? scadViewer : modelViewer;
+  const res = v?.applyCadRotation?.(rotMat);
+  if (res) {
+    origDims = res.dims;
+    if (uniformScale.checked) {
+      const f = scaleFactors.x || 1;
+      dimX.value = (origDims.x * f).toFixed(1);
+      dimY.value = (origDims.y * f).toFixed(1);
+      dimZ.value = (origDims.z * f).toFixed(1);
+    } else {
+      scaleFactors = { x: 1, y: 1, z: 1 };
+      scalePct.value = '100';
+      dimX.value = origDims.x.toFixed(1);
+      dimY.value = origDims.y.toFixed(1);
+      dimZ.value = origDims.z.toFixed(1);
+    }
+    applyPreviewScale();
+    if (res.geom) checkOverhangs(res.geom);
+  }
+  updateRotationUI();
+}
+
+document.querySelectorAll('.rot-btn[data-rot-axis]').forEach((btn) => {
+  btn.addEventListener('click', () => rotateModelAxis(btn.dataset.rotAxis));
+});
+document.getElementById('rotResetBtn')?.addEventListener('click', () => resetRotationState(true));
+document.querySelector('input[name="auto_orient"]')?.addEventListener('change', () => {
+  autoDisabledOrient = false;
+  updateRotationUI();
+});
 
 function applyPreviewScale() {
   const v = activeTab === 'scad' ? scadViewer : modelViewer;
@@ -107,6 +233,7 @@ function applyPreviewScale() {
 function initDims(dims) {
   origDims = dims;
   scaleFactors = { x: 1, y: 1, z: 1 };
+  resetRotationState(false);
   scalePct.value = '100';
   if (dims) {
     dimX.value = dims.x.toFixed(1);
@@ -276,11 +403,19 @@ function createViewer(container) {
 
   let objGroup = new THREE.Group();
   scene.add(objGroup);
+  let currentObj = null;
 
   function fitObject(obj) {
     objGroup.scale.set(1, 1, 1);
     objGroup.clear();
+    currentObj = obj;
+    obj.traverse((child) => {
+      if (child.isMesh && child.geometry && !child.userData._baseGeom) {
+        child.userData._baseGeom = child.geometry.clone();
+      }
+    });
     objGroup.add(obj);
+    objGroup.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(obj);
     if (box.isEmpty()) return null;
     const size = box.getSize(new THREE.Vector3());
@@ -312,7 +447,47 @@ function createViewer(container) {
   }
   animate();
 
-  return { fitObject, resize, clear: () => { objGroup.scale.set(1, 1, 1); objGroup.clear(); }, setScale: (sx, sy, sz) => objGroup.scale.set(sx, sz, sy) };
+  function applyCadRotation(m9) {
+    if (!currentObj) return null;
+    const prevScale = objGroup.scale.clone();
+    objGroup.scale.set(1, 1, 1);
+    currentObj.position.set(0, 0, 0);
+    const mat4 = new THREE.Matrix4().set(
+      m9[0], m9[1], m9[2], 0,
+      m9[3], m9[4], m9[5], 0,
+      m9[6], m9[7], m9[8], 0,
+      0, 0, 0, 1
+    );
+    let firstGeom = null;
+    currentObj.traverse((child) => {
+      if (child.isMesh && child.userData._baseGeom) {
+        const g = child.userData._baseGeom.clone();
+        g.applyMatrix4(mat4);
+        if (child.geometry && child.geometry !== child.userData._baseGeom) {
+          child.geometry.dispose();
+        }
+        child.geometry = g;
+        if (!firstGeom) firstGeom = g;
+      }
+    });
+    objGroup.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(currentObj);
+    if (box.isEmpty()) {
+      objGroup.scale.copy(prevScale);
+      return null;
+    }
+    const size = box.getSize(new THREE.Vector3());
+    const center = box.getCenter(new THREE.Vector3());
+    currentObj.position.x -= center.x;
+    currentObj.position.z -= center.z;
+    currentObj.position.y -= box.min.y;
+    controls.target.set(0, size.y / 2, 0);
+    controls.update();
+    objGroup.scale.copy(prevScale);
+    return { dims: { x: size.x, y: size.z, z: size.y }, geom: firstGeom };
+  }
+
+  return { fitObject, resize, clear: () => { currentObj = null; objGroup.scale.set(1, 1, 1); objGroup.clear(); }, setScale: (sx, sy, sz) => objGroup.scale.set(sx, sz, sy), applyCadRotation };
 }
 
 let modelViewer = null;
@@ -1270,13 +1445,13 @@ addToPlateBtn?.addEventListener('click', () => {
       return;
     }
     const f = fileInput.files[0];
-    plateQueue.push({ type: 'file', name: f.name, file: f, copies, dims, scale_x: scaleFactors.x, scale_y: scaleFactors.y, scale_z: scaleFactors.z });
+    plateQueue.push({ type: 'file', name: f.name, file: f, copies, dims, scale_x: scaleFactors.x, scale_y: scaleFactors.y, scale_z: scaleFactors.z, rot_x: rotAngles.x, rot_y: rotAngles.y, rot_z: rotAngles.z });
   } else {
     if (!scadCode.value.trim() || !scadName.value.trim()) {
       setStatus('err', 'status_scad_name_required');
       return;
     }
-    plateQueue.push({ type: 'scad', name: scadName.value.trim(), scad_code: scadCode.value, copies, dims, scale_x: scaleFactors.x, scale_y: scaleFactors.y, scale_z: scaleFactors.z });
+    plateQueue.push({ type: 'scad', name: scadName.value.trim(), scad_code: scadCode.value, copies, dims, scale_x: scaleFactors.x, scale_y: scaleFactors.y, scale_z: scaleFactors.z, rot_x: rotAngles.x, rot_y: rotAngles.y, rot_z: rotAngles.z });
   }
   renderPlateQueue();
   setStatus('info', 'status_added_to_plate', { count: plateQueue.length });
@@ -1309,9 +1484,9 @@ sliceForm.addEventListener('submit', async (e) => {
       for (const item of plateQueue) {
         if (item.type === 'file') {
           fd.append('files', item.file, item.file.name);
-          meta.push({ type: 'file', name: item.name, file_index: fileIdx++, copies: item.copies, scale_x: item.scale_x, scale_y: item.scale_y, scale_z: item.scale_z });
+          meta.push({ type: 'file', name: item.name, file_index: fileIdx++, copies: item.copies, scale_x: item.scale_x, scale_y: item.scale_y, scale_z: item.scale_z, rot_x: item.rot_x || 0, rot_y: item.rot_y || 0, rot_z: item.rot_z || 0 });
         } else {
-          meta.push({ type: 'scad', name: item.name, scad_code: item.scad_code, copies: item.copies, scale_x: item.scale_x, scale_y: item.scale_y, scale_z: item.scale_z });
+          meta.push({ type: 'scad', name: item.name, scad_code: item.scad_code, copies: item.copies, scale_x: item.scale_x, scale_y: item.scale_y, scale_z: item.scale_z, rot_x: item.rot_x || 0, rot_y: item.rot_y || 0, rot_z: item.rot_z || 0 });
         }
       }
       fd.append('items_meta', JSON.stringify(meta));
@@ -1334,6 +1509,9 @@ sliceForm.addEventListener('submit', async (e) => {
     if (_bl) fd.set('bottom_shell_layers', _bl); else fd.delete('bottom_shell_layers');
     if (_id) fd.set('infill_density', _id); else fd.delete('infill_density');
     if (_ip) fd.set('infill_pattern', _ip); else fd.delete('infill_pattern');
+    fd.set('rot_x', String(rotAngles.x || 0));
+    fd.set('rot_y', String(rotAngles.y || 0));
+    fd.set('rot_z', String(rotAngles.z || 0));
     const res = await fetch('/slice', { method: 'POST', body: fd });
     const data = await res.json();
     if (!res.ok) {

@@ -253,5 +253,8 @@
   "infill_desc_alignedrectilinear": "Parallel lines in one direction — very fast, strong mainly along one axis.",
   "infill_desc_triangles": "High XY stiffness and strong resistance to side loads.",
   "infill_desc_3dhoneycomb": "High 3D strength, though slower with more printer vibration.",
-  "infill_desc_lightning": "Minimal filament use — supports top surfaces only (models & figurines)."
+  "infill_desc_lightning": "Minimal filament use — supports top surfaces only (models & figurines).",
+  "rotate_section": "Orientation (90° rotation)",
+  "rotate_reset": "Reset",
+  "rotate_auto_orient_off": "Auto-orient disabled to keep manual rotation."
 }

@@ -239,3 +239,16 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .infill-preview-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
 .infill-preview-name { font-size: 12px; font-weight: 700; color: #e5e5ea; }
 .infill-preview-desc { font-size: 11.5px; color: #aeaeb2; line-height: 1.35; }
+
+/* Obrót modelu o 90° w Kroku 1 */
+.rot-section { margin-top: 10px; padding-top: 10px; border-top: 1px solid #2a2a30; }
+.rot-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
+.rot-label { font-size: 12px; font-weight: 600; color: #c7c7cc; }
+.rot-badge { font-size: 11px; font-weight: 600; color: #8e8e93; }
+.rot-badge.active { color: #7cc4ff; }
+.rot-btns { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.rot-btn { margin: 0; padding: 6px 4px; min-height: 32px; font-size: 12px; font-weight: 600; border-radius: 8px; background: #222226; border: 1px solid #35353d; color: #e5e5ea; white-space: nowrap; }
+.rot-btn:hover:not(:disabled) { background: #2c2c32; border-color: #4a4a55; color: #fff; }
+.rot-btn-reset { color: #aeaeb2; }
+.rot-btn:disabled { opacity: 0.4; cursor: default; }
+.rot-hint { margin-top: 6px; font-size: 11px; color: #ffd60a; line-height: 1.3; }
