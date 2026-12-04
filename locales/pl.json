@@ -212,5 +212,12 @@
   "summary_cost_power": "Koszt prądu (~{watts} W)",
   "summary_cost_total": "Koszt całkowity",
   "summary_cost_no_price": "brak ceny w Spoolmanie",
-  "summary_filament_short": "filament"
+  "summary_filament_short": "filament",
+  "printer_spools": "Szpule",
+  "btn_sync_box": "Sync Box",
+  "btn_add_spool": "Dodaj",
+  "inv_remaining": "Pozostało (g)",
+  "inv_initial": "Pełna (g)",
+  "inv_price": "Cena",
+  "inv_save": "Zapisz"
 }

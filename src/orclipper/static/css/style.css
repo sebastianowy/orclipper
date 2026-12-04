@@ -183,3 +183,24 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 @media (max-width: 350px) {
   .topbar { flex-wrap: wrap; }
 }
+
+/* Pasek narzędzi 4-elementowy + Magazyn szpul */
+.p-row-tools.has-spools { grid-template-columns: repeat(4, 1fr); }
+@media (max-width: 460px) {
+  .p-row-tools.has-spools { grid-template-columns: repeat(2, 1fr); }
+}
+.p-btn-primary { background: #0a84ff; border-color: #0a84ff; color: #fff; }
+.p-btn-primary:hover { background: #2693ff; }
+.inv-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+.inv-head-actions { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.inv-card { padding: 10px; background: #26262a; border: 1px solid #3a3a3f; border-radius: 10px; display: flex; flex-direction: column; gap: 8px; }
+.inv-fields { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)) auto; gap: 6px; align-items: end; }
+@media (max-width: 440px) {
+  .inv-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+.inv-field { display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.inv-field span { font-size: 11px; color: #aeaeb2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.inv-field input { height: 32px; margin: 0; padding: 4px 7px; font-size: 13px; border-radius: 8px; }
+.inv-save-btn { width: auto; height: 32px; margin: 0; padding: 0 11px; font-size: 12px; border-radius: 8px; background: #0a84ff; color: #fff; }
+.inv-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px solid #333339; }
+.inv-footer select { width: auto; height: 30px; margin: 0; padding: 0 8px; font-size: 12px; border-radius: 8px; }

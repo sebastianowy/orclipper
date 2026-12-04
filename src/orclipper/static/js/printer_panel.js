@@ -25,7 +25,27 @@
     try {
       const r = await fetch("/api/printer/status");
       const d = await r.json();
-      if (!d.enabled) { bar.style.display = "none"; return; }
+      if (!d.enabled) {
+        if (window.HAS_SPOOLMAN) {
+          bar.style.display = "flex";
+          bar.querySelector(".p-row-head")?.style.setProperty("display", "none");
+          bar.querySelector(".p-row-temps")?.style.setProperty("display", "none");
+          if (jobRow) jobRow.style.display = "none";
+          ["pCamToggleBtn", "pFilesBtn", "pToolsBtn"].forEach(id => {
+            const el = document.getElementById(id);
+            if (el) el.style.display = "none";
+          });
+          const toolsRow = bar.querySelector(".p-row-tools");
+          if (toolsRow) {
+            toolsRow.style.borderTop = "none";
+            toolsRow.style.paddingTop = "0";
+            toolsRow.style.gridTemplateColumns = "1fr";
+          }
+        } else {
+          bar.style.display = "none";
+        }
+        return;
+      }
       bar.style.display = "flex";
       const st = d.state || "standby";
       badge.dataset.state = st;
@@ -239,7 +259,17 @@
   liveCamRefreshBtn?.addEventListener("click", () => refreshLiveCam(true));
   liveCamCloseBtn?.addEventListener("click", closeLiveCam);
   liveCamModal?.addEventListener("click", (e) => { if (e.target === liveCamModal) closeLiveCam(); });
-  document.addEventListener("keydown", (e) => { if (e.key === "Escape" && liveCamModal?.classList.contains("open")) closeLiveCam(); });
+  document.addEventListener("keydown", (e) => {
+    if (e.key !== "Escape") return;
+    const openModals = [...document.querySelectorAll(".modal-bg.open")];
+    if (!openModals.length) return;
+    openModals.sort((a, b) => (parseInt(getComputedStyle(a).zIndex, 10) || 0) - (parseInt(getComputedStyle(b).zIndex, 10) || 0));
+    const topModal = openModals[openModals.length - 1];
+    e.preventDefault();
+    if (topModal.id === "liveCamModal") closeLiveCam();
+    else if (topModal.id === "actionConfirmModal") document.getElementById("actionConfirmCancel")?.click();
+    else topModal.classList.remove("open");
+  });
 
   pollPrinter();
   setInterval(pollPrinter, 4000);
@@ -416,11 +446,16 @@
     loadPrinterFiles();
   });
 
-  // --- Magazyn szpul (waga, sloty, archiwizacja) ---
+  // --- Magazyn szpul (waga, pełna waga, cena, sloty, archiwizacja) ---
   const invBtn = document.getElementById("manageSpoolsBtn");
   const invModal = document.getElementById("inventoryModal");
   const invList = document.getElementById("invList");
-  if (invBtn && !window.HAS_SPOOLMAN) invBtn.style.display = "none";
+  const toolsRowEl = document.querySelector(".p-row-tools");
+  if (window.HAS_SPOOLMAN) {
+    toolsRowEl?.classList.add("has-spools");
+  } else if (invBtn) {
+    invBtn.style.display = "none";
+  }
   document.getElementById("invCloseBtn")?.addEventListener("click", () => invModal?.classList.remove("open"));
   invModal?.addEventListener("click", (e) => { if (e.target === invModal) invModal.classList.remove("open"); });
 
@@ -432,43 +467,85 @@
       const d = await r.json();
       const spools = d.spools || [];
       invList.innerHTML = "";
+      const tr = (k, fb) => (window.t ? window.t(k) : fb);
+
       for (const s of spools) {
         const card = document.createElement("div");
-        card.style.cssText = "padding:8px 10px;background:#26262a;border:1px solid #3a3a3f;border-radius:10px;display:flex;flex-direction:column;gap:6px;";
+        card.className = "inv-card";
+
         const top = document.createElement("div");
         top.style.cssText = "display:flex;align-items:center;justify-content:space-between;gap:8px;";
         const dot = s.color_hex ? `<span style="display:inline-block;width:12px;height:12px;border-radius:50%;background:#${s.color_hex};border:1px solid #555;margin-right:6px;vertical-align:middle;"></span>` : "";
-        const loadedTxt = window.t ? window.t("slot_loaded_badge") : "Załadowany";
+        const loadedTxt = tr("slot_loaded_badge", "Załadowany");
         const loadedBadge = s.loaded ? `<span style="font-size:11px;padding:2px 6px;border-radius:6px;background:#163020;color:#7ef2a6;border:1px solid #30d158;font-weight:700;">● ${loadedTxt}</span>` : "";
         const slotBadge = s.slot ? `<span style="font-size:11px;padding:2px 6px;border-radius:6px;background:#0a84ff;color:#fff;font-weight:700;">Slot ${s.slot}</span>` : "";
         const badges = (loadedBadge || slotBadge) ? `<div style="display:flex;gap:4px;flex-shrink:0;">${loadedBadge}${slotBadge}</div>` : "";
         top.innerHTML = `<div style="font-size:13px;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${dot}<strong>${s.vendor ? s.vendor + " " : ""}${s.name}</strong> <span style="color:#aeaeb2;">(${s.material})</span></div>${badges}`;
 
-        const controls = document.createElement("div");
-        controls.style.cssText = "display:flex;align-items:center;gap:6px;flex-wrap:wrap;";
+        const fields = document.createElement("div");
+        fields.className = "inv-fields";
 
-        const wInp = document.createElement("input");
-        wInp.type = "number";
-        wInp.min = "0";
-        wInp.step = "1";
-        wInp.value = String(s.remaining_weight);
-        wInp.style.cssText = "width:76px;height:30px;margin:0;padding:2px 6px;font-size:12px;";
+        const remWrap = document.createElement("label");
+        remWrap.className = "inv-field";
+        remWrap.innerHTML = `<span>${tr("inv_remaining", "Pozostało (g)")}</span>`;
+        const remInp = document.createElement("input");
+        remInp.type = "number";
+        remInp.min = "0";
+        remInp.step = "1";
+        remInp.value = String(s.remaining_weight ?? 0);
+        remWrap.appendChild(remInp);
 
-        const saveWBtn = document.createElement("button");
-        saveWBtn.type = "button";
-        saveWBtn.className = "btn-secondary";
-        saveWBtn.style.cssText = "width:auto;height:30px;margin:0;padding:0 8px;font-size:12px;";
-        saveWBtn.textContent = "g ✓";
-        saveWBtn.addEventListener("click", async () => {
+        const initWrap = document.createElement("label");
+        initWrap.className = "inv-field";
+        initWrap.innerHTML = `<span>${tr("inv_initial", "Pełna (g)")}</span>`;
+        const initInp = document.createElement("input");
+        initInp.type = "number";
+        initInp.min = "1";
+        initInp.step = "1";
+        initInp.placeholder = "1000";
+        initInp.value = s.initial_weight !== null && s.initial_weight !== undefined ? String(s.initial_weight) : "";
+        initWrap.appendChild(initInp);
+
+        const priceWrap = document.createElement("label");
+        priceWrap.className = "inv-field";
+        priceWrap.innerHTML = `<span>${tr("inv_price", "Cena")}</span>`;
+        const priceInp = document.createElement("input");
+        priceInp.type = "number";
+        priceInp.min = "0";
+        priceInp.step = "0.01";
+        priceInp.placeholder = "—";
+        priceInp.value = s.price !== null && s.price !== undefined ? String(s.price) : "";
+        priceWrap.appendChild(priceInp);
+
+        const saveBtn = document.createElement("button");
+        saveBtn.type = "button";
+        saveBtn.className = "inv-save-btn";
+        saveBtn.textContent = tr("inv_save", "Zapisz");
+        saveBtn.addEventListener("click", async () => {
           const fd = new FormData();
-          fd.append("remaining_weight", wInp.value);
-          const pr = await fetch(`/api/spoolman/spools/${s.id}`, { method: "PATCH", body: fd });
-          if (pr.ok) window.setStatus?.("ok", "status_spool_updated");
+          if (remInp.value.trim() !== "") fd.append("remaining_weight", remInp.value.trim());
+          if (initInp.value.trim() !== "") fd.append("initial_weight", initInp.value.trim());
+          if (priceInp.value.trim() !== "") fd.append("price", priceInp.value.trim());
+          saveBtn.disabled = true;
+          try {
+            const pr = await fetch(`/api/spoolman/spools/${s.id}`, { method: "PATCH", body: fd });
+            if (!pr.ok) throw new Error(pr.statusText);
+            window.setStatus?.("ok", "status_spool_updated");
+            window.loadPricing?.();
+          } catch (e) {
+            window.setStatus?.("err", "status_spool_save_error", { error: e.message });
+          } finally {
+            saveBtn.disabled = false;
+          }
         });
 
+        fields.append(remWrap, initWrap, priceWrap, saveBtn);
+
+        const footer = document.createElement("div");
+        footer.className = "inv-footer";
+
         const slotPick = document.createElement("select");
-        slotPick.style.cssText = "width:auto;height:30px;margin:0;padding:0 6px;font-size:12px;";
-        slotPick.innerHTML = `<option value="">${window.t ? window.t("inv_no_slot") : "Poza boxem"}</option><option value="0">Slot 1</option><option value="1">Slot 2</option><option value="2">Slot 3</option><option value="3">Slot 4</option>`;
+        slotPick.innerHTML = `<option value="">${tr("inv_no_slot", "Poza boxem")}</option><option value="0">Slot 1</option><option value="1">Slot 2</option><option value="2">Slot 3</option><option value="3">Slot 4</option>`;
         if (s.slot) slotPick.value = String(s.slot - 1);
         slotPick.addEventListener("change", async () => {
           if (slotPick.value === "") {
@@ -486,8 +563,8 @@
         const archBtn = document.createElement("button");
         archBtn.type = "button";
         archBtn.className = "btn-secondary";
-        archBtn.style.cssText = "width:auto;height:30px;margin:0;padding:0 8px;font-size:12px;color:#ffb4a9;";
-        archBtn.textContent = window.t ? window.t("inv_archive") : "Zużyta";
+        archBtn.style.cssText = "width:auto;height:30px;margin:0;padding:0 10px;font-size:12px;color:#ffb4a9;";
+        archBtn.textContent = tr("inv_archive", "Zużyta");
         archBtn.addEventListener("click", async () => {
           const msg = window.t ? window.t("inv_confirm_archive", { name: s.name }) : `Oznaczyć szpulę "${s.name}" jako zużytą (archiwizuj)?`;
           if (!(await uiConfirm(msg, true))) return;
@@ -497,8 +574,8 @@
           if (ar.ok) window.location.reload();
         });
 
-        controls.append(wInp, saveWBtn, slotPick, archBtn);
-        card.append(top, controls);
+        footer.append(slotPick, archBtn);
+        card.append(top, fields, footer);
         invList.appendChild(card);
       }
     } catch {

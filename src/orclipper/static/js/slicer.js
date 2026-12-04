@@ -431,6 +431,7 @@ async function loadPricing() {
     if (currentStep === 3) renderStep3();
   } catch {}
 }
+window.loadPricing = loadPricing;
 loadPricing();
 
 function parseDurationSec(val) {

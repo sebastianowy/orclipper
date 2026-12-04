@@ -212,5 +212,12 @@
   "summary_cost_power": "Electricity (~{watts} W)",
   "summary_cost_total": "Total cost",
   "summary_cost_no_price": "no price in Spoolman",
-  "summary_filament_short": "filament"
+  "summary_filament_short": "filament",
+  "printer_spools": "Spools",
+  "btn_sync_box": "Sync Box",
+  "btn_add_spool": "Add",
+  "inv_remaining": "Left (g)",
+  "inv_initial": "Full (g)",
+  "inv_price": "Price",
+  "inv_save": "Save"
 }

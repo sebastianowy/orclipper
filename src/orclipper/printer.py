@@ -830,18 +830,34 @@ def api_spoolman_spools_list():
 def api_spoolman_spool_patch(
     spool_id: int,
     remaining_weight: float | None = Form(None),
+    initial_weight: float | None = Form(None),
+    price: float | None = Form(None),
     archived: bool | None = Form(None),
 ):
-    if not SPOOLMAN_URL:
+    import requests as _requests
+    from .config import SPOOLMAN_URL as _SPOOLMAN_URL
+
+    if not _SPOOLMAN_URL:
         return JSONResponse({"status": "spoolman_not_configured"}, status_code=400)
+    payload = {}
+    if remaining_weight is not None:
+        payload["remaining_weight"] = float(remaining_weight)
+    if initial_weight is not None:
+        payload["initial_weight"] = float(initial_weight)
+    if price is not None:
+        payload["price"] = float(price)
+    if archived is not None:
+        payload["archived"] = bool(archived)
+    if not payload:
+        return JSONResponse({"status": "nothing_to_update"}, status_code=400)
     try:
-        from .spoolman_client import update_spool
-        sp = update_spool(spool_id, remaining_weight=remaining_weight, archived=archived)
-        try:
-            api_sync_box()
-        except Exception:
-            pass
-        return {"status": "ok", "spool": sp}
+        r = _requests.patch(
+            f"{_SPOOLMAN_URL.rstrip('/')}/api/v1/spool/{spool_id}",
+            json=payload,
+            timeout=10,
+        )
+        r.raise_for_status()
+        return {"status": "ok"}
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 

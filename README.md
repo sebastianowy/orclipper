@@ -6,18 +6,19 @@ Lightweight, printer-agnostic, self-hosted web UI for slicing `.stl`, `.3mf`, an
 
 - **3-Step Guided Print Workflow:**
   - **Step 1 — Prepare & Slice:** Upload `.stl` / `.3mf` / `.scad` files or write OpenSCAD code in the browser with live 3D preview, local code history (with project names), XYZ rulers, overhang detection, per-axis/uniform scaling, multi-copy build plate queue, Tree supports, Auto/Manual brim, and `.3mf` variable layer height preservation.
-  - **Step 2 — Preview & Slot:** Unified Three.js G-code viewer with a layer-by-layer slider, multi-plate tabs, print metadata (time, weight, temperatures, material, thumbnail), and slot assignment with material mismatch warnings — shared between fresh slices and existing on-printer G-code files.
-  - **Step 3 — Bed Check & Print:** Live camera snapshot check, complete print summary with color swatch, and one-tap upload or start.
+  - **Step 2 — Preview & Slot:** Unified Three.js G-code viewer with a layer-by-layer slider, multi-plate tabs, print metadata (time, weight, temperatures, material, thumbnail, estimated cost), and slot assignment with material mismatch warnings — shared between fresh slices and existing on-printer G-code files.
+  - **Step 3 — Bed Check & Print:** Live camera snapshot check, complete print summary with color swatch and itemized cost breakdown, and one-tap upload or start.
+- **Print Cost Calculation:**
+  - Automatically estimates **filament cost** from actual spool/filament prices and weights in Spoolman (recalculated live when switching slots in Step 2), **electricity cost** from estimated print time and average wattage, and **total print cost**.
+  - Pulls currency directly from Spoolman settings (overridable via `CURRENCY`); set `ELECTRICITY_PRICE_KWH=0` to hide electricity estimates.
 - **Robust `.3mf` Handling:** Server-side `.3mf` to binary STL preview conversion and automatic `Metadata/` cleanup fallback on OrcaSlicer `rc=232` errors.
 - **Built-in Printer Control (Fluidd / Mainsail replacement):**
-  - Live status bar with color-coded Klipper states, progress bar, and real-time nozzle, bed, and auto-detected chamber temperatures.
-  - Interactive temperature modal with presets, quick Preheat/Cooldown (`PLA`, `PETG`, `ABS/ASA`, `Cooldown`), Pause/Resume/Cancel, Emergency Stop, and Firmware Restart.
+  - Compact 4-zone status bar: color-coded Klipper state with isolated `E-Stop` / `FW Restart`, interactive nozzle/bed/chamber temperature pills with quick `Presets` (`PLA`, `PETG`, `ABS/ASA`, `Cooldown`), collapsible active-print progress with `Pause`/`Resume`/`Cancel`, and a 4-button toolbar (`Camera`, `Files`, `Tools`, `Spools`).
   - Printer tools modal: Home All (`G28`), live Z-offset micro-stepping (`±0.02 mm`), and MMU/Box slot Load & Unload.
-  - Live camera modal proxied through Moonraker and an on-printer G-code file browser with automatic slot remapping.
-- **Standalone Spoolman & MMU Integration:**
-  - Active slot selector with color swatch, auto-matched filament profile, and live loaded-slot indicator.
-  - Add new spools directly from **SpoolmanDB** or assign existing unassigned spools with automatic unassignment of previous spools and Qidi Box sync.
-  - Built-in spool inventory modal for editing remaining weight, reassigning/unassigning slots, and archiving empty spools. Leave `SPOOLMAN_URL` empty to hide this section.
+  - Live camera modal proxied through Moonraker, on-printer G-code browser with automatic slot remapping, and `Esc` key support for closing active modals.
+- **Standalone Spoolman & MMU Management (outside the print wizard):**
+  - Open **Spools** directly from the top bar at any step (works even when Moonraker is disabled) with `Sync Box` and `+ Add` actions in the modal header.
+  - Edit **remaining weight**, **full spool weight**, and **price** inline (instantly updating print cost estimates), reassign or unassign MMU/Qidi Box slots, add spools from **SpoolmanDB**, and archive empty spools. Leave `SPOOLMAN_URL` empty to hide Spoolman features.
 - **Dynamic Profiles, i18n & CI Smoke Tests:** Drop flattened OrcaSlicer JSON profiles into `profiles/process/` or `profiles/filament/`, customize translations in `locales/*.json` (mounted as a Docker volume without rebuilds), and verify changes with `tests/smoke_test.py` and GitHub Actions CI.
 
 ## Screenshots

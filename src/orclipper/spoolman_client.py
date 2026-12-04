@@ -59,6 +59,8 @@ def get_slots_state(available_profiles: set[str]) -> list[dict[str, Any]]:
             "extruder_temp": fil.get("settings_extruder_temp"),
             "orca_profile": orca_profile,
             "profile_valid": bool(orca_profile and orca_profile in available_profiles),
+            "initial_weight": round(float(sp.get("initial_weight") or (sp.get("filament") or {}).get("weight") or 1000)),
+            "price": (round(float(sp.get("price")), 2) if sp.get("price") is not None else (round(float((sp.get("filament") or {}).get("price")), 2) if (sp.get("filament") or {}).get("price") is not None else None))
         }
 
     return [by_slot.get(i, {"slot": i, "spool_id": None}) for i in range(SLOTS_COUNT)]
