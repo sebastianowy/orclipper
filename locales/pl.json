@@ -221,5 +221,14 @@
   "inv_price": "Cena",
   "inv_save": "Zapisz",
   "inv_in_use_badge": "W druku",
-  "inv_locked_printing": "Edycja zablokowana — ta szpula jest teraz używana w trakcie druku"
+  "inv_locked_printing": "Edycja zablokowana — ta szpula jest teraz używana w trakcie druku",
+  "strength_title": "Obrysy i wypełnienie",
+  "strength_from_profile": "Z profilu",
+  "strength_walls": "Obrysy",
+  "strength_infill": "Wypełnienie (%)",
+  "strength_pattern": "Wzór",
+  "strength_preset_reset": "Z profilu",
+  "strength_preset_strong": "Mocny (4 / 35% Gyroid)",
+  "strength_preset_heavy": "Pancerny (5 / 40% Gyroid)",
+  "strength_walls_short": "{n} obr."
 }

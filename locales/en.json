@@ -221,5 +221,14 @@
   "inv_price": "Price",
   "inv_save": "Save",
   "inv_in_use_badge": "Printing",
-  "inv_locked_printing": "Locked — this spool is currently in use during printing"
+  "inv_locked_printing": "Locked — this spool is currently in use during printing",
+  "strength_title": "Walls & infill",
+  "strength_from_profile": "From profile",
+  "strength_walls": "Wall loops",
+  "strength_infill": "Infill (%)",
+  "strength_pattern": "Pattern",
+  "strength_preset_reset": "Profile default",
+  "strength_preset_strong": "Strong (4 / 35% Gyroid)",
+  "strength_preset_heavy": "Heavy (5 / 40% Gyroid)",
+  "strength_walls_short": "{n} walls"
 }

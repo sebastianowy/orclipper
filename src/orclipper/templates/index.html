@@ -202,7 +202,45 @@
       </div>
 
       <button type="submit" id="sliceBtn" class="btn-primary" data-i18n="btn_slice">Potnij</button>
-    </form>
+          <details id="strengthDetails" class="strength-box">
+        <summary>
+          <span data-i18n="strength_title">Obrysy i wypełnienie</span>
+          <span id="strengthBadge" class="strength-badge" data-i18n="strength_from_profile">Z profilu</span>
+        </summary>
+        <div class="strength-grid">
+          <label class="strength-field">
+            <span data-i18n="strength_walls">Obrysy</span>
+            <input type="number" id="wallLoopsInput" name="wall_loops" min="1" max="20" step="1" placeholder="Z profilu">
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_infill">Wypełnienie (%)</span>
+            <input type="number" id="infillDensityInput" name="infill_density" min="0" max="100" step="5" placeholder="Z profilu">
+          </label>
+          <label class="strength-field strength-field-wide">
+            <span data-i18n="strength_pattern">Wzór</span>
+            <select id="infillPatternSelect" name="infill_pattern">
+              <option value="" data-i18n="strength_from_profile">Z profilu</option>
+              <option value="gyroid">Gyroid</option>
+              <option value="grid">Grid</option>
+              <option value="cubic">Cubic</option>
+              <option value="adaptivecubic">Adaptive Cubic</option>
+              <option value="crosshatch">Cross Hatch</option>
+              <option value="rectilinear">Rectilinear</option>
+              <option value="alignedrectilinear">Aligned Rectilinear</option>
+              <option value="triangles">Triangles</option>
+              <option value="3dhoneycomb">3D Honeycomb</option>
+              <option value="lightning">Lightning</option>
+            </select>
+          </label>
+        </div>
+        <div class="strength-presets">
+          <button type="button" class="strength-chip" data-wl="" data-id="" data-ip="" data-i18n="strength_preset_reset">Z profilu</button>
+          <button type="button" class="strength-chip" data-wl="4" data-id="35" data-ip="gyroid" data-i18n="strength_preset_strong">Mocny (4 / 35% Gyroid)</button>
+          <button type="button" class="strength-chip" data-wl="5" data-id="40" data-ip="gyroid" data-i18n="strength_preset_heavy">Pancerny (5 / 40% Gyroid)</button>
+        </div>
+      </details>
+
+</form>
   </div>
 
   <!-- KROK 2: Wspólny podgląd G-code i wybór slotu -->

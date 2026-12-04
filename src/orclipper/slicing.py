@@ -35,6 +35,9 @@ async def slice_model(
     scale_z: float = Form(1.0),
     enable_support: bool = Form(False),
     variable_layer_height: bool = Form(False),
+    wall_loops: str = Form(""),
+    infill_density: str = Form(""),
+    infill_pattern: str = Form(""),
     brim_mode: str = Form("auto"),
     brim_width: float = Form(5.0),
     files: list[UploadFile] = File(default=[]),
@@ -172,6 +175,18 @@ async def slice_model(
         eff_machine_path = os.path.join(workdir, "machine_override.json")
         pathlib.Path(eff_machine_path).write_text(json.dumps(m_cfg), encoding="utf-8")
 
+        _wl = (wall_loops or "").strip()
+        if _wl.isdigit():
+            proc_cfg["wall_loops"] = str(max(1, min(20, int(_wl))))
+        _ipat = (infill_pattern or "").strip().lower()
+        if _ipat in {"gyroid", "grid", "cubic", "adaptivecubic", "crosshatch", "rectilinear", "alignedrectilinear", "triangles", "3dhoneycomb", "lightning"}:
+            proc_cfg["sparse_infill_pattern"] = _ipat
+        _idens = (infill_density or "").strip().rstrip("%").strip()
+        if _idens.isdigit():
+            _id_i = max(0, min(100, int(_idens)))
+            proc_cfg["sparse_infill_density"] = f"{_id_i}%"
+            if _id_i == 100 and str(proc_cfg.get("sparse_infill_pattern") or "").lower() not in {"rectilinear", "alignedrectilinear", "monotonic", "monotonicline"}:
+                proc_cfg["sparse_infill_pattern"] = "rectilinear"
         if variable_layer_height and "layer_height" in proc_cfg:
             proc_cfg.setdefault("adaptive_layer_height", "1")
         proc_cfg.setdefault("curr_bed_type", bed_type)

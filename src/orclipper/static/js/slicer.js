@@ -1322,6 +1322,12 @@ sliceForm.addEventListener('submit', async (e) => {
       fd.append('scale_y', String(scaleFactors.y));
       fd.append('scale_z', String(scaleFactors.z));
     }
+    const _wl = document.getElementById('wallLoopsInput')?.value?.trim() || '';
+    const _id = document.getElementById('infillDensityInput')?.value?.trim() || '';
+    const _ip = document.getElementById('infillPatternSelect')?.value?.trim() || '';
+    if (_wl) fd.set('wall_loops', _wl); else fd.delete('wall_loops');
+    if (_id) fd.set('infill_density', _id); else fd.delete('infill_density');
+    if (_ip) fd.set('infill_pattern', _ip); else fd.delete('infill_pattern');
     const res = await fetch('/slice', { method: 'POST', body: fd });
     const data = await res.json();
     if (!res.ok) {
@@ -1364,3 +1370,63 @@ sliceForm.addEventListener('submit', async (e) => {
     sliceBtn.disabled = false;
   }
 });
+
+// --- Nadpisanie obrysów i wypełnienia (Krok 1) ---
+(function initStrengthOverrides() {
+  const wlInp = document.getElementById('wallLoopsInput');
+  const idInp = document.getElementById('infillDensityInput');
+  const ipSel = document.getElementById('infillPatternSelect');
+  const badge = document.getElementById('strengthBadge');
+  const details = document.getElementById('strengthDetails');
+  if (!wlInp || !idInp || !ipSel || !badge || !details) return;
+
+  const chips = details.querySelectorAll('.strength-chip');
+
+  function updateStrengthUI() {
+    const tr = (k, fb, vars) => (window.t ? window.t(k, vars) : fb);
+    const placeholderTxt = tr('strength_from_profile', 'Z profilu');
+    wlInp.placeholder = placeholderTxt;
+    idInp.placeholder = placeholderTxt;
+
+    const wl = wlInp.value.trim();
+    const id = idInp.value.trim();
+    const ip = ipSel.value.trim();
+    const parts = [];
+    if (wl) parts.push(tr('strength_walls_short', `${wl} obr.`, { n: wl }));
+    if (id) parts.push(`${id}%`);
+    if (ip) {
+      const optTxt = ipSel.options[ipSel.selectedIndex]?.textContent || ip;
+      parts.push(optTxt);
+    }
+
+    if (parts.length) {
+      badge.textContent = parts.join(' · ');
+      badge.classList.add('active');
+    } else {
+      badge.textContent = placeholderTxt;
+      badge.classList.remove('active');
+    }
+
+    chips.forEach((ch) => {
+      const match = (ch.dataset.wl || '') === wl && (ch.dataset.id || '') === id && (ch.dataset.ip || '') === ip;
+      ch.classList.toggle('active', match);
+    });
+  }
+
+  [wlInp, idInp, ipSel].forEach((el) => {
+    el.addEventListener('input', updateStrengthUI);
+    el.addEventListener('change', updateStrengthUI);
+  });
+
+  chips.forEach((ch) => {
+    ch.addEventListener('click', () => {
+      wlInp.value = ch.dataset.wl || '';
+      idInp.value = ch.dataset.id || '';
+      ipSel.value = ch.dataset.ip || '';
+      updateStrengthUI();
+    });
+  });
+
+  document.addEventListener('orclipper:i18n-changed', updateStrengthUI);
+  updateStrengthUI();
+})();

@@ -179,6 +179,9 @@ class OrclipperSmokeTests(unittest.TestCase):
                     "filament": "generic_pla.json",
                     "slot": "1",
                     "variable_layer_height": "true",
+                    "wall_loops": "4",
+                    "infill_density": "40",
+                    "infill_pattern": "gyroid",
                 },
                 files={"file": ("cube.stl", stl_bytes, "application/octet-stream")},
             )

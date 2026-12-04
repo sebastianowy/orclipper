@@ -208,3 +208,25 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .inv-field input:disabled,
 .inv-footer select:disabled { opacity: 0.45; cursor: not-allowed; background: #18181c; }
 .inv-lock-badge { font-size: 11px; padding: 2px 6px; border-radius: 6px; background: rgba(255, 159, 10, 0.16); color: #ffd60a; border: 1px solid rgba(255, 159, 10, 0.45); font-weight: 700; }
+
+/* Nadpisanie obrysów i wypełnienia (Krok 1) */
+.strength-box { margin: 10px 0 12px; padding: 9px 11px; border-radius: 10px; border: 1px solid #2c2c2e; background: #18181b; }
+.strength-box summary { cursor: pointer; display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600; color: #e5e5ea; list-style: none; user-select: none; }
+.strength-box summary::-webkit-details-marker { display: none; }
+.strength-box summary::before { content: "▸"; font-size: 11px; color: #8e8e93; margin-right: 6px; transition: transform 0.15s ease; }
+.strength-box[open] summary::before { transform: rotate(90deg); }
+.strength-box summary > span:first-child { margin-right: auto; }
+.strength-badge { font-size: 11px; font-weight: 600; color: #8e8e93; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 60%; }
+.strength-badge.active { color: #7cc4ff; }
+.strength-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin-top: 10px; }
+@media (max-width: 460px) {
+  .strength-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .strength-field-wide { grid-column: 1 / -1; }
+}
+.strength-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; margin: 0; }
+.strength-field span { font-size: 11px; color: #aeaeb2; font-weight: 500; }
+.strength-field input, .strength-field select { height: 34px; margin: 0; padding: 4px 8px; font-size: 13px; border-radius: 8px; }
+.strength-presets { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 9px; }
+.strength-chip { width: auto; margin: 0; padding: 5px 9px; font-size: 11px; font-weight: 600; border-radius: 7px; background: #222226; border: 1px solid #35353d; color: #ccc; }
+.strength-chip:hover { background: #2c2c32; color: #fff; }
+.strength-chip.active { background: rgba(10, 132, 255, 0.2); border-color: #0a84ff; color: #7cc4ff; }
