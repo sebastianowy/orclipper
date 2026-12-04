@@ -291,7 +291,7 @@
     for (const opt of sel.options) {
       if (!opt.dataset.baseLabel) opt.dataset.baseLabel = opt.textContent;
       opt.textContent = opt.dataset.loaded === "1"
-        ? `● ${opt.dataset.baseLabel} [${tag}]`
+        ? `${opt.dataset.baseLabel} [${tag}]`
         : opt.dataset.baseLabel;
     }
   }
