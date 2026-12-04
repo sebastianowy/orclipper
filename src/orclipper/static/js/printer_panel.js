@@ -513,7 +513,7 @@
     controlsToLock.forEach((el) => { el.disabled = true; });
     btnEl.classList.add("is-busy");
     btnEl.innerHTML = `<span class="inv-spin"></span><span>${busyLabel}</span>`;
-    showInvMsg("info", tr("inv_box_running", `Wykonywanie dla Slotu ${slotIdx + 1}: ${busyLabel}`, { slot: slotIdx + 1, action: busyLabel }));
+    showInvMsg("info", tr("inv_box_running", `Slot ${slotIdx + 1}: ${busyLabel}`, { slot: slotIdx + 1, action: busyLabel }));
 
     try {
       const fd = new FormData();
@@ -521,8 +521,32 @@
       fd.append("slot", String(slotIdx));
       const res = await fetch("/api/printer/action", { method: "POST", body: fd });
       const pd = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(pd.detail || pd.status || res.statusText);
-      showInvMsg("ok", tr("inv_box_done", `Zakończono (Slot ${slotIdx + 1}).`, { slot: slotIdx + 1 }));
+      if (!res.ok) throw new Error(pd.detail || pd.status || res.statusText || `HTTP ${res.status}`);
+
+      if (pd.status === "started" && pd.task_id) {
+        const deadline = Date.now() + 310000;
+        let netFails = 0;
+        while (Date.now() < deadline) {
+          await new Promise((r) => setTimeout(r, 2000));
+          let stRes;
+          try {
+            stRes = await fetch(`/api/printer/action/status?task_id=${encodeURIComponent(pd.task_id)}`);
+            if (!stRes.ok) throw new Error(`HTTP ${stRes.status}`);
+            netFails = 0;
+          } catch (pollErr) {
+            netFails += 1;
+            if (netFails >= 4) throw pollErr;
+            continue;
+          }
+          const st = await stRes.json().catch(() => ({}));
+          if (st.done || !st.running) {
+            if (st.error) throw new Error(st.error);
+            break;
+          }
+        }
+      }
+
+      showInvMsg("ok", tr("inv_box_done", `Zakończono akcję dla Slotu ${slotIdx + 1}.`, { slot: slotIdx + 1 }));
       boxActionBusy = false;
       await refreshSlotsFromApi();
       await loadInventory();
@@ -531,7 +555,7 @@
       btnEl.classList.remove("is-busy");
       btnEl.innerHTML = origHtml;
       controlsToLock.forEach((el) => { el.disabled = prevDisabled.get(el) || false; });
-      showInvMsg("err", tr("inv_box_err", `Błąd akcji Boxa: ${e.message}`, { error: e.message }));
+      showInvMsg("err", tr("inv_box_err", `Błąd akcji Boxa: ${e.message || "nieznany błąd"}`, { error: e.message || "nieznany błąd" }));
     }
   }
 
@@ -717,7 +741,7 @@
               res = await fetch("/api/spoolman/spools/assign", { method: "POST", body: fd });
             }
             const pd = await res.json().catch(() => ({}));
-            if (!res.ok) throw new Error(pd.detail || pd.status || res.statusText);
+            if (!res.ok) throw new Error(pd.detail || pd.status || res.statusText || `HTTP ${res.status}`);
             await refreshSlotsFromApi();
             await loadInventory();
             window.loadPricing?.();
@@ -746,7 +770,7 @@
           const ar = await fetch(`/api/spoolman/spools/${s.id}`, { method: "PATCH", body: fd });
           const ad = await ar.json().catch(() => ({}));
           if (!ar.ok) {
-            showInvMsg("err", `Błąd archiwizacji: ${ad.detail || ad.status || ar.statusText}`);
+            showInvMsg("err", `Błąd archiwizacji: ${ad.detail || ad.status || ar.statusText || `HTTP ${ar.status}`}`);
             return;
           }
           await refreshSlotsFromApi();

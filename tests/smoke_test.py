@@ -166,6 +166,10 @@ class OrclipperSmokeTests(unittest.TestCase):
         self.assertEqual(act_res.status_code, 400)
         self.assertEqual(act_res.json()["status"], "moonraker_not_configured")
 
+        st_res = self.client.get("/api/printer/action/status")
+        self.assertEqual(st_res.status_code, 200)
+        self.assertFalse(st_res.json()["running"])
+
     def test_06_slice_endpoint_pipeline(self):
         r_missing = self.client.post(
             "/slice",

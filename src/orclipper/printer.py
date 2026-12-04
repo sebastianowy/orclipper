@@ -654,12 +654,70 @@ def api_printer_firmware_restart():
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 
 
+import threading as _threading
+import uuid as _uuid
+
+_BOX_TASK_LOCK = _threading.Lock()
+_BOX_TASK: dict = {
+    "task_id": None,
+    "running": False,
+    "done": True,
+    "action": None,
+    "slot": None,
+    "error": None,
+}
+
+
+def _run_box_gcode_bg(task_id: str, script: str) -> None:
+    err_msg = None
+    try:
+        r = requests.post(
+            f"{MOONRAKER_URL}/printer/gcode/script",
+            json={"script": script},
+            timeout=300,
+        )
+        if not r.ok:
+            detail = (r.text or "").strip()
+            try:
+                j = r.json()
+                detail = (j.get("error") or {}).get("message") or j.get("detail") or detail
+            except Exception:
+                pass
+            err_msg = f"HTTP {r.status_code}: {detail[:300]}" if detail else f"HTTP {r.status_code}"
+    except Exception as e:
+        err_msg = str(e)
+    finally:
+        with _BOX_TASK_LOCK:
+            if _BOX_TASK.get("task_id") == task_id:
+                _BOX_TASK["running"] = False
+                _BOX_TASK["done"] = True
+                _BOX_TASK["error"] = err_msg
+
+
+@router.get("/api/printer/action/status")
+def api_printer_action_status(task_id: str | None = None):
+    with _BOX_TASK_LOCK:
+        st = dict(_BOX_TASK)
+    if task_id and st.get("task_id") and st["task_id"] != task_id:
+        return {"task_id": task_id, "running": False, "done": True, "action": None, "slot": None, "error": None}
+    return st
+
+
 @router.post("/api/printer/action")
 def api_printer_action(action: str = Form(...), slot: int = Form(0)):
     if not MOONRAKER_URL:
         return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
     try:
         slot_idx = max(0, min(3, int(slot)))
+        is_box_action = action in ("load_slot", "unload_slot", "uninstall_slot")
+        if is_box_action:
+            with _BOX_TASK_LOCK:
+                if _BOX_TASK.get("running"):
+                    return JSONResponse(
+                        {"status": "busy", "detail": "Trwa już inna operacja Qidi Boxa — poczekaj na jej zakończenie."},
+                        status_code=409,
+                    )
+
         if action == "home":
             script = "G28"
         elif action == "z_up":
@@ -697,10 +755,29 @@ def api_printer_action(action: str = Form(...), slot: int = Form(0)):
         else:
             return JSONResponse({"status": "invalid_action"}, status_code=400)
 
+        if is_box_action:
+            task_id = _uuid.uuid4().hex[:12]
+            with _BOX_TASK_LOCK:
+                if _BOX_TASK.get("running"):
+                    return JSONResponse(
+                        {"status": "busy", "detail": "Trwa już inna operacja Qidi Boxa — poczekaj na jej zakończenie."},
+                        status_code=409,
+                    )
+                _BOX_TASK.update({
+                    "task_id": task_id,
+                    "running": True,
+                    "done": False,
+                    "action": action,
+                    "slot": slot_idx,
+                    "error": None,
+                })
+            _threading.Thread(target=_run_box_gcode_bg, args=(task_id, script), daemon=True).start()
+            return {"status": "started", "task_id": task_id, "action": action, "slot": slot_idx, "script": script}
+
         requests.post(
             f"{MOONRAKER_URL}/printer/gcode/script",
             json={"script": script},
-            timeout=240 if action in ("load_slot", "unload_slot", "uninstall_slot") else 10,
+            timeout=10,
         ).raise_for_status()
         return {"status": "ok", "action": action, "slot": slot_idx, "script": script}
     except Exception as e:
