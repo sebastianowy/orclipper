@@ -38,6 +38,9 @@ async def slice_model(
     wall_loops: str = Form(""),
     infill_density: str = Form(""),
     infill_pattern: str = Form(""),
+    layer_height: str = Form(""),
+    top_shell_layers: str = Form(""),
+    bottom_shell_layers: str = Form(""),
     brim_mode: str = Form("auto"),
     brim_width: float = Form(5.0),
     files: list[UploadFile] = File(default=[]),
@@ -187,7 +190,25 @@ async def slice_model(
             proc_cfg["sparse_infill_density"] = f"{_id_i}%"
             if _id_i == 100 and str(proc_cfg.get("sparse_infill_pattern") or "").lower() not in {"rectilinear", "alignedrectilinear", "monotonic", "monotonicline"}:
                 proc_cfg["sparse_infill_pattern"] = "rectilinear"
-        if variable_layer_height and "layer_height" in proc_cfg:
+        _lh_raw = (layer_height or "").strip().replace(",", ".")
+        _lh_set = False
+        if _lh_raw:
+            try:
+                _lh_val = float(_lh_raw)
+                if 0.04 <= _lh_val <= 0.60:
+                    proc_cfg["layer_height"] = f"{_lh_val:.2f}".rstrip("0").rstrip(".")
+                    _lh_set = True
+            except ValueError:
+                pass
+        _tl = (top_shell_layers or "").strip()
+        if _tl.isdigit():
+            proc_cfg["top_shell_layers"] = str(max(0, min(50, int(_tl))))
+            proc_cfg["top_shell_thickness"] = "0"
+        _bl = (bottom_shell_layers or "").strip()
+        if _bl.isdigit():
+            proc_cfg["bottom_shell_layers"] = str(max(0, min(50, int(_bl))))
+            proc_cfg["bottom_shell_thickness"] = "0"
+        if variable_layer_height and not _lh_set and "layer_height" in proc_cfg:
             proc_cfg.setdefault("adaptive_layer_height", "1")
         proc_cfg.setdefault("curr_bed_type", bed_type)
         eff_proc_path = os.path.join(workdir, "process_override.json")

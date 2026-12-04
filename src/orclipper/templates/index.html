@@ -201,22 +201,39 @@
         <div id="plateQueueList" class="queue-list"></div>
       </div>
 
-      <button type="submit" id="sliceBtn" class="btn-primary" data-i18n="btn_slice">Potnij</button>
-          <details id="strengthDetails" class="strength-box">
+      <details id="strengthDetails" class="strength-box">
         <summary>
-          <span data-i18n="strength_title">Obrysy i wypełnienie</span>
+          <span data-i18n="strength_title">Warstwy, obrysy i wypełnienie</span>
           <span id="strengthBadge" class="strength-badge" data-i18n="strength_from_profile">Z profilu</span>
         </summary>
+
         <div class="strength-grid">
+          <label class="strength-field">
+            <span data-i18n="strength_layer_height">Warstwa (mm)</span>
+            <input type="number" id="layerHeightInput" name="layer_height" min="0.04" max="0.60" step="0.01" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_layer">Mniej = gładszy detal, dłuższy druk</small>
+          </label>
           <label class="strength-field">
             <span data-i18n="strength_walls">Obrysy</span>
             <input type="number" id="wallLoopsInput" name="wall_loops" min="1" max="20" step="1" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_walls">Ścianki boczne — klucz do wytrzymałości</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_top_shells">Warstwy górne</span>
+            <input type="number" id="topShellsInput" name="top_shell_layers" min="0" max="50" step="1" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_top">Pełne warstwy od góry (gładki dach)</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_bottom_shells">Warstwy dolne</span>
+            <input type="number" id="bottomShellsInput" name="bottom_shell_layers" min="0" max="50" step="1" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_bottom">Pełne warstwy podstawy przy stole</small>
           </label>
           <label class="strength-field">
             <span data-i18n="strength_infill">Wypełnienie (%)</span>
             <input type="number" id="infillDensityInput" name="infill_density" min="0" max="100" step="5" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_infill">Gęstość wnętrza (0% puste, 100% pełne)</small>
           </label>
-          <label class="strength-field strength-field-wide">
+          <label class="strength-field">
             <span data-i18n="strength_pattern">Wzór</span>
             <select id="infillPatternSelect" name="infill_pattern">
               <option value="" data-i18n="strength_from_profile">Z profilu</option>
@@ -231,15 +248,27 @@
               <option value="3dhoneycomb">3D Honeycomb</option>
               <option value="lightning">Lightning</option>
             </select>
+            <small class="strength-help" data-i18n="strength_help_pattern">Geometria kratownicy w środku modelu</small>
           </label>
         </div>
+
+        <div class="infill-preview">
+          <div id="infillPreviewSvg" class="infill-preview-svg" aria-hidden="true"></div>
+          <div class="infill-preview-meta">
+            <div id="infillPreviewName" class="infill-preview-name">Z profilu</div>
+            <div id="infillPreviewDesc" class="infill-preview-desc">Używa wzoru zapisanego w wybranym profilu procesu.</div>
+          </div>
+        </div>
+
         <div class="strength-presets">
-          <button type="button" class="strength-chip" data-wl="" data-id="" data-ip="" data-i18n="strength_preset_reset">Z profilu</button>
-          <button type="button" class="strength-chip" data-wl="4" data-id="35" data-ip="gyroid" data-i18n="strength_preset_strong">Mocny (4 / 35% Gyroid)</button>
-          <button type="button" class="strength-chip" data-wl="5" data-id="40" data-ip="gyroid" data-i18n="strength_preset_heavy">Pancerny (5 / 40% Gyroid)</button>
+          <button type="button" class="strength-chip" data-lh="" data-wl="" data-tl="" data-bl="" data-id="" data-ip="" data-i18n="strength_preset_reset">Z profilu</button>
+          <button type="button" class="strength-chip" data-lh="0.12" data-wl="" data-tl="5" data-bl="4" data-id="" data-ip="" data-i18n="strength_preset_detail">Detal (0.12 mm)</button>
+          <button type="button" class="strength-chip" data-lh="" data-wl="4" data-tl="5" data-bl="4" data-id="35" data-ip="gyroid" data-i18n="strength_preset_strong">Mocny (4 / 35% Gyroid)</button>
+          <button type="button" class="strength-chip" data-lh="" data-wl="5" data-tl="6" data-bl="5" data-id="40" data-ip="gyroid" data-i18n="strength_preset_heavy">Pancerny (5 / 40% Gyroid)</button>
         </div>
       </details>
 
+      <button type="submit" id="sliceBtn" class="btn-primary" data-i18n="btn_slice">Potnij</button>
 </form>
   </div>
 

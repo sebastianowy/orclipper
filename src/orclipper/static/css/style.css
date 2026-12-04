@@ -230,3 +230,12 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .strength-chip { width: auto; margin: 0; padding: 5px 9px; font-size: 11px; font-weight: 600; border-radius: 7px; background: #222226; border: 1px solid #35353d; color: #ccc; }
 .strength-chip:hover { background: #2c2c32; color: #fff; }
 .strength-chip.active { background: rgba(10, 132, 255, 0.2); border-color: #0a84ff; color: #7cc4ff; }
+
+/* Opisy pól i podgląd wzorów wypełnienia */
+.strength-help { font-size: 10.5px; color: #8e8e93; line-height: 1.25; margin-top: 1px; }
+.infill-preview { margin-top: 10px; padding: 8px 10px; border-radius: 9px; background: #121215; border: 1px solid #26262c; display: flex; align-items: center; gap: 10px; }
+.infill-preview-svg { width: 52px; height: 52px; flex-shrink: 0; border-radius: 7px; overflow: hidden; background: #18181d; border: 1px solid #2c2c34; display: flex; align-items: center; justify-content: center; }
+.infill-preview-svg svg { width: 100%; height: 100%; display: block; }
+.infill-preview-meta { min-width: 0; display: flex; flex-direction: column; gap: 2px; }
+.infill-preview-name { font-size: 12px; font-weight: 700; color: #e5e5ea; }
+.infill-preview-desc { font-size: 11.5px; color: #aeaeb2; line-height: 1.35; }

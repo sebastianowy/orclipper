@@ -1322,10 +1322,16 @@ sliceForm.addEventListener('submit', async (e) => {
       fd.append('scale_y', String(scaleFactors.y));
       fd.append('scale_z', String(scaleFactors.z));
     }
+    const _lh = document.getElementById('layerHeightInput')?.value?.trim() || '';
     const _wl = document.getElementById('wallLoopsInput')?.value?.trim() || '';
+    const _tl = document.getElementById('topShellsInput')?.value?.trim() || '';
+    const _bl = document.getElementById('bottomShellsInput')?.value?.trim() || '';
     const _id = document.getElementById('infillDensityInput')?.value?.trim() || '';
     const _ip = document.getElementById('infillPatternSelect')?.value?.trim() || '';
+    if (_lh) fd.set('layer_height', _lh); else fd.delete('layer_height');
     if (_wl) fd.set('wall_loops', _wl); else fd.delete('wall_loops');
+    if (_tl) fd.set('top_shell_layers', _tl); else fd.delete('top_shell_layers');
+    if (_bl) fd.set('bottom_shell_layers', _bl); else fd.delete('bottom_shell_layers');
     if (_id) fd.set('infill_density', _id); else fd.delete('infill_density');
     if (_ip) fd.set('infill_pattern', _ip); else fd.delete('infill_pattern');
     const res = await fetch('/slice', { method: 'POST', body: fd });
@@ -1373,26 +1379,69 @@ sliceForm.addEventListener('submit', async (e) => {
 
 // --- Nadpisanie obrysów i wypełnienia (Krok 1) ---
 (function initStrengthOverrides() {
+  const lhInp = document.getElementById('layerHeightInput');
   const wlInp = document.getElementById('wallLoopsInput');
+  const tlInp = document.getElementById('topShellsInput');
+  const blInp = document.getElementById('bottomShellsInput');
   const idInp = document.getElementById('infillDensityInput');
   const ipSel = document.getElementById('infillPatternSelect');
   const badge = document.getElementById('strengthBadge');
   const details = document.getElementById('strengthDetails');
-  if (!wlInp || !idInp || !ipSel || !badge || !details) return;
+  const prevSvg = document.getElementById('infillPreviewSvg');
+  const prevName = document.getElementById('infillPreviewName');
+  const prevDesc = document.getElementById('infillPreviewDesc');
+  if (!lhInp || !wlInp || !tlInp || !blInp || !idInp || !ipSel || !badge || !details) return;
+
+  const PATTERN_SVGS = {
+    '': '<svg viewBox="0 0 64 64"><rect x="10" y="10" width="44" height="44" rx="6" fill="none" stroke="#52525b" stroke-dasharray="5 4" stroke-width="2"/><path d="M20 26 H44 M20 38 H36" fill="none" stroke="#8e8e93" stroke-width="2.4" stroke-linecap="round"/></svg>',
+    gyroid: '<svg viewBox="0 0 64 64"><path d="M0 16 Q16 2 32 16 T64 16 M0 48 Q16 34 32 48 T64 48" fill="none" stroke="#7cc4ff" stroke-width="2.2"/><path d="M16 0 Q30 16 16 32 T16 64 M48 0 Q62 16 48 32 T48 64" fill="none" stroke="#38bdf8" stroke-opacity="0.7" stroke-width="2"/></svg>',
+    grid: '<svg viewBox="0 0 64 64"><path d="M0 32 L32 0 M0 64 L64 0 M32 64 L64 32 M32 0 L64 32 M0 0 L64 64 M0 32 L32 64" fill="none" stroke="#7cc4ff" stroke-width="2"/></svg>',
+    cubic: '<svg viewBox="0 0 64 64"><path d="M0 20 H64 M0 46 H64 M10 0 L42 64 M38 0 L64 52 M0 16 L24 64 M54 0 L22 64 M26 0 L0 52 M64 16 L40 64" fill="none" stroke="#7cc4ff" stroke-width="1.8"/></svg>',
+    adaptivecubic: '<svg viewBox="0 0 64 64"><path d="M0 64 L64 0 M0 0 L64 64 M0 32 H64 M32 0 V64" fill="none" stroke="#7cc4ff" stroke-opacity="0.5" stroke-width="1.5"/><path d="M0 16 H64 M0 48 H64 M16 0 V64 M48 0 V64 M0 16 L16 0 M48 0 L64 16 M0 48 L16 64 M48 64 L64 48" fill="none" stroke="#7cc4ff" stroke-width="1.8"/></svg>',
+    crosshatch: '<svg viewBox="0 0 64 64"><path d="M2 14 L14 26 L26 14 L38 26 L50 14 L62 26 M2 38 L14 50 L26 38 L38 50 L50 38 L62 50" fill="none" stroke="#7cc4ff" stroke-width="2"/><path d="M14 2 L26 14 L14 26 L26 38 L14 50 L26 62 M38 2 L50 14 L38 26 L50 38 L38 50 L50 62" fill="none" stroke="#38bdf8" stroke-opacity="0.65" stroke-width="1.8"/></svg>',
+    rectilinear: '<svg viewBox="0 0 64 64"><path d="M0 12 H64 M0 28 H64 M0 44 H64 M0 58 H64" fill="none" stroke="#7cc4ff" stroke-width="2"/><path d="M12 0 V64 M28 0 V64 M44 0 V64 M58 0 V64" fill="none" stroke="#38bdf8" stroke-opacity="0.45" stroke-width="2"/></svg>',
+    alignedrectilinear: '<svg viewBox="0 0 64 64"><path d="M0 10 H64 M0 21 H64 M0 32 H64 M0 43 H64 M0 54 H64" fill="none" stroke="#7cc4ff" stroke-width="2"/></svg>',
+    triangles: '<svg viewBox="0 0 64 64"><path d="M0 18 H64 M0 46 H64 M0 46 L26 0 M16 64 L52 0 M44 64 L64 28 M18 0 L54 64 M0 16 L28 64 M46 0 L64 32" fill="none" stroke="#7cc4ff" stroke-width="1.8"/></svg>',
+    '3dhoneycomb': '<svg viewBox="0 0 64 64"><path d="M10 4 L22 4 L28 15 L22 26 L10 26 L4 15 Z M38 4 L50 4 L56 15 L50 26 L38 26 L32 15 Z M24 26 L36 26 L42 37 L36 48 L24 48 L18 37 Z M10 48 L22 48 L28 59 M38 48 L50 48 L56 59 M28 15 H32 M4 15 H0 M56 15 H64 M18 37 H0 M42 37 H64" fill="none" stroke="#7cc4ff" stroke-width="1.9"/></svg>',
+    lightning: '<svg viewBox="0 0 64 64"><path d="M6 6 L18 22 L12 34 M18 22 L32 16 L44 6 M32 16 L38 30 L56 22 M38 30 L32 46 L48 54 M32 46 L20 58" fill="none" stroke="#7cc4ff" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  };
+
+  const PATTERN_FALLBACK_DESC = {
+    '': 'Używa wzoru zapisanego w wybranym profilu procesu.',
+    gyroid: 'Równomierna wytrzymałość w 3 osiach, brak kolizji dyszy z liniami — najlepszy wybór uniwersalny.',
+    grid: 'Szybki i sztywny, ale dysza przecina własne ścieżki na tej samej warstwie (może terkotać).',
+    cubic: 'Mocny w 3 osiach z zamkniętymi komórkami — dobry dla części konstrukcyjnych.',
+    adaptivecubic: 'Gęstszy przy ściankach i górze, rzadszy w środku — oszczędza czas i filament.',
+    crosshatch: 'Szybki jak Grid, ale bez przecinania ścieżek — cichy i dobry do dużych brył.',
+    rectilinear: 'Szybki, naprzemienny (bez kolizji dyszy); wymagany przy 100% wypełnienia.',
+    alignedrectilinear: 'Równoległe linie w jednym kierunku — bardzo szybki, sztywny głównie w jednej osi.',
+    triangles: 'Bardzo duża sztywność w płaszczyźnie XY, odporny na ściskanie boczne.',
+    '3dhoneycomb': 'Wysoka wytrzymałość w 3D, ale wolniejszy druk i więcej drgań.',
+    lightning: 'Minimalne zużycie filamentu — podpiera wyłącznie górne ścianki (figurki, dekoracje).',
+  };
 
   const chips = details.querySelectorAll('.strength-chip');
+  const allInputs = [lhInp, wlInp, tlInp, blInp, idInp, ipSel];
 
   function updateStrengthUI() {
     const tr = (k, fb, vars) => (window.t ? window.t(k, vars) : fb);
     const placeholderTxt = tr('strength_from_profile', 'Z profilu');
-    wlInp.placeholder = placeholderTxt;
-    idInp.placeholder = placeholderTxt;
+    [lhInp, wlInp, tlInp, blInp, idInp].forEach((el) => { el.placeholder = placeholderTxt; });
 
+    const lh = lhInp.value.trim();
     const wl = wlInp.value.trim();
+    const tl = tlInp.value.trim();
+    const bl = blInp.value.trim();
     const id = idInp.value.trim();
     const ip = ipSel.value.trim();
+
     const parts = [];
+    if (lh) parts.push(`${lh} mm`);
     if (wl) parts.push(tr('strength_walls_short', `${wl} obr.`, { n: wl }));
+    if (tl || bl) {
+      const tbShort = tr('strength_shells_short', `G${tl || '·'}/D${bl || '·'}`, { t: tl || '·', b: bl || '·' });
+      parts.push(tbShort);
+    }
     if (id) parts.push(`${id}%`);
     if (ip) {
       const optTxt = ipSel.options[ipSel.selectedIndex]?.textContent || ip;
@@ -1407,20 +1456,40 @@ sliceForm.addEventListener('submit', async (e) => {
       badge.classList.remove('active');
     }
 
+    if (prevSvg) prevSvg.innerHTML = PATTERN_SVGS[ip] || PATTERN_SVGS[''];
+    if (prevName) {
+      prevName.textContent = ip
+        ? (ipSel.options[ipSel.selectedIndex]?.textContent || ip)
+        : tr('infill_name_profile', 'Wzór z profilu');
+    }
+    if (prevDesc) {
+      const descKey = ip ? `infill_desc_${ip}` : 'infill_desc_default';
+      prevDesc.textContent = tr(descKey, PATTERN_FALLBACK_DESC[ip] || PATTERN_FALLBACK_DESC['']);
+    }
+
     chips.forEach((ch) => {
-      const match = (ch.dataset.wl || '') === wl && (ch.dataset.id || '') === id && (ch.dataset.ip || '') === ip;
+      const match =
+        (ch.dataset.lh || '') === lh &&
+        (ch.dataset.wl || '') === wl &&
+        (ch.dataset.tl || '') === tl &&
+        (ch.dataset.bl || '') === bl &&
+        (ch.dataset.id || '') === id &&
+        (ch.dataset.ip || '') === ip;
       ch.classList.toggle('active', match);
     });
   }
 
-  [wlInp, idInp, ipSel].forEach((el) => {
+  allInputs.forEach((el) => {
     el.addEventListener('input', updateStrengthUI);
     el.addEventListener('change', updateStrengthUI);
   });
 
   chips.forEach((ch) => {
     ch.addEventListener('click', () => {
+      lhInp.value = ch.dataset.lh || '';
       wlInp.value = ch.dataset.wl || '';
+      tlInp.value = ch.dataset.tl || '';
+      blInp.value = ch.dataset.bl || '';
       idInp.value = ch.dataset.id || '';
       ipSel.value = ch.dataset.ip || '';
       updateStrengthUI();
