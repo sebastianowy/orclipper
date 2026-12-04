@@ -205,5 +205,12 @@
   "plate_label": "Stół",
   "variable_layer_height": "Zmienna wysokość warstwy",
   "tip_variable_layer_height": "Zmienna wysokość warstwy — zachowuje ustawienia zmiennej wysokości warstw z pliku .3mf lub profilu (wersja CLI OrcaSlicera nie generuje jej sama dla surowego STL).",
-  "printer_presets": "Presety"
+  "printer_presets": "Presety",
+  "meta_cost": "Szac. koszt",
+  "cost_power_only": "sam prąd",
+  "summary_cost_filament": "Koszt filamentu",
+  "summary_cost_power": "Koszt prądu (~{watts} W)",
+  "summary_cost_total": "Koszt całkowity",
+  "summary_cost_no_price": "brak ceny w Spoolmanie",
+  "summary_filament_short": "filament"
 }

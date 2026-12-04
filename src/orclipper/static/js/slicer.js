@@ -408,6 +408,117 @@ stepPills[1]?.addEventListener('click', () => goToStep(2));
 stepPills[2]?.addEventListener('click', () => goToStep(3));
 
 // --- Elementy Kroku 2 ---
+// --- Kalkulacja kosztu wydruku (filament ze Spoolmana + prąd) ---
+let pricingData = {
+  currency: 'zł',
+  electricity_price_kwh: 0,
+  printer_avg_watts: 0,
+  spool_cost_per_g: {},
+};
+
+async function loadPricing() {
+  try {
+    const r = await fetch('/api/pricing');
+    if (!r.ok) return;
+    const d = await r.json();
+    pricingData = {
+      currency: d.currency || 'zł',
+      electricity_price_kwh: Number(d.electricity_price_kwh) || 0,
+      printer_avg_watts: Number(d.printer_avg_watts) || 0,
+      spool_cost_per_g: d.spool_cost_per_g || {},
+    };
+    if (activeArtifact?.baseMetaRows) renderMetaGrid(activeArtifact.baseMetaRows);
+    if (currentStep === 3) renderStep3();
+  } catch {}
+}
+loadPricing();
+
+function parseDurationSec(val) {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  const s = String(val || '').trim();
+  if (!s) return 0;
+  if (/^\d+:\d{2}(:\d{2})?$/.test(s)) {
+    const p = s.split(':').map(Number);
+    return p.length === 3 ? p[0] * 3600 + p[1] * 60 + p[2] : p[0] * 60 + p[1];
+  }
+  let total = 0;
+  const d = s.match(/(\d+(?:\.\d+)?)\s*d/i);
+  const h = s.match(/(\d+(?:\.\d+)?)\s*h/i);
+  const m = s.match(/(\d+(?:\.\d+)?)\s*m(?!s)/i);
+  const sec = s.match(/(\d+(?:\.\d+)?)\s*s/i);
+  if (d) total += parseFloat(d[1]) * 86400;
+  if (h) total += parseFloat(h[1]) * 3600;
+  if (m) total += parseFloat(m[1]) * 60;
+  if (sec) total += parseFloat(sec[1]);
+  return total;
+}
+
+function parseWeightGrams(val) {
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  const s = String(val || '').trim();
+  if (!s) return 0;
+  if (/\bm\b/i.test(s) && !/g/i.test(s)) return 0;
+  const m = s.replace(',', '.').match(/(\d+(?:\.\d+)?)/);
+  return m ? parseFloat(m[1]) : 0;
+}
+
+function fmtMoney(val, curr) {
+  const lang = document.documentElement.lang || 'pl';
+  const num = Number(val).toFixed(2);
+  const formatted = lang.startsWith('pl') ? num.replace('.', ',') : num;
+  if (curr === '$' || curr === '£') return `${curr}${formatted}`;
+  return `${formatted} ${curr}`;
+}
+
+function calcPrintCost() {
+  if (!activeArtifact) return null;
+  const curr = pricingData.currency || 'zł';
+  const weightG = Number(activeArtifact.est_weight_g) || parseWeightGrams(activeArtifact.est_weight);
+  const timeSec = Number(activeArtifact.est_time_sec) || parseDurationSec(activeArtifact.est_time);
+
+  const selOpt = (step2SlotSelect && step2SlotSelect.options.length)
+    ? step2SlotSelect.options[step2SlotSelect.selectedIndex]
+    : (slotSelect && slotSelect.options.length ? slotSelect.options[slotSelect.selectedIndex] : null);
+  const spoolId = selOpt?.dataset?.spoolId || '';
+  const costPerG = spoolId ? pricingData.spool_cost_per_g?.[String(spoolId)] : null;
+
+  const filamentCost = (weightG > 0 && typeof costPerG === 'number' && costPerG > 0)
+    ? weightG * costPerG
+    : null;
+  const watts = pricingData.printer_avg_watts || 0;
+  const kwhPrice = pricingData.electricity_price_kwh || 0;
+  const powerEnabled = watts > 0 && kwhPrice > 0;
+  const powerCost = (powerEnabled && timeSec > 0)
+    ? (timeSec / 3600) * (watts / 1000) * kwhPrice
+    : null;
+
+  if (filamentCost === null && powerCost === null) return null;
+
+  const tr = (k, fb, vars) => (window.t ? window.t(k, vars) : fb);
+  const totalVal = (filamentCost || 0) + (powerCost || 0);
+  const hasFullTotal = filamentCost !== null;
+  const step2Label = hasFullTotal
+    ? (powerCost !== null ? `~${fmtMoney(totalVal, curr)}` : fmtMoney(totalVal, curr))
+    : `~${fmtMoney(totalVal, curr)} (${tr('cost_power_only', 'prąd')})`;
+
+  return {
+    currency: curr,
+    watts,
+    filamentCost,
+    powerCost,
+    totalVal,
+    hasFullTotal,
+    step2Label,
+    filamentText: filamentCost !== null
+      ? fmtMoney(filamentCost, curr)
+      : tr('summary_cost_no_price', 'brak ceny w Spoolmanie'),
+    powerText: powerCost !== null ? `~${fmtMoney(powerCost, curr)}` : null,
+    totalText: hasFullTotal
+      ? (powerCost !== null ? `~${fmtMoney(totalVal, curr)}` : fmtMoney(totalVal, curr))
+      : `~${fmtMoney(totalVal, curr)} (+ ${tr('summary_filament_short', 'filament')})`,
+  };
+}
+
 const step2SourceBadge = document.getElementById('step2SourceBadge');
 const step2FileName = document.getElementById('step2FileName');
 const step2ThumbWrap = document.getElementById('step2ThumbWrap');
@@ -540,13 +651,21 @@ function updateStep2SlotUI() {
       step2MatWarn.textContent = '';
     }
   }
+  if (activeArtifact?.baseMetaRows) renderMetaGrid(activeArtifact.baseMetaRows);
 }
 step2SlotSelect?.addEventListener('change', updateStep2SlotUI);
 
 function renderMetaGrid(rows) {
   if (!step2MetaGrid) return;
+  if (activeArtifact) activeArtifact.baseMetaRows = rows;
+  const allRows = [...rows];
+  const cost = calcPrintCost();
+  if (cost && cost.step2Label) {
+    const tr = (k, fb) => (window.t ? window.t(k) : fb);
+    allRows.push([tr('meta_cost', 'Szac. koszt'), cost.step2Label]);
+  }
   step2MetaGrid.innerHTML = '';
-  for (const [k, v] of rows) {
+  for (const [k, v] of allRows) {
     if (!v) continue;
     const cell = document.createElement('div');
     cell.className = 'meta-cell';
@@ -654,6 +773,8 @@ async function loadSlicedPlate(plateIdx, forcePreview = false) {
   activeArtifact.file = pl.file;
   activeArtifact.est_time = pl.est_time;
   activeArtifact.est_weight = pl.est_weight;
+  activeArtifact.est_time_sec = parseDurationSec(pl.est_time);
+  activeArtifact.est_weight_g = parseWeightGrams(pl.est_weight);
 
   step2FileName.textContent = pl.file;
   const sp = [];
@@ -740,6 +861,8 @@ window.openPrinterGcodeInStep2 = async (path, sizeMb) => {
     activeArtifact.tempsLabel = tempsStr;
     activeArtifact.est_time = dur;
     activeArtifact.est_weight = weightStr;
+    activeArtifact.est_time_sec = Number(m.estimated_time) || 0;
+    activeArtifact.est_weight_g = Number(m.filament_weight_total) || 0;
 
     if (m.detected_slot !== null && m.detected_slot !== undefined && [...step2SlotSelect.options].some(o => o.value === String(m.detected_slot))) {
       activeArtifact.slot = Number(m.detected_slot);
@@ -833,6 +956,24 @@ function renderStep3() {
   }
   if (activeArtifact.est_time) rows.push([tr('summary_time', 'Czas'), activeArtifact.est_time]);
   if (activeArtifact.est_weight) rows.push([tr('meta_weight', 'Waga'), activeArtifact.est_weight]);
+
+  const cost = calcPrintCost();
+  if (cost) {
+    const filHtml = cost.filamentCost !== null
+      ? cost.filamentText
+      : `<span style="color:#8e8e93;font-weight:400;">${cost.filamentText}</span>`;
+    rows.push([tr('summary_cost_filament', 'Koszt filamentu'), filHtml]);
+    if (cost.powerText) {
+      const pLabel = window.t
+        ? window.t('summary_cost_power', { watts: Math.round(cost.watts) })
+        : `Koszt prądu (~${Math.round(cost.watts)} W)`;
+      rows.push([pLabel, cost.powerText]);
+    }
+    rows.push([
+      tr('summary_cost_total', 'Koszt całkowity'),
+      `<span style="color:#7ef2a6;font-size:15px;">${cost.totalText}</span>`,
+    ]);
+  }
 
   if (step3Summary) {
     step3Summary.innerHTML = rows.map(([k, v]) =>

@@ -14,3 +14,17 @@ PROJECT_ROOT = Path(__file__).resolve().parents[2]
 LOCALES_DIR = PROJECT_ROOT / "locales"
 ORCA_SLICER_BIN = os.getenv("ORCA_SLICER_BIN", "/opt/orcaslicer/bin/orca-slicer")
 ORCA_CONFIG_DIR = os.getenv("ORCA_CONFIG_DIR", "/root/.config/OrcaSlicer")
+
+def _env_float(name: str, default: float) -> float:
+    raw = (os.getenv(name) or "").strip().replace(",", ".")
+    if not raw:
+        return default
+    try:
+        return float(raw)
+    except ValueError:
+        return default
+
+
+CURRENCY = (os.getenv("CURRENCY") or "").strip()
+ELECTRICITY_PRICE_KWH = _env_float("ELECTRICITY_PRICE_KWH", 1.15)
+PRINTER_AVG_WATTS = _env_float("PRINTER_AVG_WATTS", 150.0)

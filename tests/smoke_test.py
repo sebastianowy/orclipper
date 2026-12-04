@@ -150,6 +150,14 @@ class OrclipperSmokeTests(unittest.TestCase):
         self.assertFalse(slots_res.json()["enabled"])
         self.assertEqual(len(slots_res.json()["slots"]), 4)
 
+        pricing_res = self.client.get("/api/pricing")
+        self.assertEqual(pricing_res.status_code, 200)
+        pdata = pricing_res.json()
+        self.assertIn("currency", pdata)
+        self.assertIn("electricity_price_kwh", pdata)
+        self.assertIn("printer_avg_watts", pdata)
+        self.assertEqual(pdata["spool_cost_per_g"], {})
+
     def test_06_slice_endpoint_pipeline(self):
         r_missing = self.client.post(
             "/slice",

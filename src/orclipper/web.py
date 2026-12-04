@@ -97,3 +97,56 @@ def _orig_index():
         .replace("__SPOOLMAN_URL__", html.escape(SPOOLMAN_PUBLIC_URL))
     )
     return page
+
+@router.get("/api/pricing")
+def api_pricing():
+    import json as _json
+    import requests as _requests
+    from . import config as _cfg
+
+    spool_cost_per_g: dict[str, float] = {}
+    currency = _cfg.CURRENCY
+    spoolman_url = (getattr(_cfg, "SPOOLMAN_URL", "") or "").rstrip("/")
+
+    if spoolman_url:
+        try:
+            r = _requests.get(f"{spoolman_url}/api/v1/spool", timeout=3)
+            if r.ok:
+                for sp in r.json():
+                    sid = sp.get("id")
+                    if sid is None:
+                        continue
+                    fil = sp.get("filament") or {}
+                    price = sp.get("price")
+                    if price is None or float(price) <= 0:
+                        price = fil.get("price")
+                    weight = sp.get("initial_weight") or fil.get("weight") or 1000.0
+                    if price is not None and float(price) > 0 and float(weight) > 0:
+                        spool_cost_per_g[str(sid)] = round(float(price) / float(weight), 6)
+        except Exception:
+            pass
+
+        if not currency:
+            try:
+                rc = _requests.get(f"{spoolman_url}/api/v1/setting/currency", timeout=3)
+                if rc.ok:
+                    raw_val = (rc.json() or {}).get("value", "")
+                    if isinstance(raw_val, str) and raw_val:
+                        try:
+                            currency = str(_json.loads(raw_val)).strip()
+                        except Exception:
+                            currency = raw_val.strip().strip('"')
+            except Exception:
+                pass
+
+    if not currency:
+        currency = "zł"
+    elif currency.upper() == "PLN":
+        currency = "zł"
+
+    return {
+        "currency": currency,
+        "electricity_price_kwh": _cfg.ELECTRICITY_PRICE_KWH,
+        "printer_avg_watts": _cfg.PRINTER_AVG_WATTS,
+        "spool_cost_per_g": spool_cost_per_g,
+    }

@@ -205,5 +205,12 @@
   "plate_label": "Plate",
   "variable_layer_height": "Variable layer height",
   "tip_variable_layer_height": "Variable layer height — preserves variable layer settings from a .3mf file or profile (OrcaSlicer CLI does not auto-generate it from raw STL).",
-  "printer_presets": "Presets"
+  "printer_presets": "Presets",
+  "meta_cost": "Est. cost",
+  "cost_power_only": "power only",
+  "summary_cost_filament": "Filament cost",
+  "summary_cost_power": "Electricity (~{watts} W)",
+  "summary_cost_total": "Total cost",
+  "summary_cost_no_price": "no price in Spoolman",
+  "summary_filament_short": "filament"
 }
