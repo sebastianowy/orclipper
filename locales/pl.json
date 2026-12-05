@@ -280,5 +280,8 @@
   "printer_confirm_pause": "Wstrzymać bieżący wydruk?",
   "printer_pausing": "Pauzowanie…",
   "printer_resuming": "Wznawianie…",
-  "scad_name_required": "Podaj nazwę projektu przed wygenerowaniem podglądu 3D."
+  "scad_name_required": "Podaj nazwę projektu przed wygenerowaniem podglądu 3D.",
+  "summary_filament_switch": "Wymiana filamentu",
+  "summary_switch_from_to": "Automatyczna przed startem: Slot {from} → Slot {to}",
+  "summary_switch_load": "Automatyczne załadowanie przed startem: Slot {to}"
 }

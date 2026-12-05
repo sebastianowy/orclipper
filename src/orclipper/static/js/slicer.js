@@ -1193,6 +1193,29 @@ function renderStep3() {
     if (activeArtifact.materialLabel) rows.push([tr('meta_material', 'Materiał'), activeArtifact.materialLabel]);
     if (activeArtifact.tempsLabel) rows.push([tr('meta_temps', 'Temperatury'), activeArtifact.tempsLabel]);
   }
+  const _slotSel = (step2SlotSelect && step2SlotSelect.options.length) ? step2SlotSelect : slotSelect;
+  const _selOpt = _slotSel?.options?.[_slotSel.selectedIndex] || null;
+  if (_selOpt && _selOpt.dataset.spoolId && _selOpt.dataset.loaded !== '1') {
+    const _loadedOpt = [..._slotSel.options].find((o) => o.dataset.loaded === '1');
+    const _toSlot = Number(_selOpt.value) + 1;
+    let _swTxt = '';
+    if (_loadedOpt && _loadedOpt.value !== _selOpt.value) {
+      const _fromSlot = Number(_loadedOpt.value) + 1;
+      _swTxt = window.t
+        ? window.t('summary_switch_from_to', { from: _fromSlot, to: _toSlot })
+        : `Automatyczna przed startem: Slot ${_fromSlot} → Slot ${_toSlot}`;
+    } else if (!_loadedOpt) {
+      _swTxt = window.t
+        ? window.t('summary_switch_load', { to: _toSlot })
+        : `Automatyczne załadowanie przed startem: Slot ${_toSlot}`;
+    }
+    if (_swTxt) {
+      rows.push([
+        tr('summary_filament_switch', 'Wymiana filamentu'),
+        `<span style="color:#ffd60a;">⇄ ${_swTxt}</span>`,
+      ]);
+    }
+  }
   if (activeArtifact.est_time) rows.push([tr('summary_time', 'Czas'), activeArtifact.est_time]);
   if (activeArtifact.est_weight) rows.push([tr('meta_weight', 'Waga'), activeArtifact.est_weight]);
 

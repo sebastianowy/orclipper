@@ -280,5 +280,8 @@
   "printer_confirm_pause": "Pause the current print?",
   "printer_pausing": "Pausing…",
   "printer_resuming": "Resuming…",
-  "scad_name_required": "Enter a project name before generating a 3D preview."
+  "scad_name_required": "Enter a project name before generating a 3D preview.",
+  "summary_filament_switch": "Filament change",
+  "summary_switch_from_to": "Automatic before start: Slot {from} → Slot {to}",
+  "summary_switch_load": "Automatic load before start: Slot {to}"
 }
