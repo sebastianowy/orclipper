@@ -2,7 +2,7 @@ import html
 import json
 from pathlib import Path
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Form
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from .config import (
@@ -150,3 +150,68 @@ def api_pricing():
         "printer_avg_watts": _cfg.PRINTER_AVG_WATTS,
         "spool_cost_per_g": spool_cost_per_g,
     }
+
+def _resolve_scad_history_path():
+    from . import config as _cfg
+    p = _cfg.SCAD_HISTORY_FILE
+    try:
+        p.parent.mkdir(parents=True, exist_ok=True)
+        test_f = p.parent / ".scad_hist_write_test"
+        test_f.touch(exist_ok=True)
+        test_f.unlink(missing_ok=True)
+        return p
+    except Exception:
+        fb = _cfg.JOBS_DIR / "scad_history.json"
+        fb.parent.mkdir(parents=True, exist_ok=True)
+        return fb
+
+
+def _read_scad_history(path) -> list[dict]:
+    import json as _json
+    if not path.is_file():
+        return []
+    try:
+        data = _json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, list) else []
+    except Exception:
+        return []
+
+
+@router.get("/api/scad/history")
+def api_scad_history_get():
+    from . import config as _cfg
+    path = _resolve_scad_history_path()
+    return {"items": _read_scad_history(path)[: _cfg.SCAD_HISTORY_MAX], "max": _cfg.SCAD_HISTORY_MAX}
+
+
+@router.post("/api/scad/history")
+def api_scad_history_add(name: str = Form(""), code: str = Form(...)):
+    import datetime as _dt
+    import fcntl as _fcntl
+    import json as _json
+    import os as _os
+    from . import config as _cfg
+
+    trimmed = (code or "").strip()
+    if not trimmed:
+        return JSONResponse({"status": "empty_code"}, status_code=400)
+    clean_name = (name or "").strip()[:120]
+    first_line = next((ln.strip() for ln in trimmed.splitlines() if ln.strip()), "SCAD")
+    preview = first_line[:48] + ("…" if len(first_line) > 48 else "")
+    ts = _dt.datetime.now().strftime("%Y-%m-%d %H:%M")
+
+    path = _resolve_scad_history_path()
+    lock_path = path.with_suffix(".lock")
+    with open(lock_path, "a+", encoding="utf-8") as lf:
+        _fcntl.flock(lf.fileno(), _fcntl.LOCK_EX)
+        try:
+            items = [it for it in _read_scad_history(path) if isinstance(it, dict) and it.get("code") != trimmed]
+            items.insert(0, {"ts": ts, "name": clean_name, "preview": preview, "code": trimmed})
+            items = items[: _cfg.SCAD_HISTORY_MAX]
+            tmp_path = path.with_suffix(".tmp")
+            tmp_path.write_text(_json.dumps(items, ensure_ascii=False, indent=2), encoding="utf-8")
+            _os.replace(tmp_path, path)
+        finally:
+            _fcntl.flock(lf.fileno(), _fcntl.LOCK_UN)
+
+    return {"status": "ok", "items": items, "max": _cfg.SCAD_HISTORY_MAX}

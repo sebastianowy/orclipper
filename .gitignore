@@ -9,3 +9,6 @@ profiles/*
 !profiles/.gitkeep
 orcaslicer-config/*
 !orcaslicer-config/.gitkeep
+
+data/*
+!data/.gitkeep

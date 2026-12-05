@@ -10,6 +10,7 @@ services:
       - ./locales:/app/locales:ro
       - ./profiles:/profiles:ro
       - ./orcaslicer-config:/root/.config/OrcaSlicer
+- ./data:/data
     ports:
       - "8085:8000"
     entrypoint: ["uvicorn", "--app-dir", "/app/src", "orclipper.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]

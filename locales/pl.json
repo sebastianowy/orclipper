@@ -78,8 +78,8 @@
   "status_sync_error": "Wystąpił błąd podczas synchronizacji slotów",
   "scad_paste": "Wklej ze schowka",
   "scad_clear": "Wyczyść",
-  "scad_history_count": "Historia cięć ({count}/{max})…",
-  "scad_history_empty": "Brak historii cięć",
+  "scad_history_count": "Historia kodów SCAD ({count}/{max})",
+  "scad_history_empty": "Historia kodów SCAD (pusta)",
   "scad_code_fallback": "(kod)",
   "scad_paste_http": "Użyj Ctrl+V (HTTP)",
   "scad_pasted": "Wklejono",
@@ -276,5 +276,9 @@
   "status_print_remapping": "Przepisywanie wybranego slotu w G-code…",
   "status_print_switching": "Wymiana filamentu (grzanie dyszy i ładowanie slotu)…",
   "status_print_uploading": "Wysyłanie G-code na drukarkę i start…",
-  "status_print_starting": "Uruchamianie wydruku na drukarce…"
+  "status_print_starting": "Uruchamianie wydruku na drukarce…",
+  "printer_confirm_pause": "Wstrzymać bieżący wydruk?",
+  "printer_pausing": "Pauzowanie…",
+  "printer_resuming": "Wznawianie…",
+  "scad_name_required": "Podaj nazwę projektu przed wygenerowaniem podglądu 3D."
 }

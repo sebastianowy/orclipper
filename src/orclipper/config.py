@@ -28,3 +28,6 @@ def _env_float(name: str, default: float) -> float:
 CURRENCY = (os.getenv("CURRENCY") or "").strip()
 ELECTRICITY_PRICE_KWH = _env_float("ELECTRICITY_PRICE_KWH", 1.15)
 PRINTER_AVG_WATTS = _env_float("PRINTER_AVG_WATTS", 150.0)
+
+SCAD_HISTORY_MAX = 200
+SCAD_HISTORY_FILE = Path(os.getenv("SCAD_HISTORY_FILE", "/data/scad_history.json"))

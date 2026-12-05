@@ -78,8 +78,8 @@
   "status_sync_error": "An error occurred while synchronizing slots",
   "scad_paste": "Paste from clipboard",
   "scad_clear": "Clear",
-  "scad_history_count": "Slice history ({count}/{max})…",
-  "scad_history_empty": "No slice history",
+  "scad_history_count": "SCAD code history ({count}/{max})",
+  "scad_history_empty": "SCAD code history (empty)",
   "scad_code_fallback": "(code)",
   "scad_paste_http": "Use Ctrl+V (HTTP)",
   "scad_pasted": "Pasted",
@@ -276,5 +276,9 @@
   "status_print_remapping": "Remapping selected slot in G-code…",
   "status_print_switching": "Switching filament (heating nozzle and loading slot)…",
   "status_print_uploading": "Uploading G-code and starting print…",
-  "status_print_starting": "Starting print on printer…"
+  "status_print_starting": "Starting print on printer…",
+  "printer_confirm_pause": "Pause the current print?",
+  "printer_pausing": "Pausing…",
+  "printer_resuming": "Resuming…",
+  "scad_name_required": "Enter a project name before generating a 3D preview."
 }

@@ -174,6 +174,13 @@ class OrclipperSmokeTests(unittest.TestCase):
         self.assertEqual(pst_res.status_code, 200)
         self.assertFalse(pst_res.json()["running"])
 
+        h_post = self.client.post("/api/scad/history", data={"name": "test_part", "code": "cube([10,10,10]);"})
+        self.assertEqual(h_post.status_code, 200)
+        self.assertEqual(h_post.json()["items"][0]["name"], "test_part")
+        h_get = self.client.get("/api/scad/history")
+        self.assertEqual(h_get.status_code, 200)
+        self.assertGreaterEqual(len(h_get.json()["items"]), 1)
+
     def test_06_slice_endpoint_pipeline(self):
         r_missing = self.client.post(
             "/slice",
