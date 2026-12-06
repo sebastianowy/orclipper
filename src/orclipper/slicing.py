@@ -20,6 +20,31 @@ from .projects_queue import save_project_recipe, store_blob
 
 router = APIRouter()
 
+import threading as _slice_threading
+
+def _slice_status_path(task_id: str) -> pathlib.Path:
+    JOBS_DIR.mkdir(parents=True, exist_ok=True)
+    return JOBS_DIR / f"slice_task_{task_id}.json"
+
+def _write_slice_status(task_id: str, data: dict) -> None:
+    p = _slice_status_path(task_id)
+    tmp = p.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+    os.replace(tmp, p)
+
+@router.get("/api/slice/status/{task_id}")
+def api_slice_status(task_id: str):
+    if not re.fullmatch(r"[0-9a-f]{12}", task_id):
+        return JSONResponse({"status": "invalid_task"}, status_code=400)
+    p = _slice_status_path(task_id)
+    if not p.is_file():
+        return JSONResponse({"status": "not_found"}, status_code=404)
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=500)
+
+
 def _build_slice_hints(
     rc: int,
     full_out: str,
@@ -82,6 +107,7 @@ async def slice_model(
     brim_width: float = Form(5.0),
     files: list[UploadFile] = File(default=[]),
     items_meta: str = Form(""),
+    async_mode: bool = Form(False),
 ):
     cleanup_old_jobs()
     proc_path = PROCESS_DIR / os.path.basename(process)
@@ -93,6 +119,7 @@ async def slice_model(
         return JSONResponse({"status": "invalid_profile", "filament": filament}, status_code=400)
 
     workdir = tempfile.mkdtemp()
+    bg_started = False
     try:
         out_dir = os.path.join(workdir, "out")
         os.makedirs(out_dir, exist_ok=True)
@@ -248,211 +275,240 @@ async def slice_model(
             all_inputs = [input_path] * copies
             input_groups = [all_inputs]
 
-        cmd = ["nice", "-n", "15", "xvfb-run", "-a", ORCA_SLICER_BIN]
-        if auto_orient:
-            cmd += ["--orient", "1"]
-        if auto_arrange or len(all_inputs) > 1:
-            cmd += ["--arrange", "1"]
-        proc_cfg = json.loads(pathlib.Path(proc_path).read_text(encoding="utf-8"))
-        proc_cfg["exclude_object"] = "1"
-        proc_cfg["enable_support"] = "1" if enable_support else "0"
-        if enable_support:
-            proc_cfg["support_type"] = "tree(auto)"
-        if brim_mode == "on":
-            proc_cfg["brim_type"] = "outer_only"
-            proc_cfg["brim_width"] = str(max(1.0, min(float(brim_width), 30.0)))
-        elif brim_mode == "off":
-            proc_cfg["brim_type"] = "no_brim"
-        else:
-            proc_cfg["brim_type"] = "auto_brim"
-        m_cfg = json.loads(pathlib.Path(MACHINE_PROFILE).read_text(encoding="utf-8"))
-        bed_type = (
-            os.environ.get("BED_TYPE", "").strip()
-            or (m_cfg.get("curr_bed_type") or m_cfg.get("default_bed_type") or "").strip()
-            or "Textured PEI Plate"
-        )
-        m_cfg["support_multi_bed_types"] = "1"
-        eff_machine_path = os.path.join(workdir, "machine_override.json")
-        pathlib.Path(eff_machine_path).write_text(json.dumps(m_cfg), encoding="utf-8")
-
-        _wl = (wall_loops or "").strip()
-        if _wl.isdigit():
-            proc_cfg["wall_loops"] = str(max(1, min(20, int(_wl))))
-        _ipat = (infill_pattern or "").strip().lower()
-        if _ipat in {"gyroid", "grid", "cubic", "adaptivecubic", "crosshatch", "rectilinear", "alignedrectilinear", "triangles", "3dhoneycomb", "lightning"}:
-            proc_cfg["sparse_infill_pattern"] = _ipat
-        _idens = (infill_density or "").strip().rstrip("%").strip()
-        if _idens.isdigit():
-            _id_i = max(0, min(100, int(_idens)))
-            proc_cfg["sparse_infill_density"] = f"{_id_i}%"
-            if _id_i == 100 and str(proc_cfg.get("sparse_infill_pattern") or "").lower() not in {"rectilinear", "alignedrectilinear", "monotonic", "monotonicline"}:
-                proc_cfg["sparse_infill_pattern"] = "rectilinear"
-        _lh_raw = (layer_height or "").strip().replace(",", ".")
-        _lh_set = False
-        if _lh_raw:
+        def _run_slice_pipeline():
             try:
-                _lh_val = float(_lh_raw)
-                if 0.04 <= _lh_val <= 0.60:
-                    proc_cfg["layer_height"] = f"{_lh_val:.2f}".rstrip("0").rstrip(".")
-                    _lh_set = True
-            except ValueError:
-                pass
-        _tl = (top_shell_layers or "").strip()
-        if _tl.isdigit():
-            proc_cfg["top_shell_layers"] = str(max(0, min(50, int(_tl))))
-            proc_cfg["top_shell_thickness"] = "0"
-        _bl = (bottom_shell_layers or "").strip()
-        if _bl.isdigit():
-            proc_cfg["bottom_shell_layers"] = str(max(0, min(50, int(_bl))))
-            proc_cfg["bottom_shell_thickness"] = "0"
-        if variable_layer_height and not _lh_set and "layer_height" in proc_cfg:
-            proc_cfg.setdefault("adaptive_layer_height", "1")
-        proc_cfg.setdefault("curr_bed_type", bed_type)
-        eff_proc_path = os.path.join(workdir, "process_override.json")
-        pathlib.Path(eff_proc_path).write_text(json.dumps(proc_cfg), encoding="utf-8")
-        base_cmd = cmd + [
-            "--slice", "0",
-            "--load-settings", f"{eff_machine_path};{eff_proc_path}",
-            "--load-filaments", str(fil_path),
-        ]
-
-        def _run_orca(inp_list, target_dir):
-            os.makedirs(target_dir, exist_ok=True)
-            run_cmd = base_cmd + ["--outputdir", target_dir] + inp_list
-            return subprocess.run(run_cmd, capture_output=True, text=True, cwd=(ORCA_CONFIG_DIR if (os.path.isdir(ORCA_CONFIG_DIR) and os.access(ORCA_CONFIG_DIR, os.R_OK | os.X_OK)) else workdir)), run_cmd
-
-        res, last_cmd = _run_orca(all_inputs, out_dir)
-        gcode_paths = []
-        if res.returncode == 0:
-            gcode_paths = [
-                pathlib.Path(out_dir) / f
-                for f in sorted([f for f in os.listdir(out_dir) if f.endswith(".gcode")], key=_nat_key)
-            ]
-        elif len(all_inputs) > 1:
-            print(f"[SLICE_FALLBACK] rc={res.returncode} — dzielenie na osobne stoły ({len(input_groups)} grup)", flush=True)
-            batches = input_groups if len(input_groups) > 1 else [[x] for x in all_inputs]
-            for b_idx, batch in enumerate(batches, 1):
-                sub_dir = os.path.join(out_dir, f"batch_{b_idx}")
-                sub_res, last_cmd = _run_orca(batch, sub_dir)
-                if sub_res.returncode != 0 and len(batch) > 1:
-                    for s_idx, single in enumerate(batch, 1):
-                        s_dir = os.path.join(out_dir, f"batch_{b_idx}_{s_idx}")
-                        s_res, last_cmd = _run_orca([single], s_dir)
-                        if s_res.returncode != 0:
-                            full_out = ((s_res.stderr or "") + "\n" + (s_res.stdout or "")).strip()
-                            print(f"[SLICE_ERROR] rc={s_res.returncode} cmd={last_cmd}\n{full_out[-2000:]}", flush=True)
-                            return JSONResponse({"status": "slice_error", "stderr": full_out[-1500:]}, status_code=500)
-                        gcode_paths.extend([
-                            pathlib.Path(s_dir) / f
-                            for f in sorted([f for f in os.listdir(s_dir) if f.endswith(".gcode")], key=_nat_key)
-                        ])
-                elif sub_res.returncode != 0:
-                    full_out = ((sub_res.stderr or "") + "\n" + (sub_res.stdout or "")).strip()
-                    print(f"[SLICE_ERROR] rc={sub_res.returncode} cmd={last_cmd}\n{full_out[-2000:]}", flush=True)
-                    return JSONResponse({"status": "slice_error", "stderr": full_out[-1500:]}, status_code=500)
+                cmd = ["nice", "-n", "15", "xvfb-run", "-a", ORCA_SLICER_BIN]
+                if auto_orient:
+                    cmd += ["--orient", "1"]
+                if auto_arrange or len(all_inputs) > 1:
+                    cmd += ["--arrange", "1"]
+                proc_cfg = json.loads(pathlib.Path(proc_path).read_text(encoding="utf-8"))
+                proc_cfg["exclude_object"] = "1"
+                proc_cfg["enable_support"] = "1" if enable_support else "0"
+                if enable_support:
+                    proc_cfg["support_type"] = "tree(auto)"
+                if brim_mode == "on":
+                    proc_cfg["brim_type"] = "outer_only"
+                    proc_cfg["brim_width"] = str(max(1.0, min(float(brim_width), 30.0)))
+                elif brim_mode == "off":
+                    proc_cfg["brim_type"] = "no_brim"
                 else:
-                    gcode_paths.extend([
-                        pathlib.Path(sub_dir) / f
-                        for f in sorted([f for f in os.listdir(sub_dir) if f.endswith(".gcode")], key=_nat_key)
-                    ])
-        else:
-            if res.returncode == 232 and len(all_inputs) == 1 and str(all_inputs[0]).lower().endswith(".3mf"):
-                clean_3mf = str(all_inputs[0])[:-4] + "_clean.3mf"
-                print("[SLICE_FALLBACK] rc=232 — usuwanie Metadata/ z 3MF i ponawianie cięcia", flush=True)
-                try:
-                    with zipfile.ZipFile(all_inputs[0], "r") as zin, zipfile.ZipFile(clean_3mf, "w", zipfile.ZIP_DEFLATED) as zout:
-                        for item in zin.infolist():
-                            if item.filename.startswith("Metadata/"):
-                                continue
-                            zout.writestr(item, zin.read(item.filename))
-                    res, last_cmd = _run_orca([clean_3mf], out_dir)
-                except Exception as e:
-                    print(f"[SLICE_FALLBACK_ERR] {e}", flush=True)
-            if res.returncode == 0:
-                gcode_paths = [
-                    pathlib.Path(out_dir) / f
-                    for f in sorted([f for f in os.listdir(out_dir) if f.endswith(".gcode")], key=_nat_key)
-                ]
-            else:
-                full_out = ((res.stderr or "") + "\n" + (res.stdout or "")).strip()
-                print(f"[SLICE_ERROR] rc={res.returncode} cmd={last_cmd}\n{full_out[-2000:]}", flush=True)
-                hint = _build_slice_hints(
-                    res.returncode,
-                    full_out,
-                    auto_orient=auto_orient,
-                    enable_support=enable_support,
-                    has_3mf=any(str(x).lower().endswith(".3mf") for x in all_inputs),
+                    proc_cfg["brim_type"] = "auto_brim"
+                m_cfg = json.loads(pathlib.Path(MACHINE_PROFILE).read_text(encoding="utf-8"))
+                bed_type = (
+                    os.environ.get("BED_TYPE", "").strip()
+                    or (m_cfg.get("curr_bed_type") or m_cfg.get("default_bed_type") or "").strip()
+                    or "Textured PEI Plate"
                 )
-                return JSONResponse({"status": "slice_error", "stderr": (full_out[-1500:] + hint).strip()}, status_code=500)
+                m_cfg["support_multi_bed_types"] = "1"
+                eff_machine_path = os.path.join(workdir, "machine_override.json")
+                pathlib.Path(eff_machine_path).write_text(json.dumps(m_cfg), encoding="utf-8")
 
-        if not gcode_paths:
-            return JSONResponse({"status": "no_gcode_generated"}, status_code=500)
+                _wl = (wall_loops or "").strip()
+                if _wl.isdigit():
+                    proc_cfg["wall_loops"] = str(max(1, min(20, int(_wl))))
+                _ipat = (infill_pattern or "").strip().lower()
+                if _ipat in {"gyroid", "grid", "cubic", "adaptivecubic", "crosshatch", "rectilinear", "alignedrectilinear", "triangles", "3dhoneycomb", "lightning"}:
+                    proc_cfg["sparse_infill_pattern"] = _ipat
+                _idens = (infill_density or "").strip().rstrip("%").strip()
+                if _idens.isdigit():
+                    _id_i = max(0, min(100, int(_idens)))
+                    proc_cfg["sparse_infill_density"] = f"{_id_i}%"
+                    if _id_i == 100 and str(proc_cfg.get("sparse_infill_pattern") or "").lower() not in {"rectilinear", "alignedrectilinear", "monotonic", "monotonicline"}:
+                        proc_cfg["sparse_infill_pattern"] = "rectilinear"
+                _lh_raw = (layer_height or "").strip().replace(",", ".")
+                _lh_set = False
+                if _lh_raw:
+                    try:
+                        _lh_val = float(_lh_raw)
+                        if 0.04 <= _lh_val <= 0.60:
+                            proc_cfg["layer_height"] = f"{_lh_val:.2f}".rstrip("0").rstrip(".")
+                            _lh_set = True
+                    except ValueError:
+                        pass
+                _tl = (top_shell_layers or "").strip()
+                if _tl.isdigit():
+                    proc_cfg["top_shell_layers"] = str(max(0, min(50, int(_tl))))
+                    proc_cfg["top_shell_thickness"] = "0"
+                _bl = (bottom_shell_layers or "").strip()
+                if _bl.isdigit():
+                    proc_cfg["bottom_shell_layers"] = str(max(0, min(50, int(_bl))))
+                    proc_cfg["bottom_shell_thickness"] = "0"
+                if variable_layer_height and not _lh_set and "layer_height" in proc_cfg:
+                    proc_cfg.setdefault("adaptive_layer_height", "1")
+                proc_cfg.setdefault("curr_bed_type", bed_type)
+                eff_proc_path = os.path.join(workdir, "process_override.json")
+                pathlib.Path(eff_proc_path).write_text(json.dumps(proc_cfg), encoding="utf-8")
+                base_cmd = cmd + [
+                    "--slice", "0",
+                    "--load-settings", f"{eff_machine_path};{eff_proc_path}",
+                    "--load-filaments", str(fil_path),
+                ]
 
-        job_id = uuid.uuid4().hex[:12]
-        ts = time.strftime("%Y%m%d_%H%M%S")
-        job_dir = JOBS_DIR / job_id
-        job_dir.mkdir(parents=True, exist_ok=True)
-        suffix = f"_x{copies}" if copies > 1 else ""
-        plates = []
-        gcodes = gcode_paths
-        for idx, src_gcode in enumerate(gcode_paths, 1):
-            plate_suffix = f"_plate{idx}" if len(gcodes) > 1 else ""
-            upload_name = f"{pathlib.Path(safe_name).stem}{suffix}{plate_suffix}_{ts}_{job_id[:4]}.gcode"
-            gcode = src_gcode.read_text(encoding="utf-8", errors="ignore")
-            gcode = re.sub(r"EXTRUDER=\d+\b", f"EXTRUDER={slot}", gcode)
-            gcode = re.sub(r"(?m)^T\d+(?=\s*(?:;.*)?$)", f"T{slot}", gcode)
-            src_gcode.write_text(gcode, encoding="utf-8")
-            saved_gcode = job_dir / upload_name
-            shutil.move(str(src_gcode), str(saved_gcode))
-            est_time, est_weight = parse_gcode_stats(saved_gcode)
-            plates.append({
-                "index": idx,
-                "file": upload_name,
-                "est_time": est_time,
-                "est_weight": est_weight,
-                "size_mb": round(saved_gcode.stat().st_size / (1024 * 1024), 1),
-                "gcode_url": f"/gcode/{job_id}?plate={idx}",
-            })
+                def _run_orca(inp_list, target_dir):
+                    os.makedirs(target_dir, exist_ok=True)
+                    run_cmd = base_cmd + ["--outputdir", target_dir] + inp_list
+                    return subprocess.run(run_cmd, capture_output=True, text=True, cwd=(ORCA_CONFIG_DIR if (os.path.isdir(ORCA_CONFIG_DIR) and os.access(ORCA_CONFIG_DIR, os.R_OK | os.X_OK)) else workdir)), run_cmd
 
-        project_id = None
-        try:
-            project_id = save_project_recipe(
-                name=pathlib.Path(safe_name).stem,
-                settings={
-                    "process": os.path.basename(process),
-                    "filament": filament,
-                    "slot": slot,
-                    "auto_orient": bool(auto_orient),
-                    "auto_arrange": bool(auto_arrange),
-                    "enable_support": bool(enable_support),
-                    "variable_layer_height": bool(variable_layer_height),
-                    "wall_loops": wall_loops,
-                    "infill_density": infill_density,
-                    "infill_pattern": infill_pattern,
-                    "layer_height": layer_height,
-                    "top_shell_layers": top_shell_layers,
-                    "bottom_shell_layers": bottom_shell_layers,
-                    "brim_mode": brim_mode,
-                    "brim_width": float(brim_width),
-                },
-                items=recipe_items,
-            )
-        except Exception as _pe:
-            print(f"[PROJECT_SAVE_WARN] {_pe}", flush=True)
+                res, last_cmd = _run_orca(all_inputs, out_dir)
+                gcode_paths = []
+                if res.returncode == 0:
+                    gcode_paths = [
+                        pathlib.Path(out_dir) / f
+                        for f in sorted([f for f in os.listdir(out_dir) if f.endswith(".gcode")], key=_nat_key)
+                    ]
+                elif len(all_inputs) > 1:
+                    print(f"[SLICE_FALLBACK] rc={res.returncode} — dzielenie na osobne stoły ({len(input_groups)} grup)", flush=True)
+                    batches = input_groups if len(input_groups) > 1 else [[x] for x in all_inputs]
+                    for b_idx, batch in enumerate(batches, 1):
+                        sub_dir = os.path.join(out_dir, f"batch_{b_idx}")
+                        sub_res, last_cmd = _run_orca(batch, sub_dir)
+                        if sub_res.returncode != 0 and len(batch) > 1:
+                            for s_idx, single in enumerate(batch, 1):
+                                s_dir = os.path.join(out_dir, f"batch_{b_idx}_{s_idx}")
+                                s_res, last_cmd = _run_orca([single], s_dir)
+                                if s_res.returncode != 0:
+                                    full_out = ((s_res.stderr or "") + "\n" + (s_res.stdout or "")).strip()
+                                    print(f"[SLICE_ERROR] rc={s_res.returncode} cmd={last_cmd}\n{full_out[-2000:]}", flush=True)
+                                    return JSONResponse({"status": "slice_error", "stderr": full_out[-1500:]}, status_code=500)
+                                gcode_paths.extend([
+                                    pathlib.Path(s_dir) / f
+                                    for f in sorted([f for f in os.listdir(s_dir) if f.endswith(".gcode")], key=_nat_key)
+                                ])
+                        elif sub_res.returncode != 0:
+                            full_out = ((sub_res.stderr or "") + "\n" + (sub_res.stdout or "")).strip()
+                            print(f"[SLICE_ERROR] rc={sub_res.returncode} cmd={last_cmd}\n{full_out[-2000:]}", flush=True)
+                            return JSONResponse({"status": "slice_error", "stderr": full_out[-1500:]}, status_code=500)
+                        else:
+                            gcode_paths.extend([
+                                pathlib.Path(sub_dir) / f
+                                for f in sorted([f for f in os.listdir(sub_dir) if f.endswith(".gcode")], key=_nat_key)
+                            ])
+                else:
+                    if res.returncode == 232 and len(all_inputs) == 1 and str(all_inputs[0]).lower().endswith(".3mf"):
+                        clean_3mf = str(all_inputs[0])[:-4] + "_clean.3mf"
+                        print("[SLICE_FALLBACK] rc=232 — usuwanie Metadata/ z 3MF i ponawianie cięcia", flush=True)
+                        try:
+                            with zipfile.ZipFile(all_inputs[0], "r") as zin, zipfile.ZipFile(clean_3mf, "w", zipfile.ZIP_DEFLATED) as zout:
+                                for item in zin.infolist():
+                                    if item.filename.startswith("Metadata/"):
+                                        continue
+                                    zout.writestr(item, zin.read(item.filename))
+                            res, last_cmd = _run_orca([clean_3mf], out_dir)
+                        except Exception as e:
+                            print(f"[SLICE_FALLBACK_ERR] {e}", flush=True)
+                    if res.returncode == 0:
+                        gcode_paths = [
+                            pathlib.Path(out_dir) / f
+                            for f in sorted([f for f in os.listdir(out_dir) if f.endswith(".gcode")], key=_nat_key)
+                        ]
+                    else:
+                        full_out = ((res.stderr or "") + "\n" + (res.stdout or "")).strip()
+                        print(f"[SLICE_ERROR] rc={res.returncode} cmd={last_cmd}\n{full_out[-2000:]}", flush=True)
+                        hint = _build_slice_hints(
+                            res.returncode,
+                            full_out,
+                            auto_orient=auto_orient,
+                            enable_support=enable_support,
+                            has_3mf=any(str(x).lower().endswith(".3mf") for x in all_inputs),
+                        )
+                        return JSONResponse({"status": "slice_error", "stderr": (full_out[-1500:] + hint).strip()}, status_code=500)
 
-        return {
-            "status": "ok",
-            "job_id": job_id,
-            "project_id": project_id,
-            "file": plates[0]["file"],
-            "slot": slot + 1,
-            "est_time": plates[0]["est_time"],
-            "est_weight": plates[0]["est_weight"],
-            "gcode_url": plates[0]["gcode_url"],
-            "plates": plates,
-        }
+                if not gcode_paths:
+                    return JSONResponse({"status": "no_gcode_generated"}, status_code=500)
+
+                job_id = uuid.uuid4().hex[:12]
+                ts = time.strftime("%Y%m%d_%H%M%S")
+                job_dir = JOBS_DIR / job_id
+                job_dir.mkdir(parents=True, exist_ok=True)
+                suffix = f"_x{copies}" if copies > 1 else ""
+                plates = []
+                gcodes = gcode_paths
+                for idx, src_gcode in enumerate(gcode_paths, 1):
+                    plate_suffix = f"_plate{idx}" if len(gcodes) > 1 else ""
+                    upload_name = f"{pathlib.Path(safe_name).stem}{suffix}{plate_suffix}_{ts}_{job_id[:4]}.gcode"
+                    gcode = src_gcode.read_text(encoding="utf-8", errors="ignore")
+                    gcode = re.sub(r"EXTRUDER=\d+\b", f"EXTRUDER={slot}", gcode)
+                    gcode = re.sub(r"(?m)^T\d+(?=\s*(?:;.*)?$)", f"T{slot}", gcode)
+                    src_gcode.write_text(gcode, encoding="utf-8")
+                    saved_gcode = job_dir / upload_name
+                    shutil.move(str(src_gcode), str(saved_gcode))
+                    est_time, est_weight = parse_gcode_stats(saved_gcode)
+                    plates.append({
+                        "index": idx,
+                        "file": upload_name,
+                        "est_time": est_time,
+                        "est_weight": est_weight,
+                        "size_mb": round(saved_gcode.stat().st_size / (1024 * 1024), 1),
+                        "gcode_url": f"/gcode/{job_id}?plate={idx}",
+                    })
+
+                project_id = None
+                try:
+                    project_id = save_project_recipe(
+                        name=pathlib.Path(safe_name).stem,
+                        settings={
+                            "process": os.path.basename(process),
+                            "filament": filament,
+                            "slot": slot,
+                            "auto_orient": bool(auto_orient),
+                            "auto_arrange": bool(auto_arrange),
+                            "enable_support": bool(enable_support),
+                            "variable_layer_height": bool(variable_layer_height),
+                            "wall_loops": wall_loops,
+                            "infill_density": infill_density,
+                            "infill_pattern": infill_pattern,
+                            "layer_height": layer_height,
+                            "top_shell_layers": top_shell_layers,
+                            "bottom_shell_layers": bottom_shell_layers,
+                            "brim_mode": brim_mode,
+                            "brim_width": float(brim_width),
+                        },
+                        items=recipe_items,
+                    )
+                except Exception as _pe:
+                    print(f"[PROJECT_SAVE_WARN] {_pe}", flush=True)
+
+                return {
+                    "status": "ok",
+                    "job_id": job_id,
+                    "project_id": project_id,
+                    "file": plates[0]["file"],
+                    "slot": slot + 1,
+                    "est_time": plates[0]["est_time"],
+                    "est_weight": plates[0]["est_weight"],
+                    "gcode_url": plates[0]["gcode_url"],
+                    "plates": plates,
+                }
+            finally:
+                shutil.rmtree(workdir, ignore_errors=True)
+
+        if not async_mode:
+            bg_started = True
+            return _run_slice_pipeline()
+
+        task_id = uuid.uuid4().hex[:12]
+        _write_slice_status(task_id, {"task_id": task_id, "running": True, "done": False, "status_code": 200, "result": None})
+
+        def _bg_worker():
+            try:
+                out = _run_slice_pipeline()
+                if isinstance(out, JSONResponse):
+                    sc = out.status_code
+                    payload = json.loads(out.body.decode("utf-8"))
+                else:
+                    sc = 200
+                    payload = out
+                _write_slice_status(task_id, {"task_id": task_id, "running": False, "done": True, "status_code": sc, "result": payload})
+            except Exception as exc:
+                _write_slice_status(task_id, {"task_id": task_id, "running": False, "done": True, "status_code": 500, "result": {"status": "slice_error", "stderr": str(exc)}})
+
+        bg_started = True
+        _slice_threading.Thread(target=_bg_worker, daemon=True).start()
+        return {"status": "started", "task_id": task_id}
     finally:
-        shutil.rmtree(workdir, ignore_errors=True)
+        if not bg_started:
+            shutil.rmtree(workdir, ignore_errors=True)
 
 @router.get("/gcode/{job_id}")
 def get_gcode(job_id: str, plate: int = 1):

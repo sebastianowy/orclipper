@@ -190,6 +190,9 @@ class OrclipperSmokeTests(unittest.TestCase):
         q_del = self.client.delete(f"/api/queue/{qid}")
         self.assertEqual(q_del.status_code, 200)
 
+        sl_st = self.client.get("/api/slice/status/000000000000")
+        self.assertEqual(sl_st.status_code, 404)
+
     def test_06_slice_endpoint_pipeline(self):
         r_missing = self.client.post(
             "/slice",

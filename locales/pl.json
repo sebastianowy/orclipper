@@ -297,5 +297,6 @@
   "queue_started": "Wydruk został uruchomiony!",
   "status_added_print_queue": "Dodano do kolejki wydruków: {file}",
   "status_loading_project": "Wczytywanie projektu do Kroku 1…",
-  "status_project_loaded": "Wczytano projekt: {name}"
+  "status_project_loaded": "Wczytano projekt: {name}",
+  "status_slicing_elapsed": "Cięcie… {elapsed}"
 }

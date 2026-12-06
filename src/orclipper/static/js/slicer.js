@@ -1,3 +1,72 @@
+async function _orclipperFetchSlice(url, opts) {
+  const nextOpts = { ...(opts || {}) };
+  if (nextOpts.body instanceof FormData) {
+    nextOpts.body.set('async_mode', 'true');
+  }
+  const res = await fetch(url, nextOpts);
+  if (!res.ok) return res;
+  const data = await res.clone().json().catch(() => null);
+  if (!data || data.status !== 'started' || !data.task_id) {
+    return res;
+  }
+
+  const startedAt = Date.now();
+  const fmtElapsed = (ms) => {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return m > 0 ? `${m}m ${s}s` : `${s}s`;
+  };
+  const updateTimer = () => {
+    const elapsed = fmtElapsed(Date.now() - startedAt);
+    if (typeof setStatus === 'function') {
+      setStatus('info', 'status_slicing_elapsed', { elapsed });
+    } else if (window.setStatus) {
+      window.setStatus('info', 'status_slicing_elapsed', { elapsed });
+    }
+  };
+  updateTimer();
+  const timerId = setInterval(updateTimer, 1000);
+
+  try {
+    const deadline = Date.now() + 900000;
+    let netFails = 0;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 2000));
+      let stRes;
+      try {
+        stRes = await fetch(`/api/slice/status/${encodeURIComponent(data.task_id)}`);
+        if (!stRes.ok) throw new Error(`HTTP ${stRes.status}`);
+        netFails = 0;
+      } catch (err) {
+        netFails += 1;
+        if (netFails >= 5) {
+          return new Response(
+            JSON.stringify({ status: 'slice_error', stderr: err.message || 'Błąd połączenia podczas sprawdzania statusu cięcia' }),
+            { status: 502, statusText: 'Bad Gateway', headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        continue;
+      }
+      const st = await stRes.json().catch(() => ({}));
+      if (st.done || !st.running) {
+        const sc = Number(st.status_code) || 200;
+        const body = st.result || { status: 'slice_error', stderr: 'Empty slice result' };
+        return new Response(
+          JSON.stringify(body),
+          { status: sc, statusText: sc === 200 ? 'OK' : 'Error', headers: { 'Content-Type': 'application/json' } }
+        );
+      }
+    }
+    return new Response(
+      JSON.stringify({ status: 'slice_error', stderr: 'Przekroczono limit czasu cięcia (15 min).' }),
+      { status: 504, statusText: 'Gateway Timeout', headers: { 'Content-Type': 'application/json' } }
+    );
+  } finally {
+    clearInterval(timerId);
+  }
+}
+
 // --- Polling zadań w tle dla startu druku (/upload i /api/printer/gcodes/print) ---
 async function _orclipperFetchPrint(url, opts) {
   const res = await fetch(url, opts);
@@ -15,50 +84,73 @@ async function _orclipperFetchPrint(url, opts) {
     starting: 'status_print_starting',
   };
   let lastPhase = 'queued';
-  window.setStatus?.('info', phaseKeys.queued);
+  const startedAt = Date.now();
+  const fmtElapsed = (ms) => {
+    const totalSec = Math.max(0, Math.floor(ms / 1000));
+    const m = Math.floor(totalSec / 60);
+    const s = totalSec % 60;
+    return m > 0 ? `${m}m ${s}s` : `${s}s`;
+  };
+  const updatePrintTimer = () => {
+    const key = phaseKeys[lastPhase] || phaseKeys.queued;
+    const base = window.t ? window.t(key) : key;
+    const elapsed = fmtElapsed(Date.now() - startedAt);
+    const msg = `${base} (${elapsed})`;
+    if (typeof setStatus === 'function') {
+      setStatus('info', msg);
+    } else if (window.setStatus) {
+      window.setStatus('info', msg);
+    }
+  };
+  updatePrintTimer();
+  const timerId = setInterval(updatePrintTimer, 1000);
 
-  const deadline = Date.now() + 420000;
-  let netFails = 0;
-  while (Date.now() < deadline) {
-    await new Promise((r) => setTimeout(r, 2000));
-    let stRes;
-    try {
-      stRes = await fetch(`/api/printer/print/status?task_id=${encodeURIComponent(data.task_id)}`);
-      if (!stRes.ok) throw new Error(`HTTP ${stRes.status}`);
-      netFails = 0;
-    } catch (err) {
-      netFails += 1;
-      if (netFails >= 5) {
+  try {
+    const deadline = Date.now() + 420000;
+    let netFails = 0;
+    while (Date.now() < deadline) {
+      await new Promise((r) => setTimeout(r, 2000));
+      let stRes;
+      try {
+        stRes = await fetch(`/api/printer/print/status?task_id=${encodeURIComponent(data.task_id)}`);
+        if (!stRes.ok) throw new Error(`HTTP ${stRes.status}`);
+        netFails = 0;
+      } catch (err) {
+        netFails += 1;
+        if (netFails >= 5) {
+          return new Response(
+            JSON.stringify({ status: 'error', detail: err.message || 'Connection lost while checking print status' }),
+            { status: 502, statusText: 'Bad Gateway', headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        continue;
+      }
+      const st = await stRes.json().catch(() => ({}));
+      if (st.phase && st.phase !== lastPhase && phaseKeys[st.phase]) {
+        lastPhase = st.phase;
+        updatePrintTimer();
+      }
+      if (st.done || !st.running) {
+        if (st.error) {
+          return new Response(
+            JSON.stringify({ status: 'error', detail: st.error }),
+            { status: 502, statusText: 'Bad Gateway', headers: { 'Content-Type': 'application/json' } }
+          );
+        }
+        const finalBody = st.result || { status: 'ok', file: data.file, filename: data.filename, printing: true };
         return new Response(
-          JSON.stringify({ status: 'error', detail: err.message || 'Connection lost while checking print status' }),
-          { status: 502, statusText: 'Bad Gateway', headers: { 'Content-Type': 'application/json' } }
+          JSON.stringify(finalBody),
+          { status: 200, statusText: 'OK', headers: { 'Content-Type': 'application/json' } }
         );
       }
-      continue;
     }
-    const st = await stRes.json().catch(() => ({}));
-    if (st.phase && st.phase !== lastPhase && phaseKeys[st.phase]) {
-      lastPhase = st.phase;
-      window.setStatus?.('info', phaseKeys[st.phase]);
-    }
-    if (st.done || !st.running) {
-      if (st.error) {
-        return new Response(
-          JSON.stringify({ status: 'error', detail: st.error }),
-          { status: 502, statusText: 'Bad Gateway', headers: { 'Content-Type': 'application/json' } }
-        );
-      }
-      const finalBody = st.result || { status: 'ok', file: data.file, filename: data.filename, printing: true };
-      return new Response(
-        JSON.stringify(finalBody),
-        { status: 200, statusText: 'OK', headers: { 'Content-Type': 'application/json' } }
-      );
-    }
+    return new Response(
+      JSON.stringify({ status: 'error', detail: 'Timed out waiting for print start' }),
+      { status: 504, statusText: 'Gateway Timeout', headers: { 'Content-Type': 'application/json' } }
+    );
+  } finally {
+    clearInterval(timerId);
   }
-  return new Response(
-    JSON.stringify({ status: 'error', detail: 'Timed out waiting for print start' }),
-    { status: 504, statusText: 'Gateway Timeout', headers: { 'Content-Type': 'application/json' } }
-  );
 }
 
 import * as THREE from 'three';
@@ -1606,7 +1698,7 @@ sliceForm.addEventListener('submit', async (e) => {
     fd.set('rot_x', String(rotAngles.x || 0));
     fd.set('rot_y', String(rotAngles.y || 0));
     fd.set('rot_z', String(rotAngles.z || 0));
-    const res = await fetch('/slice', { method: 'POST', body: fd });
+    const res = await _orclipperFetchSlice('/slice', { method: 'POST', body: fd });
     const data = await res.json();
     if (!res.ok) {
       setStatus('err', 'status_slice_error', { error: data.stderr || data.status || res.statusText });
