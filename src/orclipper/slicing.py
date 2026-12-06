@@ -20,6 +20,39 @@ from .projects_queue import save_project_recipe, store_blob
 
 router = APIRouter()
 
+def _build_slice_hints(
+    rc: int,
+    full_out: str,
+    auto_orient: bool,
+    enable_support: bool,
+    has_3mf: bool,
+) -> str:
+    low = (full_out or "").lower()
+    hints: list[str] = []
+
+    if rc == 137:
+        hints.append("Brak pamięci RAM (OOM Killer, kod 137) — wyłącz 'Auto-orientację', zmniejsz liczbę kopii lub zwiększ RAM/Swap.")
+    elif rc in (134, 139, -6, -11):
+        hints.append(f"OrcaSlicer niespodziewanie się wyłączył (kod {rc}) — wyłącz 'Auto-orientację' i ustaw model ręcznie obrotem 90°.")
+    elif rc == 232 and has_3mf:
+        hints.append("Plik .3mf zawiera nieobsługiwaną strukturę — wyeksportuj model jako .stl.")
+
+    if any(k in low for k in ("outside", "out of", "exceed", "too large", "doesn't fit", "does not fit")):
+        hints.append("Model prawdopodobnie nie mieści się na stole — zmniejsz skalę, obróć o 90° lub wyłącz Rondo (Brim).")
+    if any(k in low for k in ("non-manifold", "manifold", "empty", "no geometry", "0 triangles", "corrupt")):
+        hints.append("Uszkodzona lub pusta siatka modelu — napraw plik STL przed cięciem.")
+    if auto_orient and ("orient" in low or not hints):
+        hints.append("Spróbuj wyłączyć 'Auto-orientację' i obrócić model ręcznie w Kroku 1.")
+    if enable_support and "support" in low:
+        hints.append("Problem z generowaniem podpór (Tree) — zmień orientację modelu lub wyłącz podpory.")
+
+    if not hints:
+        return ""
+    # Deduplikacja z zachowaniem kolejności
+    uniq = list(dict.fromkeys(hints))
+    return "\n\n[Sugestie]\n• " + "\n• ".join(uniq)
+
+
 @router.post("/slice")
 async def slice_model(
     file: UploadFile = File(None),
@@ -343,11 +376,13 @@ async def slice_model(
             else:
                 full_out = ((res.stderr or "") + "\n" + (res.stdout or "")).strip()
                 print(f"[SLICE_ERROR] rc={res.returncode} cmd={last_cmd}\n{full_out[-2000:]}", flush=True)
-                hint = ""
-                if res.returncode == 137:
-                    hint = "\n\n[Wskazówka] Brak pamięci RAM (OOM Killer, kod 137). Wyłącz opcję 'Auto-orientacja' dla złożonych modeli lub zwiększ limit RAM kontenera/LXC."
-                elif res.returncode == 232 and any(str(x).lower().endswith(".3mf") for x in all_inputs):
-                    hint = "\n\n[Wskazówka] Plik .3mf zawiera nieobsługiwaną strukturę — wyeksportuj model jako .stl."
+                hint = _build_slice_hints(
+                    res.returncode,
+                    full_out,
+                    auto_orient=auto_orient,
+                    enable_support=enable_support,
+                    has_3mf=any(str(x).lower().endswith(".3mf") for x in all_inputs),
+                )
                 return JSONResponse({"status": "slice_error", "stderr": (full_out[-1500:] + hint).strip()}, status_code=500)
 
         if not gcode_paths:
