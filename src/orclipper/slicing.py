@@ -26,6 +26,55 @@ def _slice_status_path(task_id: str) -> pathlib.Path:
     JOBS_DIR.mkdir(parents=True, exist_ok=True)
     return JOBS_DIR / f"slice_task_{task_id}.json"
 
+
+def _extract_orca_stage(line: str) -> str:
+    s = (line or "").strip()
+    if not s:
+        return ""
+    if s.startswith("orientation:") or s.startswith("best:"):
+        return "Auto-orientacja…"
+    s = re.sub(r"^\[[^\]]+\]\s*(?:\[[^\]]+\]\s*)?", "", s).strip()
+    if not s or len(s) < 3:
+        return ""
+    return s[:72] + ("…" if len(s) > 72 else "")
+
+
+def _exec_orca_streaming(full_cmd: list[str], *args, task_id: str | None = None, cwd=None, env=None, **kwargs) -> subprocess.CompletedProcess:
+    proc = subprocess.Popen(
+        full_cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        text=True,
+        errors="replace",
+        bufsize=1,
+        cwd=cwd,
+        env=env,
+    )
+    lines: list[str] = []
+    last_emit = 0.0
+    assert proc.stdout is not None
+    for raw_line in proc.stdout:
+        ln = raw_line.rstrip("\r\n")
+        lines.append(ln)
+        if ln.strip():
+            print(f"[ORCA] {ln}", flush=True)
+            if task_id:
+                now = time.monotonic()
+                if now - last_emit >= 0.8:
+                    stage = _extract_orca_stage(ln)
+                    if stage:
+                        last_emit = now
+                        _write_slice_status(task_id, {
+                            "task_id": task_id,
+                            "running": True,
+                            "done": False,
+                            "status_code": 200,
+                            "stage": stage,
+                            "result": None,
+                        })
+    rc = proc.wait()
+    return subprocess.CompletedProcess(full_cmd, rc, stdout="\n".join(lines), stderr="")
+
 def _write_slice_status(task_id: str, data: dict) -> None:
     p = _slice_status_path(task_id)
     tmp = p.with_suffix(".tmp")
@@ -275,9 +324,9 @@ async def slice_model(
             all_inputs = [input_path] * copies
             input_groups = [all_inputs]
 
-        def _run_slice_pipeline():
+        def _run_slice_pipeline(task_id: str | None = None):
             try:
-                cmd = ["nice", "-n", "15", "xvfb-run", "-a", ORCA_SLICER_BIN]
+                cmd = ["nice", "-n", "15", "xvfb-run", "-a", ORCA_SLICER_BIN, "--debug", os.getenv("ORCA_DEBUG_LEVEL", "2")]
                 if auto_orient:
                     cmd += ["--orient", "1"]
                 if auto_arrange or len(all_inputs) > 1:
@@ -348,7 +397,7 @@ async def slice_model(
                 def _run_orca(inp_list, target_dir):
                     os.makedirs(target_dir, exist_ok=True)
                     run_cmd = base_cmd + ["--outputdir", target_dir] + inp_list
-                    return subprocess.run(run_cmd, capture_output=True, text=True, cwd=(ORCA_CONFIG_DIR if (os.path.isdir(ORCA_CONFIG_DIR) and os.access(ORCA_CONFIG_DIR, os.R_OK | os.X_OK)) else workdir)), run_cmd
+                    return _exec_orca_streaming(run_cmd, task_id=task_id, capture_output=True, text=True, cwd=(ORCA_CONFIG_DIR if (os.path.isdir(ORCA_CONFIG_DIR) and os.access(ORCA_CONFIG_DIR, os.R_OK | os.X_OK)) else workdir)), run_cmd
 
                 res, last_cmd = _run_orca(all_inputs, out_dir)
                 gcode_paths = []
@@ -492,7 +541,7 @@ async def slice_model(
 
         def _bg_worker():
             try:
-                out = _run_slice_pipeline()
+                out = _run_slice_pipeline(task_id)
                 if isinstance(out, JSONResponse):
                     sc = out.status_code
                     payload = json.loads(out.body.decode("utf-8"))

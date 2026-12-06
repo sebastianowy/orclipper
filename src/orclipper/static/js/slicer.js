@@ -17,12 +17,15 @@ async function _orclipperFetchSlice(url, opts) {
     const s = totalSec % 60;
     return m > 0 ? `${m}m ${s}s` : `${s}s`;
   };
+  let lastStage = '';
   const updateTimer = () => {
     const elapsed = fmtElapsed(Date.now() - startedAt);
+    const base = window.t ? window.t('status_slicing_elapsed', { elapsed }) : `Cięcie… ${elapsed}`;
+    const msg = lastStage ? `${base} — ${lastStage}` : base;
     if (typeof setStatus === 'function') {
-      setStatus('info', 'status_slicing_elapsed', { elapsed });
+      setStatus('info', msg);
     } else if (window.setStatus) {
-      window.setStatus('info', 'status_slicing_elapsed', { elapsed });
+      window.setStatus('info', msg);
     }
   };
   updateTimer();
@@ -49,6 +52,10 @@ async function _orclipperFetchSlice(url, opts) {
         continue;
       }
       const st = await stRes.json().catch(() => ({}));
+      if (st.stage && st.stage !== lastStage) {
+        lastStage = st.stage;
+        updateTimer();
+      }
       if (st.done || !st.running) {
         const sc = Number(st.status_code) || 200;
         const body = st.result || { status: 'slice_error', stderr: 'Empty slice result' };
