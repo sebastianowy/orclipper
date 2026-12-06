@@ -1,0 +1,340 @@
+import datetime
+import fcntl
+import hashlib
+import json
+import os
+import re
+import uuid
+from pathlib import Path
+from typing import Any
+
+from fastapi import APIRouter, Form
+from fastapi.responses import FileResponse, JSONResponse
+
+from . import config as _cfg
+
+router = APIRouter()
+
+
+def resolve_data_dir() -> Path:
+    p = _cfg.DATA_DIR
+    try:
+        p.mkdir(parents=True, exist_ok=True)
+        probe = p / ".write_probe"
+        probe.touch(exist_ok=True)
+        probe.unlink(missing_ok=True)
+        return p
+    except Exception:
+        fb = _cfg.JOBS_DIR / "data"
+        fb.mkdir(parents=True, exist_ok=True)
+        return fb
+
+
+def _read_json(path: Path, default: Any) -> Any:
+    if not path.is_file():
+        return default
+    try:
+        return json.loads(path.read_text(encoding="utf-8"))
+    except Exception:
+        return default
+
+
+def _write_json_atomic(path: Path, data: Any) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(path.suffix + ".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    os.replace(tmp, path)
+
+
+def _with_lock(lock_file: Path, fn):
+    lock_file.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_file, "a+", encoding="utf-8") as lf:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX)
+        try:
+            return fn()
+        finally:
+            fcntl.flock(lf.fileno(), fcntl.LOCK_UN)
+
+
+# --- Bloby i receptury projektów ---
+
+def store_blob(raw_bytes: bytes) -> str:
+    sha = hashlib.sha256(raw_bytes).hexdigest()
+    blobs_dir = resolve_data_dir() / "blobs"
+    blobs_dir.mkdir(parents=True, exist_ok=True)
+    target = blobs_dir / sha
+    if not target.is_file():
+        tmp = blobs_dir / f"{sha}.{uuid.uuid4().hex[:6]}.tmp"
+        tmp.write_bytes(raw_bytes)
+        os.replace(tmp, target)
+    return sha
+
+
+def _gc_projects_and_blobs(data_dir: Path) -> None:
+    proj_dir = data_dir / "projects"
+    if not proj_dir.is_dir():
+        return
+    files = sorted(proj_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    max_p = getattr(_cfg, "PROJECTS_MAX", 100)
+    queue_items = _read_json(data_dir / "print_queue.json", [])
+    pinned = {it.get("project_id") for it in queue_items if isinstance(it, dict) and it.get("project_id")}
+
+    kept = []
+    for f in files:
+        pid = f.stem
+        if len(kept) < max_p or pid in pinned:
+            kept.append(f)
+        else:
+            f.unlink(missing_ok=True)
+
+    used_blobs: set[str] = set()
+    for f in kept:
+        doc = _read_json(f, {})
+        for it in doc.get("items") or []:
+            if isinstance(it, dict) and it.get("blob_sha"):
+                used_blobs.add(it["blob_sha"])
+
+    blobs_dir = data_dir / "blobs"
+    if blobs_dir.is_dir():
+        for bf in blobs_dir.iterdir():
+            if bf.is_file() and re.fullmatch(r"[0-9a-f]{64}", bf.name) and bf.name not in used_blobs:
+                bf.unlink(missing_ok=True)
+
+
+def save_project_recipe(name: str, settings: dict[str, Any], items: list[dict[str, Any]]) -> str:
+    data_dir = resolve_data_dir()
+    proj_dir = data_dir / "projects"
+    proj_dir.mkdir(parents=True, exist_ok=True)
+    pid = uuid.uuid4().hex[:12]
+    doc = {
+        "id": pid,
+        "name": name,
+        "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+        "settings": settings,
+        "items": items,
+    }
+
+    def _op():
+        _write_json_atomic(proj_dir / f"{pid}.json", doc)
+        _gc_projects_and_blobs(data_dir)
+
+    _with_lock(data_dir / "projects.lock", _op)
+    return pid
+
+
+def link_gcode_project(gcode_name: str, project_id: str) -> None:
+    clean = os.path.basename((gcode_name or "").strip())
+    pid = (project_id or "").strip()
+    if not clean or not re.fullmatch(r"[0-9a-f]{12}", pid):
+        return
+    data_dir = resolve_data_dir()
+    links_path = data_dir / "gcode_links.json"
+
+    def _op():
+        links = _read_json(links_path, {})
+        if not isinstance(links, dict):
+            links = {}
+        links[clean] = pid
+        if len(links) > 500:
+            for k in list(links.keys())[:-500]:
+                links.pop(k, None)
+        _write_json_atomic(links_path, links)
+
+    _with_lock(data_dir / "gcode_links.lock", _op)
+
+
+def get_gcode_project_map() -> dict[str, str]:
+    data_dir = resolve_data_dir()
+    links = _read_json(data_dir / "gcode_links.json", {})
+    if not isinstance(links, dict):
+        return {}
+    proj_dir = data_dir / "projects"
+    return {k: v for k, v in links.items() if isinstance(v, str) and (proj_dir / f"{v}.json").is_file()}
+
+
+@router.get("/api/projects/{project_id}")
+def api_get_project(project_id: str):
+    if not re.fullmatch(r"[0-9a-f]{12}", project_id):
+        return JSONResponse({"status": "invalid_project_id"}, status_code=400)
+    p = resolve_data_dir() / "projects" / f"{project_id}.json"
+    if not p.is_file():
+        return JSONResponse({"status": "not_found"}, status_code=404)
+    return _read_json(p, {})
+
+
+@router.get("/api/projects/blob/{sha256}")
+def api_get_blob(sha256: str):
+    if not re.fullmatch(r"[0-9a-f]{64}", sha256):
+        return JSONResponse({"status": "invalid_blob"}, status_code=400)
+    p = resolve_data_dir() / "blobs" / sha256
+    if not p.is_file():
+        return JSONResponse({"status": "not_found"}, status_code=404)
+    return FileResponse(p, media_type="application/octet-stream")
+
+
+# --- Kolejka wydruków (/data/print_queue.json) ---
+
+def _queue_path() -> Path:
+    return resolve_data_dir() / "print_queue.json"
+
+
+@router.get("/api/queue")
+def api_queue_list():
+    data_dir = resolve_data_dir()
+    items = _read_json(data_dir / "print_queue.json", [])
+    if not isinstance(items, list):
+        items = []
+    proj_dir = data_dir / "projects"
+    for it in items:
+        if isinstance(it, dict):
+            pid = it.get("project_id")
+            it["editable"] = bool(pid and (proj_dir / f"{pid}.json").is_file())
+    return {"items": items}
+
+
+@router.post("/api/queue")
+def api_queue_add(
+    filename: str = Form(...),
+    slot: int | None = Form(None),
+    est_time: str = Form(""),
+    est_weight: str = Form(""),
+    cost_text: str = Form(""),
+    project_id: str = Form(""),
+    replace_item_id: str = Form(""),
+):
+    clean = os.path.basename((filename or "").strip())
+    if not clean:
+        return JSONResponse({"status": "invalid_filename"}, status_code=400)
+    pid = project_id.strip() if re.fullmatch(r"[0-9a-f]{12}", (project_id or "").strip()) else None
+    if pid:
+        link_gcode_project(clean, pid)
+
+    data_dir = resolve_data_dir()
+    qpath = data_dir / "print_queue.json"
+    entry = {
+        "id": uuid.uuid4().hex[:10],
+        "filename": clean,
+        "slot": int(slot) if slot is not None and 0 <= int(slot) < 4 else None,
+        "est_time": (est_time or "").strip(),
+        "est_weight": (est_weight or "").strip(),
+        "cost_text": (cost_text or "").strip(),
+        "project_id": pid,
+        "added_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
+    }
+
+    def _op():
+        items = _read_json(qpath, [])
+        if not isinstance(items, list):
+            items = []
+        rep_id = (replace_item_id or "").strip()
+        replaced = False
+        if rep_id:
+            for idx, it in enumerate(items):
+                if isinstance(it, dict) and it.get("id") == rep_id:
+                    entry["id"] = rep_id
+                    items[idx] = entry
+                    replaced = True
+                    break
+        if not replaced:
+            items.append(entry)
+        _write_json_atomic(qpath, items)
+        return items
+
+    items = _with_lock(data_dir / "print_queue.lock", _op)
+    return {"status": "ok", "item": entry, "items": items}
+
+
+@router.patch("/api/queue/{item_id}")
+def api_queue_update(item_id: str, slot: int | None = Form(None)):
+    data_dir = resolve_data_dir()
+    qpath = data_dir / "print_queue.json"
+
+    def _op():
+        items = _read_json(qpath, [])
+        if not isinstance(items, list):
+            return None
+        for it in items:
+            if isinstance(it, dict) and it.get("id") == item_id:
+                it["slot"] = int(slot) if slot is not None and 0 <= int(slot) < 4 else None
+                _write_json_atomic(qpath, items)
+                return items
+        return None
+
+    items = _with_lock(data_dir / "print_queue.lock", _op)
+    if items is None:
+        return JSONResponse({"status": "not_found"}, status_code=404)
+    return {"status": "ok", "items": items}
+
+
+@router.delete("/api/queue/{item_id}")
+def api_queue_delete(item_id: str):
+    data_dir = resolve_data_dir()
+    qpath = data_dir / "print_queue.json"
+
+    def _op():
+        items = _read_json(qpath, [])
+        if not isinstance(items, list):
+            return []
+        new_items = [it for it in items if not (isinstance(it, dict) and it.get("id") == item_id)]
+        _write_json_atomic(qpath, new_items)
+        return new_items
+
+    items = _with_lock(data_dir / "print_queue.lock", _op)
+    return {"status": "ok", "items": items}
+
+
+@router.post("/api/queue/reorder")
+def api_queue_reorder(item_id: str = Form(...), direction: str = Form(...)):
+    data_dir = resolve_data_dir()
+    qpath = data_dir / "print_queue.json"
+
+    def _op():
+        items = _read_json(qpath, [])
+        if not isinstance(items, list):
+            return []
+        idx = next((i for i, it in enumerate(items) if isinstance(it, dict) and it.get("id") == item_id), -1)
+        if idx >= 0:
+            if direction == "up" and idx > 0:
+                items[idx - 1], items[idx] = items[idx], items[idx - 1]
+            elif direction == "down" and idx < len(items) - 1:
+                items[idx + 1], items[idx] = items[idx], items[idx + 1]
+            _write_json_atomic(qpath, items)
+        return items
+
+    items = _with_lock(data_dir / "print_queue.lock", _op)
+    return {"status": "ok", "items": items}
+
+
+@router.post("/api/queue/start-next")
+def api_queue_start_next(item_id: str = Form("")):
+    from .printer import api_printer_gcodes_print
+
+    data_dir = resolve_data_dir()
+    qpath = data_dir / "print_queue.json"
+    items = _read_json(qpath, [])
+    if not isinstance(items, list) or not items:
+        return JSONResponse({"status": "queue_empty", "detail": "Kolejka wydruków jest pusta."}, status_code=404)
+
+    target = None
+    if item_id.strip():
+        target = next((it for it in items if isinstance(it, dict) and it.get("id") == item_id.strip()), None)
+    if target is None:
+        target = items[0]
+
+    res = api_printer_gcodes_print(filename=target["filename"], slot=target.get("slot"))
+    if isinstance(res, JSONResponse):
+        return res
+
+    # Usuń uruchomioną pozycję z kolejki
+    tid = target.get("id")
+
+    def _remove():
+        cur = _read_json(qpath, [])
+        if not isinstance(cur, list):
+            return []
+        nxt = [it for it in cur if not (isinstance(it, dict) and it.get("id") == tid)]
+        _write_json_atomic(qpath, nxt)
+        return nxt
+
+    _with_lock(data_dir / "print_queue.lock", _remove)
+    return res

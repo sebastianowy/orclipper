@@ -133,3 +133,10 @@ Application code is organized as the `orclipper` package under `src/orclipper/` 
 3. Place any model on the build plate (even a simple test shape) so the project has a complete profile snapshot.
 4. Save the project via **File -> Save Project as...** (`Ctrl+S` / `Cmd+S`) as a `.3mf` file (e.g. `profiles.3mf`).
 5. Pass that `.3mf` file to the run script (import option) or the Docker `extract-profiles` tool.
+
+### Print Queue & Project Recipes (`/data`)
+- **Persistent print queue (`/data/print_queue.json`)**: queue sliced plates from Step 3 with their target MMU slot, reorder/delete items, and start the next job manually after clearing the build plate.
+- **Editable project recipes (`/data/projects/` + `/data/blobs/`)**: every slice saves full Step 1 settings and source models (OpenSCAD code or deduplicated SHA-256 STL/3MF blobs). Linked G-code files in the Queue and Printer Files modals can be reopened in Step 1 for editing.
+- **Server-side OpenSCAD history (`/data/scad_history.json`)**: stores the last 200 named OpenSCAD snippets across devices.
+- **Build plate item editing**: edit scale, rotation, copies, or source code of items already added to the Step 1 build plate.
+- **Qidi Box controls in Spool Inventory**: Load (`E_LOAD`), Unload (`E_UNLOAD`), and Uninstall (`E_BOX`) run asynchronously in background threads to avoid reverse-proxy (Cloudflare 524) timeouts.

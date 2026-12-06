@@ -181,6 +181,15 @@ class OrclipperSmokeTests(unittest.TestCase):
         self.assertEqual(h_get.status_code, 200)
         self.assertGreaterEqual(len(h_get.json()["items"]), 1)
 
+        q_add = self.client.post("/api/queue", data={"filename": "demo_plate.gcode", "slot": "2", "est_time": "1h 10m"})
+        self.assertEqual(q_add.status_code, 200)
+        qid = q_add.json()["item"]["id"]
+        q_list = self.client.get("/api/queue")
+        self.assertEqual(q_list.status_code, 200)
+        self.assertTrue(any(it["id"] == qid for it in q_list.json()["items"]))
+        q_del = self.client.delete(f"/api/queue/{qid}")
+        self.assertEqual(q_del.status_code, 200)
+
     def test_06_slice_endpoint_pipeline(self):
         r_missing = self.client.post(
             "/slice",

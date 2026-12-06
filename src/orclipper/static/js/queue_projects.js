@@ -1,0 +1,179 @@
+(function() {
+  const qBtn = document.getElementById("pQueueBtn");
+  const qBadge = document.getElementById("pQueueCount");
+  const qModal = document.getElementById("queueModal");
+  const qList = document.getElementById("printQueueList");
+  const qMsg = document.getElementById("queueModalMsg");
+  const qStartBtn = document.getElementById("queueStartNextBtn");
+  const qCloseBtn = document.getElementById("queueCloseBtn");
+
+  const tr = (k, fb, vars) => (window.t ? window.t(k, vars) : fb);
+
+  function showQMsg(kind, text) {
+    if (!qMsg) return;
+    if (!text) {
+      qMsg.style.display = "none";
+      qMsg.textContent = "";
+      return;
+    }
+    qMsg.style.background = kind === "err" ? "rgba(239,68,68,0.16)" : (kind === "info" ? "rgba(10,132,255,0.16)" : "rgba(48,209,88,0.16)");
+    qMsg.style.border = kind === "err" ? "1px solid rgba(239,68,68,0.45)" : (kind === "info" ? "1px solid rgba(10,132,255,0.45)" : "1px solid rgba(48,209,88,0.45)");
+    qMsg.style.color = kind === "err" ? "#fca5a5" : (kind === "info" ? "#9cd0ff" : "#7ef2a6");
+    qMsg.textContent = text;
+    qMsg.style.display = "block";
+  }
+
+  function updateQueueBadge(count) {
+    if (!qBadge) return;
+    qBadge.textContent = String(count);
+    qBadge.style.display = count > 0 ? "inline-flex" : "none";
+  }
+
+  function getSlotOptionsHtml(selectedSlot) {
+    const mainSel = document.getElementById("slotSelect");
+    const opts = [];
+    for (let i = 0; i < 4; i++) {
+      const mOpt = mainSel?.querySelector(`option[value="${i}"]`);
+      const lbl = mOpt ? (mOpt.dataset.baseText || mOpt.textContent) : `Slot ${i + 1}`;
+      const sel = selectedSlot === i ? " selected" : "";
+      opts.push(`<option value="${i}"${sel}>${lbl}</option>`);
+    }
+    return opts.join("");
+  }
+
+  async function refreshQueue(renderList = true) {
+    try {
+      const r = await fetch("/api/queue");
+      if (!r.ok) return;
+      const d = await r.json();
+      const items = Array.isArray(d.items) ? d.items : [];
+      updateQueueBadge(items.length);
+      if (!renderList || !qList) return;
+
+      qList.innerHTML = "";
+      const isPrinting = document.getElementById("pJobRow")?.style.display === "block";
+      if (qStartBtn) {
+        qStartBtn.disabled = items.length === 0 || isPrinting;
+        qStartBtn.title = isPrinting ? tr("queue_printer_busy", "Poczekaj na zakończenie bieżącego wydruku i wyjęcie modelu") : "";
+      }
+
+      if (!items.length) {
+        qList.innerHTML = `<div style="color:#8e8e93;font-size:13px;padding:10px 0;">${tr("queue_empty", "Kolejka wydruków jest pusta.")}</div>`;
+        return;
+      }
+
+      items.forEach((it, idx) => {
+        const card = document.createElement("div");
+        card.className = "pq-card";
+
+        const head = document.createElement("div");
+        head.className = "pq-head";
+        head.innerHTML = `<div class="pq-title" title="${it.filename}">#${idx + 1} ${it.filename}</div><span style="font-size:11px;color:#8e8e93;flex-shrink:0;">${it.added_at || ""}</span>`;
+
+        const metaParts = [];
+        if (it.est_time) metaParts.push(`⏱ ${it.est_time}`);
+        if (it.est_weight) metaParts.push(`⚖ ${it.est_weight}`);
+        if (it.cost_text) metaParts.push(`💰 ${it.cost_text}`);
+        const meta = document.createElement("div");
+        meta.className = "pq-meta";
+        meta.textContent = metaParts.join("  ·  ") || "G-code";
+
+        const acts = document.createElement("div");
+        acts.className = "pq-actions";
+
+        if (window.HAS_SPOOLMAN) {
+          const sel = document.createElement("select");
+          sel.innerHTML = getSlotOptionsHtml(it.slot);
+          sel.addEventListener("change", async () => {
+            const fd = new FormData();
+            fd.append("slot", sel.value);
+            await fetch(`/api/queue/${encodeURIComponent(it.id)}`, { method: "PATCH", body: fd });
+          });
+          acts.appendChild(sel);
+        }
+
+        const upBtn = document.createElement("button");
+        upBtn.type = "button";
+        upBtn.className = "pq-btn";
+        upBtn.textContent = "↑";
+        upBtn.disabled = idx === 0;
+        upBtn.addEventListener("click", async () => {
+          const fd = new FormData();
+          fd.append("item_id", it.id);
+          fd.append("direction", "up");
+          await fetch("/api/queue/reorder", { method: "POST", body: fd });
+          refreshQueue(true);
+        });
+
+        const dnBtn = document.createElement("button");
+        dnBtn.type = "button";
+        dnBtn.className = "pq-btn";
+        dnBtn.textContent = "↓";
+        dnBtn.disabled = idx === items.length - 1;
+        dnBtn.addEventListener("click", async () => {
+          const fd = new FormData();
+          fd.append("item_id", it.id);
+          fd.append("direction", "down");
+          await fetch("/api/queue/reorder", { method: "POST", body: fd });
+          refreshQueue(true);
+        });
+
+        acts.append(upBtn, dnBtn);
+
+        if (it.editable && it.project_id) {
+          const edBtn = document.createElement("button");
+          edBtn.type = "button";
+          edBtn.className = "pq-btn pq-btn-edit";
+          edBtn.textContent = tr("btn_edit_project", "✎ Edytuj");
+          edBtn.addEventListener("click", () => {
+            qModal?.classList.remove("open");
+            window.orclipperLoadProject?.(it.project_id, it.id);
+          });
+          acts.appendChild(edBtn);
+        }
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "pq-btn pq-btn-del";
+        delBtn.textContent = "✕";
+        delBtn.addEventListener("click", async () => {
+          await fetch(`/api/queue/${encodeURIComponent(it.id)}`, { method: "DELETE" });
+          refreshQueue(true);
+        });
+        acts.appendChild(delBtn);
+
+        card.append(head, meta, acts);
+        qList.appendChild(card);
+      });
+    } catch {}
+  }
+
+  qStartBtn?.addEventListener("click", async () => {
+    if (qStartBtn.disabled) return;
+    showQMsg("info", tr("queue_starting", "Uruchamianie następnego wydruku (wymiana filamentu jeśli potrzebna)…"));
+    qStartBtn.disabled = true;
+    try {
+      const fetchFn = window._orclipperFetchPrint || fetch;
+      const res = await fetchFn("/api/queue/start-next", { method: "POST" });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || data.status || `HTTP ${res.status}`);
+      showQMsg("ok", tr("queue_started", "Wydruk został uruchomiony!"));
+      await refreshQueue(true);
+    } catch (e) {
+      showQMsg("err", e.message || "Error");
+    } finally {
+      qStartBtn.disabled = false;
+    }
+  });
+
+  qBtn?.addEventListener("click", () => {
+    showQMsg("", "");
+    qModal?.classList.add("open");
+    refreshQueue(true);
+  });
+  qCloseBtn?.addEventListener("click", () => qModal?.classList.remove("open"));
+  qModal?.addEventListener("click", (e) => { if (e.target === qModal) qModal.classList.remove("open"); });
+
+  window.orclipperRefreshQueue = refreshQueue;
+  refreshQueue(false);
+})();

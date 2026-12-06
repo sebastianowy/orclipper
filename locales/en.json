@@ -283,5 +283,19 @@
   "scad_name_required": "Enter a project name before generating a 3D preview.",
   "summary_filament_switch": "Filament change",
   "summary_switch_from_to": "Automatic before start: Slot {from} → Slot {to}",
-  "summary_switch_load": "Automatic load before start: Slot {to}"
+  "summary_switch_load": "Automatic load before start: Slot {to}",
+  "btn_queue": "Queue",
+  "btn_add_queue": "+ Add to queue",
+  "btn_update_queue": "✓ Update in queue",
+  "btn_queue_start_next": "▶ Print next",
+  "btn_edit_project": "✎ Edit",
+  "btn_save_plate_item": "✓ Save changes",
+  "queue_modal_title": "Print queue",
+  "queue_empty": "Print queue is empty.",
+  "queue_printer_busy": "Wait for the current print to finish and clear the bed",
+  "queue_starting": "Starting next print (switching filament if needed)…",
+  "queue_started": "Print started!",
+  "status_added_print_queue": "Added to print queue: {file}",
+  "status_loading_project": "Loading project into Step 1…",
+  "status_project_loaded": "Project loaded: {name}"
 }

@@ -1252,9 +1252,16 @@ function renderStep3() {
     }
   }
 
+  const _qBtn3 = document.getElementById('step3QueueBtn');
+  if (_qBtn3) {
+    _qBtn3.style.display = isSliced ? 'inline-flex' : 'none';
+    _qBtn3.textContent = window._editingQueueItemId
+      ? tr('btn_update_queue', '✓ Zaktualizuj w kolejce')
+      : tr('btn_add_queue', '+ Do kolejki');
+  }
   if (step3SendOnlyBtn && step3ActionsRow) {
     step3SendOnlyBtn.style.display = isSliced ? 'inline-flex' : 'none';
-    step3ActionsRow.style.gridTemplateColumns = isSliced ? '1fr 1fr' : '1fr';
+    step3ActionsRow.style.gridTemplateColumns = isSliced ? '1fr 1fr 1fr' : '1fr';
   }
 }
 
@@ -1273,6 +1280,7 @@ async function executeStep3(startPrint) {
       fd.append('start_print', startPrint ? 'true' : 'false');
       fd.append('plate', String(activeArtifact.activePlateIndex));
       fd.append('filename', activeArtifact.file || '');
+      if (activeArtifact.project_id) fd.append('project_id', activeArtifact.project_id);
       if (window.HAS_SPOOLMAN && step2SlotSelect && step2SlotSelect.options.length) {
         const opt = step2SlotSelect.options[step2SlotSelect.selectedIndex];
         fd.append('slot', opt.value);
@@ -1763,3 +1771,260 @@ sliceForm.addEventListener('submit', async (e) => {
   document.addEventListener('orclipper:i18n-changed', updateStrengthUI);
   updateStrengthUI();
 })();
+
+window._orclipperFetchPrint = _orclipperFetchPrint;
+
+
+// --- Dodawanie do kolejki wydruków z Kroku 3 ---
+document.getElementById('step3QueueBtn')?.addEventListener('click', async () => {
+  if (!activeArtifact || activeArtifact.source !== 'sliced') return;
+  const qBtn3 = document.getElementById('step3QueueBtn');
+  if (qBtn3) qBtn3.disabled = true;
+  if (step3SendOnlyBtn) step3SendOnlyBtn.disabled = true;
+  if (step3PrintBtn) step3PrintBtn.disabled = true;
+  try {
+    let uploadedFile = activeArtifact.file || '';
+    if (!activeArtifact.sentPlates.has(activeArtifact.activePlateIndex)) {
+      setStatus('info', 'status_uploading');
+      const fd = new FormData();
+      fd.append('job_id', activeArtifact.job_id);
+      fd.append('start_print', 'false');
+      fd.append('plate', String(activeArtifact.activePlateIndex));
+      fd.append('filename', uploadedFile);
+      if (activeArtifact.project_id) fd.append('project_id', activeArtifact.project_id);
+      if (window.HAS_SPOOLMAN && step2SlotSelect && step2SlotSelect.options.length) {
+        const opt = step2SlotSelect.options[step2SlotSelect.selectedIndex];
+        fd.append('slot', opt.value);
+        if (opt.dataset.spoolId) fd.append('spool_id', opt.dataset.spoolId);
+      }
+      const res = await fetch('/upload', { method: 'POST', body: fd });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.detail || data.status || res.statusText);
+      uploadedFile = data.file || uploadedFile;
+      activeArtifact.sentPlates.add(activeArtifact.activePlateIndex);
+      renderPlateTabs();
+    }
+    const qfd = new FormData();
+    qfd.append('filename', uploadedFile);
+    if (window.HAS_SPOOLMAN && step2SlotSelect && step2SlotSelect.options.length) {
+      qfd.append('slot', step2SlotSelect.value);
+    }
+    if (activeArtifact.est_time) qfd.append('est_time', activeArtifact.est_time);
+    if (activeArtifact.est_weight) qfd.append('est_weight', activeArtifact.est_weight);
+    const cost = calcPrintCost();
+    if (cost?.totalText) qfd.append('cost_text', cost.totalText);
+    if (activeArtifact.project_id) qfd.append('project_id', activeArtifact.project_id);
+    if (window._editingQueueItemId) qfd.append('replace_item_id', window._editingQueueItemId);
+
+    const qr = await fetch('/api/queue', { method: 'POST', body: qfd });
+    const qd = await qr.json().catch(() => ({}));
+    if (!qr.ok) throw new Error(qd.detail || qd.status || `HTTP ${qr.status}`);
+    window._editingQueueItemId = null;
+    renderStep3();
+    window.orclipperRefreshQueue?.(false);
+    setStatus('ok', 'status_added_print_queue', { file: uploadedFile });
+  } catch (e) {
+    setStatus('err', e.message || 'Error');
+  } finally {
+    if (qBtn3) qBtn3.disabled = false;
+    if (step3SendOnlyBtn) step3SendOnlyBtn.disabled = false;
+    if (step3PrintBtn) step3PrintBtn.disabled = false;
+  }
+});
+
+// --- Edycja pozycji dodanych na Stół roboczy + ładowanie zapisanej receptury projektu ---
+let editingPlateIdx = null;
+function setEditPlateMode(idx) {
+  editingPlateIdx = idx;
+  if (addToPlateBtn) {
+    addToPlateBtn.textContent = idx !== null
+      ? (window.t ? window.t('btn_save_plate_item') : '✓ Zapisz zmiany')
+      : (window.t ? window.t('btn_add_to_plate') : '+ Dodaj bieżący model');
+  }
+}
+
+async function loadPlateItemIntoEditor(item) {
+  if (!item) return;
+  const copiesEl = document.getElementById('copiesInput');
+  if (copiesEl) copiesEl.value = String(item.copies || 1);
+
+  if (item.type === 'scad') {
+    document.getElementById('tabScadBtn')?.click();
+    if (scadName) scadName.value = item.name || '';
+    if (scadCode) scadCode.value = item.scad_code || '';
+  } else if (item.type === 'file' && item.file) {
+    document.getElementById('tabFileBtn')?.click();
+    try {
+      const dt = new DataTransfer();
+      dt.items.add(item.file);
+      fileInput.files = dt.files;
+      fileInput.dispatchEvent(new Event('change'));
+    } catch {}
+  }
+
+  // Zastosuj skalę i obrót po załadowaniu geometrii
+  setTimeout(() => {
+    scaleFactors = { x: item.scale_x || 1, y: item.scale_y || 1, z: item.scale_z || 1 };
+    if (Math.abs(scaleFactors.x - scaleFactors.y) < 1e-4 && Math.abs(scaleFactors.x - scaleFactors.z) < 1e-4) {
+      scalePct.value = (scaleFactors.x * 100).toFixed(1).replace(/\.0$/, '');
+    } else {
+      scalePct.value = '';
+    }
+    const rx = ((item.rot_x || 0) % 360 + 360) % 360;
+    const ry = ((item.rot_y || 0) % 360 + 360) % 360;
+    const rz = ((item.rot_z || 0) % 360 + 360) % 360;
+    resetRotationState(false);
+    for (let i = 0; i < Math.round(rx / 90); i++) rotateModelAxis('x');
+    for (let i = 0; i < Math.round(ry / 90); i++) rotateModelAxis('y');
+    for (let i = 0; i < Math.round(rz / 90); i++) rotateModelAxis('z');
+    applyPreviewScale();
+  }, 150);
+}
+
+// Podpięcie przycisku ✎ Edytuj w liście Stołu roboczego (obserwator DOM, bez naruszania renderPlateQueue)
+if (plateQueueList) {
+  const _pqObs = new MutationObserver(() => {
+    const rows = plateQueueList.querySelectorAll('.queue-item');
+    rows.forEach((row, idx) => {
+      if (row.querySelector('.plate-edit-btn')) return;
+      const delBtn = row.querySelector('button[data-qdel]');
+      if (!delBtn) return;
+      const eBtn = document.createElement('button');
+      eBtn.type = 'button';
+      eBtn.className = 'pq-btn pq-btn-edit plate-edit-btn';
+      eBtn.style.cssText = 'min-height:24px;padding:2px 6px;font-size:11px;margin-right:4px;';
+      eBtn.textContent = '✎';
+      eBtn.title = window.t ? window.t('btn_edit_project') : 'Edytuj';
+      eBtn.addEventListener('click', () => {
+        const item = plateQueue[idx];
+        if (!item) return;
+        setEditPlateMode(idx);
+        loadPlateItemIntoEditor(item);
+      });
+      delBtn.parentElement.insertBefore(eBtn, delBtn);
+    });
+  });
+  _pqObs.observe(plateQueueList, { childList: true });
+}
+
+// Przechwycenie kliknięcia addToPlateBtn w trybie edycji (capture=true)
+addToPlateBtn?.addEventListener('click', (e) => {
+  if (editingPlateIdx === null || !plateQueue[editingPlateIdx]) return;
+  e.preventDefault();
+  e.stopImmediatePropagation();
+  const copies = Math.max(1, Math.min(100, parseInt(document.getElementById('copiesInput')?.value, 10) || 1));
+  const dims = origDims
+    ? `${(origDims.x * scaleFactors.x).toFixed(0)}×${(origDims.y * scaleFactors.y).toFixed(0)}×${(origDims.z * scaleFactors.z).toFixed(0)} mm`
+    : (plateQueue[editingPlateIdx].dims || '');
+  if (activeTab === 'scad') {
+    plateQueue[editingPlateIdx] = {
+      type: 'scad',
+      name: (scadName?.value || '').trim() || 'openscad_model',
+      scad_code: scadCode?.value || '',
+      copies,
+      dims,
+      scale_x: scaleFactors.x,
+      scale_y: scaleFactors.y,
+      scale_z: scaleFactors.z,
+      rot_x: rotAngles.x,
+      rot_y: rotAngles.y,
+      rot_z: rotAngles.z,
+    };
+  } else {
+    const f = fileInput?.files?.[0] || plateQueue[editingPlateIdx].file;
+    if (f) {
+      plateQueue[editingPlateIdx] = {
+        type: 'file',
+        name: f.name,
+        file: f,
+        copies,
+        dims,
+        scale_x: scaleFactors.x,
+        scale_y: scaleFactors.y,
+        scale_z: scaleFactors.z,
+        rot_x: rotAngles.x,
+        rot_y: rotAngles.y,
+        rot_z: rotAngles.z,
+      };
+    }
+  }
+  setEditPlateMode(null);
+  renderPlateQueue();
+}, true);
+
+window.orclipperLoadProject = async function(projectId, replaceQueueItemId = null) {
+  try {
+    setStatus('info', 'status_loading_project');
+    const r = await fetch(`/api/projects/${encodeURIComponent(projectId)}`);
+    if (!r.ok) throw new Error(`HTTP ${r.status}`);
+    const proj = await r.json();
+    const s = proj.settings || {};
+
+    window._editingQueueItemId = replaceQueueItemId || null;
+    goToStep(1);
+
+    const setVal = (sel, val) => {
+      const el = document.querySelector(sel);
+      if (el && val !== undefined && val !== null && val !== '') {
+        el.value = String(val);
+        el.dispatchEvent(new Event('change'));
+      }
+    };
+    const setChk = (sel, val) => {
+      const el = document.querySelector(sel);
+      if (el && val !== undefined) {
+        el.checked = Boolean(val);
+        el.dispatchEvent(new Event('change'));
+      }
+    };
+
+    if (s.slot !== undefined && s.slot !== null) setVal('#slotSelect', s.slot);
+    if (s.filament) setVal('#filamentSelect', s.filament);
+    if (s.process) setVal('#processSelect', s.process);
+    setChk('input[name="auto_orient"]', s.auto_orient);
+    setChk('input[name="auto_arrange"]', s.auto_arrange);
+    setChk('input[name="enable_support"]', s.enable_support);
+    setChk('#varLayerEnable', s.variable_layer_height);
+    if (s.brim_mode === 'off') {
+      setChk('#brimEnable', false);
+    } else {
+      setChk('#brimEnable', true);
+      setVal('#brimMode', s.brim_mode || 'auto');
+      if (s.brim_width) setVal('#brimWidth', s.brim_width);
+    }
+    setVal('#layerHeightInput', s.layer_height ?? '');
+    setVal('#wallLoopsInput', s.wall_loops ?? '');
+    setVal('#topShellInput', s.top_shell_layers ?? '');
+    setVal('#bottomShellInput', s.bottom_shell_layers ?? '');
+    setVal('#infillDensityInput', s.infill_density ?? '');
+    setVal('#infillPatternSelect', s.infill_pattern ?? '');
+
+    const rawItems = Array.isArray(proj.items) ? proj.items : [];
+    const hydrated = [];
+    for (const it of rawItems) {
+      if (it.type === 'file' && it.blob_sha) {
+        const br = await fetch(`/api/projects/blob/${encodeURIComponent(it.blob_sha)}`);
+        if (!br.ok) continue;
+        const blob = await br.blob();
+        const fileObj = new File([blob], it.name || 'model.stl', { type: 'application/octet-stream' });
+        hydrated.push({ ...it, file: fileObj, dims: '' });
+      } else if (it.type === 'scad') {
+        hydrated.push({ ...it, dims: '' });
+      }
+    }
+
+    plateQueue.length = 0;
+    setEditPlateMode(null);
+    if (hydrated.length > 1) {
+      hydrated.forEach((h) => plateQueue.push(h));
+      renderPlateQueue();
+      await loadPlateItemIntoEditor(hydrated[0]);
+    } else if (hydrated.length === 1) {
+      renderPlateQueue();
+      await loadPlateItemIntoEditor(hydrated[0]);
+    }
+    setStatus('ok', 'status_project_loaded', { name: proj.name || projectId });
+  } catch (e) {
+    setStatus('err', `Błąd wczytywania projektu: ${e.message}`);
+  }
+};

@@ -473,7 +473,20 @@
           if (dr.ok) loadPrinterFiles();
         });
 
-        acts.append(pBtn, dBtn);
+        if (f.project_id) {
+          const eBtn = document.createElement("button");
+          eBtn.type = "button";
+          eBtn.className = "btn-secondary";
+          eBtn.style.cssText = "width:auto;margin:0;padding:4px 8px;font-size:12px;min-height:28px;color:#8cc8ff;border-color:rgba(10,132,255,0.45);";
+          eBtn.textContent = window.t ? window.t("btn_edit_project") : "✎ Edytuj";
+          eBtn.addEventListener("click", () => {
+            filesModal?.classList.remove("open");
+            window.orclipperLoadProject?.(f.project_id, null);
+          });
+          acts.append(eBtn, pBtn, dBtn);
+        } else {
+          acts.append(pBtn, dBtn);
+        }
         row.append(info, acts);
         filesList.appendChild(row);
       }

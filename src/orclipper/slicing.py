@@ -16,6 +16,7 @@ from .config import JOBS_DIR, MACHINE_PROFILE, ORCA_CONFIG_DIR, ORCA_SLICER_BIN,
 from .jobs import cleanup_old_jobs, _nat_key, parse_gcode_stats
 from .model_utils import compile_scad_to_stl, convert_3mf_to_stl_bytes, transform_stl_file
 from .profiles import _resolve_filament_path, fetch_slots_info
+from .projects_queue import save_project_recipe, store_blob
 
 router = APIRouter()
 
@@ -64,6 +65,7 @@ async def slice_model(
         os.makedirs(out_dir, exist_ok=True)
         all_inputs = []
         input_groups = []
+        recipe_items = []
 
         def _maybe_transform(in_path, sx, sy, sz, rx=0, ry=0, rz=0):
             sx = max(0.01, min(float(sx), 20.0))
@@ -120,6 +122,33 @@ async def slice_model(
                         return JSONResponse({"status": "scad_error", "stderr": (scad_res.stderr or scad_res.stdout)[-1500:]}, status_code=400)
                 else:
                     continue
+                if itype == "file":
+                    _orig_raw = pathlib.Path(os.path.join(workdir, f"p{idx}_{orig_name}")).read_bytes()
+                    recipe_items.append({
+                        "type": "file",
+                        "name": orig_name,
+                        "blob_sha": store_blob(_orig_raw),
+                        "copies": icopies,
+                        "scale_x": float(item.get("scale_x", 1.0)),
+                        "scale_y": float(item.get("scale_y", 1.0)),
+                        "scale_z": float(item.get("scale_z", 1.0)),
+                        "rot_x": int(item.get("rot_x", 0) or 0),
+                        "rot_y": int(item.get("rot_y", 0) or 0),
+                        "rot_z": int(item.get("rot_z", 0) or 0),
+                    })
+                elif itype == "scad":
+                    recipe_items.append({
+                        "type": "scad",
+                        "name": str(item.get("name") or base),
+                        "scad_code": str(item.get("scad_code", "")),
+                        "copies": icopies,
+                        "scale_x": float(item.get("scale_x", 1.0)),
+                        "scale_y": float(item.get("scale_y", 1.0)),
+                        "scale_z": float(item.get("scale_z", 1.0)),
+                        "rot_x": int(item.get("rot_x", 0) or 0),
+                        "rot_y": int(item.get("rot_y", 0) or 0),
+                        "rot_z": int(item.get("rot_z", 0) or 0),
+                    })
                 in_path = _maybe_transform(in_path, item.get("scale_x", 1.0), item.get("scale_y", 1.0), item.get("scale_z", 1.0), item.get("rot_x", 0), item.get("rot_y", 0), item.get("rot_z", 0))
                 all_inputs.extend([in_path] * icopies)
                 input_groups.append([in_path] * icopies)
@@ -154,6 +183,33 @@ async def slice_model(
             else:
                 return JSONResponse({"status": "missing_input"}, status_code=400)
 
+            if has_file:
+                _orig_single = pathlib.Path(os.path.join(workdir, safe_name)).read_bytes()
+                recipe_items.append({
+                    "type": "file",
+                    "name": safe_name,
+                    "blob_sha": store_blob(_orig_single),
+                    "copies": max(1, min(copies, 100)),
+                    "scale_x": float(scale_x),
+                    "scale_y": float(scale_y),
+                    "scale_z": float(scale_z),
+                    "rot_x": int(rot_x or 0),
+                    "rot_y": int(rot_y or 0),
+                    "rot_z": int(rot_z or 0),
+                })
+            else:
+                recipe_items.append({
+                    "type": "scad",
+                    "name": scad_name.strip() or "openscad_model",
+                    "scad_code": scad_code,
+                    "copies": max(1, min(copies, 100)),
+                    "scale_x": float(scale_x),
+                    "scale_y": float(scale_y),
+                    "scale_z": float(scale_z),
+                    "rot_x": int(rot_x or 0),
+                    "rot_y": int(rot_y or 0),
+                    "rot_z": int(rot_z or 0),
+                })
             input_path = _maybe_transform(input_path, scale_x, scale_y, scale_z, rot_x, rot_y, rot_z)
             copies = max(1, min(copies, 100))
             all_inputs = [input_path] * copies
@@ -287,7 +343,11 @@ async def slice_model(
             else:
                 full_out = ((res.stderr or "") + "\n" + (res.stdout or "")).strip()
                 print(f"[SLICE_ERROR] rc={res.returncode} cmd={last_cmd}\n{full_out[-2000:]}", flush=True)
-                hint = "\n\n[Wskazówka] Plik .3mf zawiera nieobsługiwaną strukturę — wyeksportuj model jako .stl." if res.returncode == 232 and any(str(x).lower().endswith(".3mf") for x in all_inputs) else ""
+                hint = ""
+                if res.returncode == 137:
+                    hint = "\n\n[Wskazówka] Brak pamięci RAM (OOM Killer, kod 137). Wyłącz opcję 'Auto-orientacja' dla złożonych modeli lub zwiększ limit RAM kontenera/LXC."
+                elif res.returncode == 232 and any(str(x).lower().endswith(".3mf") for x in all_inputs):
+                    hint = "\n\n[Wskazówka] Plik .3mf zawiera nieobsługiwaną strukturę — wyeksportuj model jako .stl."
                 return JSONResponse({"status": "slice_error", "stderr": (full_out[-1500:] + hint).strip()}, status_code=500)
 
         if not gcode_paths:
@@ -319,9 +379,36 @@ async def slice_model(
                 "gcode_url": f"/gcode/{job_id}?plate={idx}",
             })
 
+        project_id = None
+        try:
+            project_id = save_project_recipe(
+                name=pathlib.Path(safe_name).stem,
+                settings={
+                    "process": os.path.basename(process),
+                    "filament": filament,
+                    "slot": slot,
+                    "auto_orient": bool(auto_orient),
+                    "auto_arrange": bool(auto_arrange),
+                    "enable_support": bool(enable_support),
+                    "variable_layer_height": bool(variable_layer_height),
+                    "wall_loops": wall_loops,
+                    "infill_density": infill_density,
+                    "infill_pattern": infill_pattern,
+                    "layer_height": layer_height,
+                    "top_shell_layers": top_shell_layers,
+                    "bottom_shell_layers": bottom_shell_layers,
+                    "brim_mode": brim_mode,
+                    "brim_width": float(brim_width),
+                },
+                items=recipe_items,
+            )
+        except Exception as _pe:
+            print(f"[PROJECT_SAVE_WARN] {_pe}", flush=True)
+
         return {
             "status": "ok",
             "job_id": job_id,
+            "project_id": project_id,
             "file": plates[0]["file"],
             "slot": slot + 1,
             "est_time": plates[0]["est_time"],

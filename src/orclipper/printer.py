@@ -351,6 +351,7 @@ def upload_gcode(
     filename: str = Form(""),
     slot: int | None = Form(None),
     spool_id: int | None = Form(None),
+    project_id: str = Form(""),
 ):
     if not re.fullmatch(r"[0-9a-f]{12}", job_id):
         return JSONResponse({"status": "invalid_job"}, status_code=400)
@@ -383,6 +384,9 @@ def upload_gcode(
     slot_info = fetch_slots_info().get(slot, {}) if slot is not None else {}
     active_spool_id = spool_id if spool_id is not None else slot_info.get("spool_id")
     uploaded_name = gcode_path.name
+    if project_id.strip():
+        from .projects_queue import link_gcode_project
+        link_gcode_project(uploaded_name, project_id.strip())
 
     if start_print:
         if _is_box_task_running():
@@ -933,11 +937,14 @@ def api_printer_gcodes():
         r.raise_for_status()
         items = r.json().get("result", []) or []
         items.sort(key=lambda x: float(x.get("modified") or 0), reverse=True)
+        from .projects_queue import get_gcode_project_map
+        proj_map = get_gcode_project_map()
         files = [
             {
                 "path": it.get("path"),
                 "size_mb": round((it.get("size") or 0) / (1024 * 1024), 1),
                 "modified": int(it.get("modified") or 0),
+                "project_id": proj_map.get(os.path.basename(it.get("path") or "")),
             }
             for it in items[:25]
             if it.get("path")

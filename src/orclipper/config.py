@@ -30,4 +30,7 @@ ELECTRICITY_PRICE_KWH = _env_float("ELECTRICITY_PRICE_KWH", 1.15)
 PRINTER_AVG_WATTS = _env_float("PRINTER_AVG_WATTS", 150.0)
 
 SCAD_HISTORY_MAX = 200
-SCAD_HISTORY_FILE = Path(os.getenv("SCAD_HISTORY_FILE", "/data/scad_history.json"))
+
+DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
+SCAD_HISTORY_FILE = Path(os.getenv("SCAD_HISTORY_FILE", str(DATA_DIR / "scad_history.json")))
+PROJECTS_MAX = 100

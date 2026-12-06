@@ -67,6 +67,10 @@
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M23 19a2 2 0 0 1-2 2H3a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h4l2-3h6l2 3h4a2 2 0 0 1 2 2z"/><circle cx="12" cy="13" r="4"/></svg>
         <span data-i18n="printer_cam">Kamera</span>
       </button>
+      <button type="button" id="pQueueBtn" class="p-tool-btn">
+        <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="2"><line x1="8" y1="6" x2="21" y2="6"/><line x1="8" y1="12" x2="21" y2="12"/><line x1="8" y1="18" x2="21" y2="18"/><line x1="3" y1="6" x2="3.01" y2="6"/><line x1="3" y1="12" x2="3.01" y2="12"/><line x1="3" y1="18" x2="3.01" y2="18"/></svg>
+        <span><span data-i18n="btn_queue">Kolejka</span> <span id="pQueueCount" class="q-badge" style="display:none;">0</span></span>
+      </button>
       <button type="button" id="pFilesBtn" class="p-tool-btn">
         <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>
         <span data-i18n="printer_files">Pliki</span>
@@ -356,6 +360,7 @@
     <div id="step3ActionsRow" class="actions">
       <button type="button" id="step3BackBtn" class="btn-secondary" data-i18n="btn_step_back">← Wstecz</button>
       <button type="button" id="step3SendOnlyBtn" class="btn-secondary" data-i18n="btn_send">Wyślij</button>
+      <button type="button" id="step3QueueBtn" class="btn-secondary" data-i18n="btn_add_queue">+ Do kolejki</button>
     </div>
     <button type="button" id="step3PrintBtn" class="btn-danger" style="margin-top:10px;min-height:46px;" data-i18n="btn_print_now">Drukuj teraz</button>
   </div>
@@ -382,6 +387,18 @@
       <h3 data-i18n="files_modal_title">Pliki G-code na drukarce</h3>
       <div id="printerFilesList" style="display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow-y:auto;margin:12px 0;"></div>
       <button type="button" id="filesCloseBtn" class="btn-secondary" style="margin-top:4px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
+    </div>
+  </div>
+
+  <div id="queueModal" class="modal-bg">
+    <div class="modal" style="max-width:480px;">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;margin-bottom:8px;">
+        <h3 style="margin:0;" data-i18n="queue_modal_title">Kolejka wydruków</h3>
+        <button type="button" id="queueStartNextBtn" class="btn-primary" style="width:auto;margin:0;padding:6px 12px;font-size:12px;min-height:32px;" data-i18n="btn_queue_start_next">▶ Drukuj następny</button>
+      </div>
+      <div id="queueModalMsg" style="display:none;margin:0 0 8px;padding:8px 10px;border-radius:8px;font-size:12px;"></div>
+      <div id="printQueueList" class="queue-list" style="max-height:55vh;overflow-y:auto;"></div>
+      <button type="button" id="queueCloseBtn" class="btn-secondary" style="margin-top:12px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
     </div>
   </div>
 
@@ -503,6 +520,7 @@
   <script src="/static/js/i18n.js?v=__ASSET_V__"></script>
   <script src="/static/js/slots.js?v=__ASSET_V__"></script>
   <script src="/static/js/scad_tools.js?v=__ASSET_V__"></script>
+  <script src="/static/js/queue_projects.js?v=__ASSET_V__"></script>
   <script src="/static/js/printer_panel.js?v=__ASSET_V__"></script>
   <script type="module" src="/static/js/slicer.js?v=__ASSET_V__"></script>
 </body>

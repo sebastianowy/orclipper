@@ -283,5 +283,19 @@
   "scad_name_required": "Podaj nazwę projektu przed wygenerowaniem podglądu 3D.",
   "summary_filament_switch": "Wymiana filamentu",
   "summary_switch_from_to": "Automatyczna przed startem: Slot {from} → Slot {to}",
-  "summary_switch_load": "Automatyczne załadowanie przed startem: Slot {to}"
+  "summary_switch_load": "Automatyczne załadowanie przed startem: Slot {to}",
+  "btn_queue": "Kolejka",
+  "btn_add_queue": "+ Do kolejki",
+  "btn_update_queue": "✓ Zaktualizuj w kolejce",
+  "btn_queue_start_next": "▶ Drukuj następny",
+  "btn_edit_project": "✎ Edytuj",
+  "btn_save_plate_item": "✓ Zapisz zmiany",
+  "queue_modal_title": "Kolejka wydruków",
+  "queue_empty": "Kolejka wydruków jest pusta.",
+  "queue_printer_busy": "Poczekaj na zakończenie bieżącego wydruku i wyjęcie modelu",
+  "queue_starting": "Uruchamianie następnego wydruku (wymiana filamentu jeśli potrzebna)…",
+  "queue_started": "Wydruk został uruchomiony!",
+  "status_added_print_queue": "Dodano do kolejki wydruków: {file}",
+  "status_loading_project": "Wczytywanie projektu do Kroku 1…",
+  "status_project_loaded": "Wczytano projekt: {name}"
 }
