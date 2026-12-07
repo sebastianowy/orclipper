@@ -15,6 +15,7 @@ jobs:
       - name: Collect GitHub Traffic clones and release download counts
         env:
           GH_TOKEN: ${{ secrets.TRAFFIC_TOKEN || secrets.GITHUB_TOKEN }}
+          PUSH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
         run: |
           python3 - << 'PY'
@@ -47,7 +48,7 @@ jobs:
           out_dir.mkdir(parents=True, exist_ok=True)
 
           subprocess.run(["git", "init"], cwd=out_dir, check=True)
-          remote_url = f"https://x-access-token:{os.environ['GH_TOKEN']}@github.com/{repo}.git"
+          remote_url = f"https://x-access-token:{os.environ['PUSH_TOKEN']}@github.com/{repo}.git"
           subprocess.run(["git", "remote", "add", "origin", remote_url], cwd=out_dir, check=True)
           has_branch = subprocess.run(
               ["git", "fetch", "origin", "stats"],
