@@ -500,3 +500,47 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .push-status { font-size: 11px; font-weight: 500; color: #8e8e93; text-align: right; }
 .push-hint { margin-top: 6px; padding: 7px 9px; border-radius: 8px; font-size: 11px; line-height: 1.4; background: rgba(48, 209, 88, 0.12); border: 1px solid rgba(48, 209, 88, 0.35); color: #9cf2b6; }
 .push-hint.warn { background: rgba(255, 214, 10, 0.12); border-color: rgba(255, 214, 10, 0.4); color: #ffe58f; }
+
+/* mobile_viewport_and_overflow_fix */
+*, *::before, *::after {
+  box-sizing: border-box;
+}
+html, body {
+  max-width: 100%;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+  -webkit-text-size-adjust: 100%;
+}
+html, button, a, input, select, textarea, label {
+  touch-action: manipulation;
+}
+img, svg, canvas, video {
+  max-width: 100%;
+}
+select, input, textarea {
+  max-width: 100%;
+  min-width: 0;
+}
+.topbar, .header-bar, .printer-card, .p-row-head, .p-row-temps, .p-job-head,
+.step-card, .tabs, .tab-pane, .modal, .pq-card, .pq-head, .queue-item {
+  min-width: 0;
+  max-width: 100%;
+}
+.file-dropzone {
+  overflow: hidden;
+}
+[data-expandable="1"].is-expanded {
+  margin-left: 0;
+}
+
+/* Prevent iOS Safari focus auto-zoom (requires >=16px font-size on inputs/selects) */
+@media (max-width: 768px) {
+  input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+  select,
+  textarea:not(#scadCode) {
+    font-size: 16px !important;
+  }
+  .scad-editor-wrap {
+    font-size: 16px;
+  }
+}

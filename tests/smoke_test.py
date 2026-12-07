@@ -374,6 +374,58 @@ class OrclipperSmokeTests(unittest.TestCase):
         finally:
             _cfg.PUSH_ENABLED = orig_flag
 
+    def test_09_push_hooks_for_slicing_and_print_start_error(self):
+        from orclipper import config as _cfg, notifications as _notif, printer as _printer, slicing as _slicing
+
+        events = []
+        orig_send = _notif.send_push_event_async
+        orig_min = _cfg.PUSH_SLICE_MIN_SEC
+        orig_task = dict(_printer._PRINT_TASK)
+        try:
+            _notif.send_push_event_async = lambda event_key, **kw: events.append((event_key, kw))
+            _cfg.PUSH_SLICE_MIN_SEC = 20.0
+
+            # Short slice and cached slice should not notify
+            _slicing._notify_slice_outcome("part.stl", 200, {"status": "ok", "file": "part.gcode"}, 5.0)
+            _slicing._notify_slice_outcome("part.stl", 200, {"status": "ok", "file": "part.gcode", "cached": True}, 45.0)
+            self.assertEqual(events, [])
+
+            # Long slice notifies with duration
+            _slicing._notify_slice_outcome("part.stl", 200, {"status": "ok", "file": "part.gcode"}, 35.0)
+            self.assertEqual(len(events), 1)
+            self.assertEqual(events[0][0], "slice_done")
+            self.assertEqual(events[0][1]["file"], "part.gcode")
+            self.assertIn("35s", events[0][1]["dur"])
+
+            # Slice error extracts suggestion cleanly
+            _slicing._notify_slice_outcome(
+                "big.stl",
+                500,
+                {"status": "slice_error", "stderr": "fatal error\n\n[Sugestie]\n• Model nie mieści się na stole"},
+                2.0,
+            )
+            self.assertEqual(events[-1][0], "slice_error")
+            self.assertIn("nie mieści się na stole", events[-1][1]["detail"])
+
+            # Background print-start error notifies; success does not
+            with _printer._PRINT_TASK_LOCK:
+                _printer._PRINT_TASK.update({"task_id": "t_ok", "running": True, "done": False, "file": "ok.gcode"})
+            _printer._finish_print_task("t_ok", result={"status": "ok"})
+            self.assertEqual(len(events), 2)
+
+            with _printer._PRINT_TASK_LOCK:
+                _printer._PRINT_TASK.update({"task_id": "t_err", "running": True, "done": False, "file": "dir/fail.gcode"})
+            _printer._finish_print_task("t_err", error="Moonraker HTTP 500")
+            self.assertEqual(events[-1][0], "print_start_error")
+            self.assertEqual(events[-1][1]["file"], "fail.gcode")
+            self.assertIn("Moonraker HTTP 500", events[-1][1]["detail"])
+        finally:
+            _notif.send_push_event_async = orig_send
+            _cfg.PUSH_SLICE_MIN_SEC = orig_min
+            with _printer._PRINT_TASK_LOCK:
+                _printer._PRINT_TASK.clear()
+                _printer._PRINT_TASK.update(orig_task)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

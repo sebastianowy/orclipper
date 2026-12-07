@@ -70,20 +70,32 @@
       const d = await r.json();
       const items = Array.isArray(d.items) ? d.items : [];
       updateQueueBadge(items.length);
-      if (!renderList || !qList) return;
-
       updateSummaryEl(
         document.getElementById("queueDiskSummary"),
         d.total_bytes,
         "disk_usage_queue",
         "Disk usage (queued G-code)",
       );
-      qList.innerHTML = "";
       const isPrinting = document.getElementById("pJobRow")?.style.display === "block";
       if (qStartBtn) {
         qStartBtn.disabled = items.length === 0 || isPrinting;
         qStartBtn.title = isPrinting ? tr("queue_printer_busy", "Poczekaj na zakończenie bieżącego wydruku i wyjęcie modelu") : "";
       }
+      if (!renderList) {
+        if (qList) {
+          if (!items.length) {
+            qList.innerHTML = `<div style="color:#8e8e93;font-size:13px;padding:10px 0;">${tr("queue_empty", "Kolejka wydruków jest pusta.")}</div>`;
+          } else {
+            // Re-number remaining visible queue cards in place without re-rendering
+            [...qList.querySelectorAll(".pq-card .pq-title")].forEach((el, i) => {
+              el.textContent = el.textContent.replace(/^#\d+\s+/, `#${i + 1} `);
+            });
+          }
+        }
+        return;
+      }
+      if (!qList) return;
+      qList.innerHTML = "";
 
       if (!items.length) {
         qList.innerHTML = `<div style="color:#8e8e93;font-size:13px;padding:10px 0;">${tr("queue_empty", "Kolejka wydruków jest pusta.")}</div>`;
@@ -280,6 +292,7 @@
             card.remove();
             if (!pList.children.length) {
               pList.innerHTML = `<div style="color:#8e8e93;font-size:13px;padding:10px 0;">${tr("projects_empty", "Brak zapisanych projektów.")}</div>`;
+              updateSummaryEl(document.getElementById("projectsDiskSummary"), 0, "disk_usage_projects", "Disk usage (deduplicated)");
             }
             refreshStorageStatus(true);
             fetch("/api/projects").then((res) => (res.ok ? res.json() : null)).then((pd) => {

@@ -587,7 +587,11 @@
             totalFileCount = Math.max(0, totalFileCount - 1);
             renderFilesSummary();
             if (!filesList.children.length) {
-              filesList.innerHTML = `<div style="color:#888;font-size:13px;">${window.t ? window.t("files_empty") : "No G-code files"}</div>`;
+              if (totalFileCount > 0) {
+                loadPrinterFiles();
+              } else {
+                filesList.innerHTML = `<div style="color:#888;font-size:13px;">${window.t ? window.t("files_empty") : "No G-code files"}</div>`;
+              }
             }
             window.orclipperRefreshStorage?.(true);
           }

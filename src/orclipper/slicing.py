@@ -308,6 +308,64 @@ def _parse_gcode_temps(gcode_text: str, slot: int = 0) -> dict:
         "chamber": chamber,
     }
 
+def _extract_slice_err_detail(payload: dict | None) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    raw = str(payload.get("stderr") or payload.get("detail") or payload.get("status") or "").strip()
+    if not raw:
+        return ""
+    if "[Sugestie]" in raw:
+        after = raw.split("[Sugestie]", 1)[1]
+        for ln in after.splitlines():
+            clean = ln.strip().lstrip("•- ").strip()
+            if clean:
+                return f" — {clean[:150]}"
+    lines = [ln.strip() for ln in raw.splitlines() if ln.strip()]
+    snippet = lines[-1] if lines else raw
+    return f" — {snippet[:150]}"
+
+
+def _notify_slice_outcome(
+    file_label: str,
+    status_code: int,
+    payload: dict | None,
+    elapsed_sec: float,
+) -> None:
+    try:
+        from . import config as _cfg
+        from .notifications import _fmt_duration, send_push_event_async
+
+        fname = os.path.basename(
+            str((payload or {}).get("file") or file_label or "model")
+        )
+        is_ok = (
+            status_code < 400
+            and isinstance(payload, dict)
+            and payload.get("status") == "ok"
+        )
+        if not is_ok:
+            send_push_event_async(
+                "slice_error",
+                tag="orclipper-slice-error",
+                file=fname,
+                detail=_extract_slice_err_detail(payload),
+            )
+            return
+
+        if payload.get("cached"):
+            return
+        min_sec = float(getattr(_cfg, "PUSH_SLICE_MIN_SEC", 20))
+        if elapsed_sec >= min_sec:
+            send_push_event_async(
+                "slice_done",
+                tag="orclipper-slice",
+                file=fname,
+                dur=_fmt_duration(elapsed_sec),
+            )
+    except Exception:
+        pass
+
+
 def _build_slice_hints(
     rc: int,
     full_out: str,
@@ -768,6 +826,7 @@ async def slice_model(
         _write_slice_status(task_id, {"task_id": task_id, "running": True, "done": False, "status_code": 200, "result": None})
 
         def _bg_worker():
+            t0 = time.monotonic()
             try:
                 out = _run_slice_pipeline(task_id)
                 if isinstance(out, JSONResponse):
@@ -777,8 +836,11 @@ async def slice_model(
                     sc = 200
                     payload = out
                 _write_slice_status(task_id, {"task_id": task_id, "running": False, "done": True, "status_code": sc, "result": payload})
+                _notify_slice_outcome(safe_name, sc, payload, time.monotonic() - t0)
             except Exception as exc:
-                _write_slice_status(task_id, {"task_id": task_id, "running": False, "done": True, "status_code": 500, "result": {"status": "slice_error", "stderr": str(exc)}})
+                err_payload = {"status": "slice_error", "stderr": str(exc)}
+                _write_slice_status(task_id, {"task_id": task_id, "running": False, "done": True, "status_code": 500, "result": err_payload})
+                _notify_slice_outcome(safe_name, 500, err_payload, time.monotonic() - t0)
 
         bg_started = True
         _slice_threading.Thread(target=_bg_worker, daemon=True).start()

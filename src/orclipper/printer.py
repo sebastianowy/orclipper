@@ -235,6 +235,7 @@ def _set_print_phase(task_id: str, phase: str) -> None:
 
 
 def _finish_print_task(task_id: str, result: dict | None = None, error: str | None = None) -> None:
+    err_file = None
     with _PRINT_TASK_LOCK:
         if _PRINT_TASK.get("task_id") == task_id:
             _PRINT_TASK["running"] = False
@@ -242,6 +243,22 @@ def _finish_print_task(task_id: str, result: dict | None = None, error: str | No
             _PRINT_TASK["phase"] = "error" if error else "done"
             _PRINT_TASK["error"] = error
             _PRINT_TASK["result"] = result
+            if error:
+                err_file = str(_PRINT_TASK.get("file") or "").strip() or "G-code"
+    if error and err_file is not None:
+        try:
+            from .notifications import send_push_event_async
+
+            clean_err = " ".join(str(error).split())[:160]
+            detail = f" — {clean_err}" if clean_err else ""
+            send_push_event_async(
+                "print_start_error",
+                tag="orclipper-print-start-error",
+                file=os.path.basename(err_file) or err_file,
+                detail=detail,
+            )
+        except Exception:
+            pass
 
 
 def _is_box_task_running() -> bool:
