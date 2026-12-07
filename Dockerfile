@@ -2,7 +2,7 @@ FROM ghcr.io/linuxserver/orcaslicer:latest
 
 RUN apt-get update && apt-get install -y --no-install-recommends \
     python3 python3-pip xvfb openscad \
-    && pip3 install --no-cache-dir --break-system-packages fastapi uvicorn python-multipart requests \
+    && pip3 install --no-cache-dir --break-system-packages fastapi uvicorn python-multipart requests pywebpush \
     && rm -rf /var/lib/apt/lists/*
 
 WORKDIR /app

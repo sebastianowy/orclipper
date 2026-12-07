@@ -144,7 +144,7 @@ class OrclipperSmokeTests(unittest.TestCase):
 
     def test_05_offline_printer_and_spoolman_endpoints(self):
         self.assertEqual(self.client.get("/api/printer/status").json(), {"enabled": False})
-        self.assertEqual(self.client.get("/api/printer/gcodes").json(), {"enabled": False, "files": []})
+        self.assertEqual(self.client.get("/api/printer/gcodes").json(), {"enabled": False, "files": [], "total_bytes": 0, "total_count": 0})
         self.assertEqual(self.client.get("/api/spoolman/spools").json(), {"enabled": False, "spools": []})
         self.assertEqual(self.client.get("/api/spoolman/filaments").json(), {"enabled": False, "filaments": []})
         self.assertEqual(self.client.get("/api/spoolman/external-filaments").json(), {"enabled": False, "filaments": []})
@@ -313,6 +313,30 @@ class OrclipperSmokeTests(unittest.TestCase):
                 cache_path.unlink(missing_ok=True)
             else:
                 cache_path.write_text(orig_cache, encoding="utf-8")
+
+    def test_08_web_push_and_pwa_endpoints(self):
+        m_res = self.client.get("/manifest.json")
+        self.assertEqual(m_res.status_code, 200)
+        self.assertEqual(m_res.json().get("display"), "standalone")
+
+        sw_res = self.client.get("/sw.js")
+        self.assertEqual(sw_res.status_code, 200)
+        self.assertIn("showNotification", sw_res.text)
+
+        st_res = self.client.get("/api/push/status")
+        self.assertEqual(st_res.status_code, 200)
+        self.assertIn("available", st_res.json())
+
+        fake_ep = "https://push.example.test/sub/smoke123"
+        sub_res = self.client.post(
+            "/api/push/subscribe",
+            json={"endpoint": fake_ep, "keys": {"p256dh": "abc123", "auth": "xyz789"}, "lang": "pl"},
+        )
+        self.assertEqual(sub_res.status_code, 200)
+        self.assertGreaterEqual(sub_res.json().get("subscriptions_count", 0), 1)
+
+        unsub_res = self.client.post("/api/push/unsubscribe", json={"endpoint": fake_ep})
+        self.assertEqual(unsub_res.status_code, 200)
 
 
 if __name__ == "__main__":

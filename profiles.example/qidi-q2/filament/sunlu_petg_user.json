@@ -22,13 +22,13 @@
     "0"
   ],
   "during_print_exhaust_fan_speed": [
-    "70"
+    "25"
   ],
   "eng_plate_temp": [
-    "60"
+    "75"
   ],
   "eng_plate_temp_initial_layer": [
-    "60"
+    "80"
   ],
   "fan_cooling_layer_time": [
     "30"
@@ -136,10 +136,10 @@
     "100%"
   ],
   "hot_plate_temp": [
-    "60"
+    "75"
   ],
   "hot_plate_temp_initial_layer": [
-    "60"
+    "80"
   ],
   "nozzle_temperature": [
     "245"
@@ -175,13 +175,13 @@
     "10"
   ],
   "temperature_vitrification": [
-    "68"
+    "75"
   ],
   "textured_plate_temp": [
-    "60"
+    "75"
   ],
   "textured_plate_temp_initial_layer": [
-    "60"
+    "80"
   ],
   "filament_start_gcode": [
     "; Filament gcode\n"
@@ -190,7 +190,8 @@
     "; filament end gcode\n"
   ],
   "compatible_printers": [
-    "Qidi Q2 0.4 nozzle"
+    "Qidi Q2 0.4 nozzle",
+    "No-HH Q2 - 0.4mm nozzle"
   ],
   "filament_multitool_ramming_flow": [
     "15"

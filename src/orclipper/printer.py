@@ -932,7 +932,7 @@ def api_printer_action(action: str = Form(...), slot: int = Form(0)):
 @router.get("/api/printer/gcodes")
 def api_printer_gcodes():
     if not MOONRAKER_URL:
-        return {"enabled": False, "files": []}
+        return {"enabled": False, "files": [], "total_bytes": 0, "total_count": 0}
     try:
         r = requests.get(f"{MOONRAKER_URL}/server/files/list?root=gcodes", timeout=5)
         r.raise_for_status()
@@ -940,17 +940,24 @@ def api_printer_gcodes():
         items.sort(key=lambda x: float(x.get("modified") or 0), reverse=True)
         from .projects_queue import get_gcode_project_map
         proj_map = get_gcode_project_map()
+        valid_items = [it for it in items if it.get("path")]
+        total_bytes = sum(int(it.get("size") or 0) for it in valid_items)
         files = [
             {
                 "path": it.get("path"),
+                "size_bytes": int(it.get("size") or 0),
                 "size_mb": round((it.get("size") or 0) / (1024 * 1024), 1),
                 "modified": int(it.get("modified") or 0),
                 "project_id": proj_map.get(os.path.basename(it.get("path") or "")),
             }
-            for it in items[:25]
-            if it.get("path")
+            for it in valid_items[:25]
         ]
-        return {"enabled": True, "files": files}
+        return {
+            "enabled": True,
+            "files": files,
+            "total_bytes": total_bytes,
+            "total_count": len(valid_items),
+        }
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 

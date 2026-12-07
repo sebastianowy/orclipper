@@ -41,6 +41,28 @@
     return opts.join("");
   }
 
+  function fmtDiskBytes(bytes) {
+    const b = Number(bytes);
+    if (!Number.isFinite(b) || b < 0) return "";
+    if (b < 1024) return `${Math.round(b)} B`;
+    if (b < 1024 * 1024) return `${(b / 1024).toFixed(b < 10 * 1024 ? 1 : 0)} KB`;
+    if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+    return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+  }
+
+  function updateSummaryEl(el, totalBytes, key, fallbackLabel, extraVars = {}) {
+    if (!el) return;
+    const b = Number(totalBytes);
+    if (!Number.isFinite(b) || b <= 0) {
+      el.style.display = "none";
+      el.textContent = "";
+      return;
+    }
+    const sizeStr = fmtDiskBytes(b);
+    el.textContent = `💾 ${window.t ? window.t(key, { size: sizeStr, ...extraVars }) : `${fallbackLabel}: ${sizeStr}`}`;
+    el.style.display = "block";
+  }
+
   async function refreshQueue(renderList = true) {
     try {
       const r = await fetch("/api/queue");
@@ -50,6 +72,12 @@
       updateQueueBadge(items.length);
       if (!renderList || !qList) return;
 
+      updateSummaryEl(
+        document.getElementById("queueDiskSummary"),
+        d.total_bytes,
+        "disk_usage_queue",
+        "Disk usage (queued G-code)",
+      );
       qList.innerHTML = "";
       const isPrinting = document.getElementById("pJobRow")?.style.display === "block";
       if (qStartBtn) {
@@ -74,6 +102,7 @@
         if (it.est_time) metaParts.push(`⏱ ${it.est_time}`);
         if (it.est_weight) metaParts.push(`⚖ ${it.est_weight}`);
         if (it.cost_text) metaParts.push(`💰 ${it.cost_text}`);
+        if (typeof it.size_bytes === "number" && it.size_bytes > 0) metaParts.push(`💾 ${fmtDiskBytes(it.size_bytes)}`);
         const meta = document.createElement("div");
         meta.className = "pq-meta";
         meta.textContent = metaParts.join("  ·  ") || "G-code";
@@ -196,6 +225,12 @@
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const d = await r.json();
       const items = Array.isArray(d.items) ? d.items : [];
+      updateSummaryEl(
+        document.getElementById("projectsDiskSummary"),
+        d.total_bytes,
+        "disk_usage_projects",
+        "Disk usage (deduplicated)",
+      );
       pList.innerHTML = "";
       if (!items.length) {
         pList.innerHTML = `<div style="color:#8e8e93;font-size:13px;padding:10px 0;">${tr("projects_empty", "Brak zapisanych projektów.")}</div>`;
@@ -213,6 +248,7 @@
         if (it.types?.length) tags.push(it.types.join("+").toUpperCase());
         if (it.items_count) tags.push(`${it.items_count}x`);
         if (it.slot !== null && it.slot !== undefined) tags.push(`Slot ${Number(it.slot) + 1}`);
+        if (typeof it.size_bytes === "number" && it.size_bytes > 0) tags.push(`💾 ${fmtDiskBytes(it.size_bytes)}`);
         const meta = document.createElement("div");
         meta.className = "pq-meta";
         meta.textContent = tags.join("  ·  ");
@@ -246,6 +282,9 @@
               pList.innerHTML = `<div style="color:#8e8e93;font-size:13px;padding:10px 0;">${tr("projects_empty", "Brak zapisanych projektów.")}</div>`;
             }
             refreshStorageStatus(true);
+            fetch("/api/projects").then((res) => (res.ok ? res.json() : null)).then((pd) => {
+              if (pd) updateSummaryEl(document.getElementById("projectsDiskSummary"), pd.total_bytes, "disk_usage_projects", "Disk usage (deduplicated)");
+            }).catch(() => {});
           }
         });
 

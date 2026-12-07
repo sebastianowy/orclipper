@@ -490,3 +490,13 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
   padding: 2px 18px 2px 5px;
   margin-left: -5px;
 }
+
+/* Disk usage summary bar inside Files, Projects, and Queue modals */
+.modal-disk-summary { font-size: 12px; color: #9cd0ff; background: rgba(10, 132, 255, 0.1); border: 1px solid rgba(10, 132, 255, 0.25); border-radius: 8px; padding: 6px 10px; margin: 4px 0 10px; font-variant-numeric: tabular-nums; }
+
+/* Web Push settings box inside Tools modal */
+.push-box { margin-top: 14px; padding-top: 12px; border-top: 1px solid #2c2c34; }
+.push-box-head { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 13px; font-weight: 600; color: #f2f2f7; }
+.push-status { font-size: 11px; font-weight: 500; color: #8e8e93; text-align: right; }
+.push-hint { margin-top: 6px; padding: 7px 9px; border-radius: 8px; font-size: 11px; line-height: 1.4; background: rgba(48, 209, 88, 0.12); border: 1px solid rgba(48, 209, 88, 0.35); color: #9cf2b6; }
+.push-hint.warn { background: rgba(255, 214, 10, 0.12); border-color: rgba(255, 214, 10, 0.4); color: #ffe58f; }

@@ -283,29 +283,100 @@ def get_gcode_project_map() -> dict[str, str]:
     return {k: v for k, v in links.items() if isinstance(v, str) and (proj_dir / f"{v}.json").is_file()}
 
 
+def _path_size_bytes(path: Path) -> int:
+    try:
+        if path.is_file():
+            return path.stat().st_size
+        if path.is_dir():
+            total = 0
+            for root, _, fnames in os.walk(path):
+                for fn in fnames:
+                    try:
+                        total += os.path.getsize(os.path.join(root, fn))
+                    except OSError:
+                        pass
+            return total
+    except OSError:
+        pass
+    return 0
+
+
 @router.get("/api/projects")
 def api_list_projects():
     data_dir = resolve_data_dir()
     proj_dir = data_dir / "projects"
     if not proj_dir.is_dir():
-        return {"items": []}
+        return {"items": [], "total_bytes": 0}
+
+    blobs_dir = data_dir / "blobs"
+    jobs_dir = _cfg.JOBS_DIR
+    cache_path = jobs_dir / "slice_cache.json"
+    cache_jobs_by_pid: dict[str, set[str]] = {}
+    if cache_path.is_file():
+        cdata = _read_json(cache_path, {})
+        if isinstance(cdata, dict):
+            for entry in cdata.values():
+                if not isinstance(entry, dict):
+                    continue
+                epid = str(entry.get("project_id") or "")
+                jid = str(entry.get("job_id") or "")
+                if re.fullmatch(r"[0-9a-f]{12}", epid) and re.fullmatch(r"[0-9a-f]{12}", jid):
+                    cache_jobs_by_pid.setdefault(epid, set()).add(jid)
+
+    blob_size_cache: dict[str, int] = {}
+    job_size_cache: dict[str, int] = {}
+    seen_blobs: set[str] = set()
+    seen_jobs: set[str] = set()
+    total_bytes = 0
+
     files = sorted(proj_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
     out = []
     for f in files[:100]:
         doc = _read_json(f, {})
         if not isinstance(doc, dict) or not doc.get("id"):
             continue
+        pid = str(doc.get("id"))
         items = doc.get("items") or []
         types = sorted({str(it.get("type") or "") for it in items if isinstance(it, dict) and it.get("type")})
+
+        proj_json_bytes = _path_size_bytes(f)
+        item_bytes = proj_json_bytes
+        total_bytes += proj_json_bytes
+
+        proj_blobs: set[str] = set()
+        for it in items:
+            if isinstance(it, dict) and it.get("blob_sha"):
+                sha = str(it["blob_sha"])
+                if re.fullmatch(r"[0-9a-f]{64}", sha):
+                    proj_blobs.add(sha)
+
+        for sha in proj_blobs:
+            if sha not in blob_size_cache:
+                blob_size_cache[sha] = _path_size_bytes(blobs_dir / sha)
+            item_bytes += blob_size_cache[sha]
+            if sha not in seen_blobs:
+                seen_blobs.add(sha)
+                total_bytes += blob_size_cache[sha]
+
+        proj_jobs = _extract_valid_job_ids(doc) | cache_jobs_by_pid.get(pid, set())
+        for jid in proj_jobs:
+            if jid not in job_size_cache:
+                job_size_cache[jid] = _path_size_bytes(jobs_dir / jid)
+            item_bytes += job_size_cache[jid]
+            if jid not in seen_jobs:
+                seen_jobs.add(jid)
+                total_bytes += job_size_cache[jid]
+
         out.append({
-            "id": doc.get("id"),
-            "name": doc.get("name") or doc.get("id"),
+            "id": pid,
+            "name": doc.get("name") or pid,
             "created_at": doc.get("created_at") or "",
             "items_count": len(items),
             "types": types,
             "slot": (doc.get("settings") or {}).get("slot"),
+            "size_bytes": item_bytes,
         })
-    return {"items": out}
+    return {"items": out, "total_bytes": total_bytes}
 
 
 @router.delete("/api/projects/{project_id}")
@@ -359,12 +430,35 @@ def api_queue_list():
     items = _read_json(data_dir / "print_queue.json", [])
     if not isinstance(items, list):
         items = []
+
+    gcode_sizes: dict[str, int] = {}
+    moonraker_url = getattr(_cfg, "MOONRAKER_URL", "")
+    if items and moonraker_url:
+        try:
+            import requests as _req
+
+            r = _req.get(f"{moonraker_url}/server/files/list?root=gcodes", timeout=3)
+            if r.ok:
+                for entry in r.json().get("result", []) or []:
+                    if isinstance(entry, dict) and entry.get("path"):
+                        gcode_sizes[os.path.basename(str(entry["path"]))] = int(entry.get("size") or 0)
+        except Exception:
+            pass
+
     proj_dir = data_dir / "projects"
+    seen_files: set[str] = set()
+    total_bytes = 0
     for it in items:
         if isinstance(it, dict):
             pid = it.get("project_id")
             it["editable"] = bool(pid and (proj_dir / f"{pid}.json").is_file())
-    return {"items": items}
+            fname = os.path.basename(str(it.get("filename") or ""))
+            sz = gcode_sizes.get(fname)
+            it["size_bytes"] = sz
+            if sz is not None and fname not in seen_files:
+                seen_files.add(fname)
+                total_bytes += sz
+    return {"items": items, "total_bytes": total_bytes}
 
 
 @router.post("/api/queue")

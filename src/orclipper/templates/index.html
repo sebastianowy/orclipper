@@ -15,6 +15,12 @@
   </script>
   <script>window.BED_X = __BED_X__; window.BED_Y = __BED_Y__; window.BED_MAX = Math.max(window.BED_X, window.BED_Y); window.HAS_SPOOLMAN = __HAS_SPOOLMAN__; window.HAS_FLUIDD_LINK = __HAS_FLUIDD_LINK__; window.HAS_SPOOLMAN_LINK = __HAS_SPOOLMAN_LINK__;</script>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%23141417%27/%3E%3Cpath d=%27M14 52V14h36v38%27 fill=%27none%27 stroke=%27%23e5e5ea%27 stroke-width=%275%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3Cline x1=%2714%27 y1=%2726%27 x2=%2750%27 y2=%2726%27 stroke=%27%238e8e93%27 stroke-width=%274%27/%3E%3Crect x=%2726%27 y=%2721%27 width=%2712%27 height=%2710%27 rx=%272%27 fill=%27%230a84ff%27/%3E%3Cpolygon points=%2729,31 35,31 32,37%27 fill=%27%230a84ff%27/%3E%3Crect x=%2720%27 y=%2742%27 width=%2724%27 height=%276%27 rx=%271.5%27 fill=%27%2330d158%27/%3E%3Cline x1=%2710%27 y1=%2752%27 x2=%2754%27 y2=%2752%27 stroke=%27%23e5e5ea%27 stroke-width=%275%27 stroke-linecap=%27round%27/%3E%3C/svg%3E" />
+  <link rel="manifest" href="/manifest.json">
+  <meta name="theme-color" content="#141417">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Orclipper">
+  <link rel="apple-touch-icon" href="/static/img/icon-192.png">
 </head>
 <body>
   <div class="topbar">
@@ -450,6 +456,7 @@
   <div id="filesModal" class="modal-bg">
     <div class="modal" style="max-width:480px;">
       <h3 data-i18n="files_modal_title">Pliki G-code na drukarce</h3>
+      <div id="filesDiskSummary" class="modal-disk-summary" style="display:none;"></div>
       <div id="printerFilesList" style="display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow-y:auto;margin:12px 0;"></div>
       <button type="button" id="filesCloseBtn" class="btn-secondary" style="margin-top:4px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
     </div>
@@ -457,7 +464,8 @@
 
   <div id="projectsModal" class="modal-bg">
     <div class="modal" style="max-width:480px;">
-      <h3 style="margin:0 0 10px;" data-i18n="projects_modal_title">Zapisane projekty</h3>
+      <h3 style="margin:0 0 6px;" data-i18n="projects_modal_title">Zapisane projekty</h3>
+      <div id="projectsDiskSummary" class="modal-disk-summary" style="display:none;"></div>
       <div id="projectsList" class="queue-list" style="max-height:58vh;overflow-y:auto;"></div>
       <button type="button" id="projectsCloseBtn" class="btn-secondary" style="margin-top:12px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
     </div>
@@ -469,6 +477,7 @@
         <h3 style="margin:0;" data-i18n="queue_modal_title">Kolejka wydruków</h3>
         <button type="button" id="queueStartNextBtn" class="btn-primary" style="width:auto;margin:0;padding:6px 12px;font-size:12px;min-height:32px;" data-i18n="btn_queue_start_next">▶ Drukuj następny</button>
       </div>
+      <div id="queueDiskSummary" class="modal-disk-summary" style="display:none;"></div>
       <div id="queueModalMsg" style="display:none;margin:0 0 8px;padding:8px 10px;border-radius:8px;font-size:12px;"></div>
       <div id="printQueueList" class="queue-list" style="max-height:55vh;overflow-y:auto;"></div>
       <button type="button" id="queueCloseBtn" class="btn-secondary" style="margin-top:12px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
@@ -488,6 +497,17 @@
       <div class="actions" style="margin-top:8px;">
         <button type="button" id="toolZDownBtn" class="btn-secondary" style="padding:8px 10px;"><span style="display:flex;flex-direction:column;align-items:center;line-height:1.25;"><span>↓ -0.02 mm</span><span style="font-size:11px;color:#aeaeb2;font-weight:400;" data-i18n="tools_z_closer">Bliżej stołu</span></span></button>
         <button type="button" id="toolZUpBtn" class="btn-secondary" style="padding:8px 10px;"><span style="display:flex;flex-direction:column;align-items:center;line-height:1.25;"><span>↑ +0.02 mm</span><span style="font-size:11px;color:#aeaeb2;font-weight:400;" data-i18n="tools_z_further">Dalej od stołu</span></span></button>
+      </div>
+      <div class="push-box">
+        <div class="push-box-head">
+          <span data-i18n="tools_push_section">Powiadomienia Push</span>
+          <span id="pushStatusText" class="push-status">—</span>
+        </div>
+        <div id="pushHintBox" class="push-hint" style="display:none;"></div>
+        <div class="actions" style="margin-top:8px;">
+          <button type="button" id="pushToggleBtn" class="btn-primary" style="margin:0;min-height:38px;font-size:13px;" data-i18n="push_enable">Włącz powiadomienia</button>
+          <button type="button" id="pushTestBtn" class="btn-secondary" style="display:none;margin:0;min-height:38px;font-size:13px;align-items:center;justify-content:center;" data-i18n="push_test">Wyślij test</button>
+        </div>
       </div>
       <button type="button" id="toolsCloseBtn" class="btn-secondary" style="margin-top:14px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
     </div>
@@ -594,6 +614,7 @@
   <script src="/static/js/slots.js?v=__ASSET_V__"></script>
   <script src="/static/js/scad_tools.js?v=__ASSET_V__"></script>
   <script src="/static/js/queue_projects.js?v=__ASSET_V__"></script>
+  <script src="/static/js/push.js?v=__ASSET_V__"></script>
   <script src="/static/js/printer_panel.js?v=__ASSET_V__"></script>
   <script type="module" src="/static/js/slicer.js?v=__ASSET_V__"></script>
 </body>

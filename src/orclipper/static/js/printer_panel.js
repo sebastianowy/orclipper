@@ -517,9 +517,32 @@
     if (!filesList) return;
     filesList.innerHTML = '<div style="color:#888;font-size:13px;">...</div>';
     try {
+      const fmtFileBytes = (bytes, fallbackMb) => {
+        const b = Number(bytes);
+        if (!Number.isFinite(b) || b < 0) return `${fallbackMb ?? 0} MB`;
+        if (b < 1024) return `${Math.round(b)} B`;
+        if (b < 1024 * 1024) return `${(b / 1024).toFixed(b < 10 * 1024 ? 1 : 0)} KB`;
+        if (b < 1024 * 1024 * 1024) return `${(b / (1024 * 1024)).toFixed(1)} MB`;
+        return `${(b / (1024 * 1024 * 1024)).toFixed(2)} GB`;
+      };
       const r = await fetch("/api/printer/gcodes");
       const d = await r.json();
       const arr = d.files || [];
+      let totalFileBytes = Number(d.total_bytes || 0);
+      let totalFileCount = Number(d.total_count ?? arr.length);
+      const filesSumEl = document.getElementById("filesDiskSummary");
+      const renderFilesSummary = () => {
+        if (!filesSumEl) return;
+        if (totalFileBytes <= 0 || totalFileCount <= 0) {
+          filesSumEl.style.display = "none";
+          filesSumEl.textContent = "";
+          return;
+        }
+        const sz = fmtFileBytes(totalFileBytes, 0);
+        filesSumEl.textContent = `💾 ${window.t ? window.t("disk_usage_files", { size: sz, count: totalFileCount }) : `Total G-code size: ${sz} (${totalFileCount})`}`;
+        filesSumEl.style.display = "block";
+      };
+      renderFilesSummary();
       filesList.innerHTML = "";
       if (!arr.length) {
         filesList.innerHTML = `<div style="color:#888;font-size:13px;">${window.t ? window.t("files_empty") : "Brak plików G-code"}</div>`;
@@ -532,7 +555,7 @@
         info.className = "queue-item-info";
         info.style.cursor = "pointer";
         info.title = f.path;
-        info.innerHTML = `<strong>${f.path}</strong><span class="queue-item-meta">${f.size_mb} MB</span>`;
+        info.innerHTML = `<strong>${f.path}</strong><span class="queue-item-meta">💾 ${fmtFileBytes(f.size_bytes, f.size_mb)}</span>`;
         const openInStep2 = () => {
           filesModal?.classList.remove("open");
           window.openPrinterGcodeInStep2?.(f.path, f.size_mb);
@@ -558,7 +581,16 @@
           const msg = window.t ? window.t("files_confirm_del", { file: f.path }) : `Usunąć plik ${f.path}?`;
           if (!(await uiConfirm(msg, true))) return;
           const dr = await fetch(`/api/printer/gcodes?filename=${encodeURIComponent(f.path)}`, { method: "DELETE" });
-          if (dr.ok) loadPrinterFiles();
+          if (dr.ok) {
+            row.remove();
+            totalFileBytes = Math.max(0, totalFileBytes - Number(f.size_bytes || 0));
+            totalFileCount = Math.max(0, totalFileCount - 1);
+            renderFilesSummary();
+            if (!filesList.children.length) {
+              filesList.innerHTML = `<div style="color:#888;font-size:13px;">${window.t ? window.t("files_empty") : "No G-code files"}</div>`;
+            }
+            window.orclipperRefreshStorage?.(true);
+          }
         });
 
         if (f.project_id) {
