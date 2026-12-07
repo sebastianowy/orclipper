@@ -312,5 +312,15 @@
   "project_queue_empty_hint": "Brak dodatkowych modeli — pocięty zostanie domyślnie bieżący model powyżej (z aktualną skalą, obrotem i liczbą kopii).",
   "weight_warn_short": "⛔ Za mało filamentu w wybranym slocie: potrzeba ~{need} g, na szpuli zostało {rem} g (brakuje ~{diff} g).",
   "weight_warn_tight": "⚠ Filament na styk: potrzeba ~{need} g, na szpuli zostało {rem} g (zostanie tylko ~{margin} g zapasu).",
-  "weight_warn_multiplate": "⚠ Bieżący stół się zmieści (~{need} g z {rem} g), ale na wszystkie stoły projektu (~{total} g) zabraknie filamentu na tej szpuli."
+  "weight_warn_multiplate": "⚠ Bieżący stół się zmieści (~{need} g z {rem} g), ale na wszystkie stoły projektu (~{total} g) zabraknie filamentu na tej szpuli.",
+  "status_sliced_cached": "Użyto gotowego cięcia (parametry bez zmian)!",
+  "summary_switch_already_loaded": "Już załadowany (bez wymiany)",
+  "temp_nozzle_short": "Dysza",
+  "temp_bed_short": "Stół",
+  "temp_chamber_short": "Komora",
+  "btn_queue_all_plates": "Wyślij wszystkie stoły do kolejki",
+  "btn_queue_all_plates_count": "Wyślij wszystkie stoły do kolejki ({count}/{total})",
+  "btn_queue_all_plates_done": "✓ Wszystkie stoły dodane do kolejki",
+  "status_queueing_plate_progress": "Wysyłanie stołu {cur}/{total} do kolejki…",
+  "status_queued_all_plates": "Dodano {count} stołów do kolejki wydruków!"
 }

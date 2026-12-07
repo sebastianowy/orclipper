@@ -40,8 +40,11 @@ async function _orclipperFetchSlice(url, opts) {
   try {
     const deadline = Date.now() + 900000;
     let netFails = 0;
+    let pollIdx = 0;
     while (Date.now() < deadline) {
-      await new Promise((r) => setTimeout(r, 2000));
+      const waitMs = pollIdx === 0 ? 250 : (pollIdx < 3 ? 700 : 1800);
+      pollIdx += 1;
+      await new Promise((r) => setTimeout(r, waitMs));
       let stRes;
       try {
         stRes = await fetch(`/api/slice/status/${encodeURIComponent(data.task_id)}`);
@@ -1115,10 +1118,22 @@ function renderPlateTabs() {
     return;
   }
   const plates = activeArtifact.plates || [];
+  const qAllBtn = document.getElementById('step2QueueAllBtn');
   if (plates.length <= 1) {
     plateTabs.style.display = 'none';
     plateTabs.innerHTML = '';
+    if (qAllBtn) qAllBtn.style.display = 'none';
     return;
+  }
+  if (qAllBtn) {
+    const tr = (k, fb, vars) => (window.t ? window.t(k, vars) : fb);
+    const queuedSet = activeArtifact.queuedPlates || new Set();
+    const remaining = plates.filter((p) => !queuedSet.has(p.index)).length;
+    qAllBtn.style.display = 'block';
+    qAllBtn.disabled = remaining === 0;
+    qAllBtn.textContent = remaining === 0
+      ? tr('btn_queue_all_plates_done', '✓ Wszystkie stoły dodane do kolejki')
+      : tr('btn_queue_all_plates_count', `Wyślij wszystkie stoły do kolejki (${remaining}/${plates.length})`, { count: remaining, total: plates.length });
   }
   plateTabs.style.display = 'flex';
   plateTabs.innerHTML = '';
@@ -1200,6 +1215,28 @@ async function renderGcodeUrlIntoStep2(gcodeUrl, sizeMb, displayFile, statsText,
   }
 }
 
+function formatPlateTemps(t) {
+  if (!t || typeof t !== 'object') return '';
+  const tr = (k, fb) => (window.t ? window.t(k) : fb);
+  const parts = [];
+  if (t.nozzle || t.nozzle_first) {
+    const nVal = (t.nozzle_first && t.nozzle && t.nozzle_first !== t.nozzle)
+      ? `${t.nozzle_first}→${t.nozzle}°C`
+      : `${t.nozzle || t.nozzle_first}°C`;
+    parts.push(`${tr('temp_nozzle_short', 'Dysza')} ${nVal}`);
+  }
+  if (t.bed || t.bed_first) {
+    const bVal = (t.bed_first && t.bed && t.bed_first !== t.bed)
+      ? `${t.bed_first}→${t.bed}°C`
+      : `${t.bed || t.bed_first}°C`;
+    parts.push(`${tr('temp_bed_short', 'Stół')} ${bVal}`);
+  }
+  if (t.chamber && Number(t.chamber) > 0) {
+    parts.push(`${tr('temp_chamber_short', 'Komora')} ${t.chamber}°C`);
+  }
+  return parts.join(' · ');
+}
+
 async function loadSlicedPlate(plateIdx, forcePreview = false) {
   if (!activeArtifact || activeArtifact.source !== 'sliced') return;
   const pl = activeArtifact.plates.find(x => x.index === plateIdx) || activeArtifact.plates[0];
@@ -1215,9 +1252,12 @@ async function loadSlicedPlate(plateIdx, forcePreview = false) {
   if (pl.est_time) sp.push('Czas: ' + pl.est_time);
   if (pl.est_weight) sp.push('Waga: ' + pl.est_weight);
   const tr = (k, fb) => (window.t ? window.t(k) : fb);
+  const tempsStr = formatPlateTemps(pl.temps);
+  activeArtifact.tempsLabel = tempsStr;
   renderMetaGrid([
     [tr('meta_time', 'Czas'), pl.est_time],
     [tr('meta_weight', 'Waga'), pl.est_weight],
+    [tr('meta_temps', 'Temperatury'), tempsStr],
     [tr('summary_filament', 'Filament'), activeArtifact.filamentLabel],
     [tr('summary_process', 'Proces'), activeArtifact.processLabel],
     [tr('meta_size', 'Rozmiar'), `${pl.size_mb} MB`],
@@ -1256,6 +1296,8 @@ window.openPrinterGcodeInStep2 = async (path, sizeMb) => {
   step2Thumb.src = '';
   step2ReadonlyNote.style.display = 'block';
   plateTabs.style.display = 'none';
+  const _qaHide = document.getElementById('step2QueueAllBtn');
+  if (_qaHide) _qaHide.style.display = 'none';
   populateStep2Slots();
   renderMetaGrid([[tr('meta_size', 'Rozmiar'), `${sizeMb} MB`]]);
   goToStep(2);
@@ -1386,29 +1428,37 @@ function renderStep3() {
     if (activeArtifact.processLabel) rows.push([tr('summary_process', 'Proces'), activeArtifact.processLabel]);
   } else {
     if (activeArtifact.materialLabel) rows.push([tr('meta_material', 'Materiał'), activeArtifact.materialLabel]);
-    if (activeArtifact.tempsLabel) rows.push([tr('meta_temps', 'Temperatury'), activeArtifact.tempsLabel]);
   }
+  if (activeArtifact.tempsLabel) rows.push([tr('meta_temps', 'Temperatury'), activeArtifact.tempsLabel]);
   const _slotSel = (step2SlotSelect && step2SlotSelect.options.length) ? step2SlotSelect : slotSelect;
   const _selOpt = _slotSel?.options?.[_slotSel.selectedIndex] || null;
-  if (_selOpt && _selOpt.dataset.spoolId && _selOpt.dataset.loaded !== '1') {
-    const _loadedOpt = [..._slotSel.options].find((o) => o.dataset.loaded === '1');
-    const _toSlot = Number(_selOpt.value) + 1;
-    let _swTxt = '';
-    if (_loadedOpt && _loadedOpt.value !== _selOpt.value) {
-      const _fromSlot = Number(_loadedOpt.value) + 1;
-      _swTxt = window.t
-        ? window.t('summary_switch_from_to', { from: _fromSlot, to: _toSlot })
-        : `Automatyczna przed startem: Slot ${_fromSlot} → Slot ${_toSlot}`;
-    } else if (!_loadedOpt) {
-      _swTxt = window.t
-        ? window.t('summary_switch_load', { to: _toSlot })
-        : `Automatyczne załadowanie przed startem: Slot ${_toSlot}`;
-    }
-    if (_swTxt) {
+  if (_selOpt && _selOpt.dataset.spoolId) {
+    if (_selOpt.dataset.loaded === '1') {
+      const _okTxt = tr('summary_switch_already_loaded', 'Już załadowany (bez wymiany)');
       rows.push([
         tr('summary_filament_switch', 'Wymiana filamentu'),
-        `<span style="color:#ffd60a;">⇄ ${_swTxt}</span>`,
+        `<span style="color:#7ef2a6;">✓ ${_okTxt}</span>`,
       ]);
+    } else {
+      const _loadedOpt = [..._slotSel.options].find((o) => o.dataset.loaded === '1');
+      const _toSlot = Number(_selOpt.value) + 1;
+      let _swTxt = '';
+      if (_loadedOpt && _loadedOpt.value !== _selOpt.value) {
+        const _fromSlot = Number(_loadedOpt.value) + 1;
+        _swTxt = window.t
+          ? window.t('summary_switch_from_to', { from: _fromSlot, to: _toSlot })
+          : `Automatyczna przed startem: Slot ${_fromSlot} → Slot ${_toSlot}`;
+      } else if (!_loadedOpt) {
+        _swTxt = window.t
+          ? window.t('summary_switch_load', { to: _toSlot })
+          : `Automatyczne załadowanie przed startem: Slot ${_toSlot}`;
+      }
+      if (_swTxt) {
+        rows.push([
+          tr('summary_filament_switch', 'Wymiana filamentu'),
+          `<span style="color:#ffd60a;">⇄ ${_swTxt}</span>`,
+        ]);
+      }
     }
   }
   if (activeArtifact.est_time) rows.push([tr('summary_time', 'Czas'), activeArtifact.est_time]);
@@ -1855,7 +1905,7 @@ sliceForm.addEventListener('submit', async (e) => {
     step2ThumbWrap.style.display = 'none';
     step2ReadonlyNote.style.display = 'none';
     populateStep2Slots();
-    setStatus('ok', 'status_sliced_ok');
+    setStatus('ok', data.cached ? 'status_sliced_cached' : 'status_sliced_ok');
     goToStep(2);
     await loadSlicedPlate(1);
   } catch (err) {
@@ -1992,6 +2042,92 @@ window._orclipperFetchPrint = _orclipperFetchPrint;
 
 
 // --- Dodawanie do kolejki wydruków z Kroku 3 ---
+
+document.getElementById('step2QueueAllBtn')?.addEventListener('click', async () => {
+  if (!activeArtifact || activeArtifact.source !== 'sliced') return;
+  const plates = Array.isArray(activeArtifact.plates) ? activeArtifact.plates : [];
+  if (plates.length <= 1) return;
+  if (!activeArtifact.queuedPlates) activeArtifact.queuedPlates = new Set();
+
+  const btn = document.getElementById('step2QueueAllBtn');
+  const nextBtn = document.getElementById('step2NextBtn');
+  const backBtn = document.getElementById('step2BackBtn');
+  if (btn) btn.disabled = true;
+  if (nextBtn) nextBtn.disabled = true;
+  if (backBtn) backBtn.disabled = true;
+
+  const selOpt = (window.HAS_SPOOLMAN && step2SlotSelect && step2SlotSelect.options.length)
+    ? step2SlotSelect.options[step2SlotSelect.selectedIndex]
+    : null;
+  const spoolId = selOpt?.dataset?.spoolId || '';
+  const rawDatasetPrice = Number(selOpt?.dataset?.unitPrice);
+  const costPerG = (spoolId && typeof pricingData.spool_cost_per_g?.[String(spoolId)] === 'number')
+    ? pricingData.spool_cost_per_g[String(spoolId)]
+    : (Number.isFinite(rawDatasetPrice) && rawDatasetPrice > 0 ? rawDatasetPrice : null);
+  const curr = pricingData.currency || 'zł';
+  const watts = pricingData.printer_avg_watts || 0;
+  const kwhPrice = pricingData.electricity_price_kwh || 0;
+
+  let added = 0;
+  try {
+    const todo = plates.filter((pl) => !activeArtifact.queuedPlates.has(pl.index));
+    for (let i = 0; i < todo.length; i += 1) {
+      const pl = todo[i];
+      setStatus('info', 'status_queueing_plate_progress', { cur: i + 1, total: todo.length });
+      let uploadedFile = pl.file || '';
+      if (!activeArtifact.sentPlates.has(pl.index)) {
+        const fd = new FormData();
+        fd.append('job_id', activeArtifact.job_id);
+        fd.append('start_print', 'false');
+        fd.append('plate', String(pl.index));
+        fd.append('filename', uploadedFile);
+        if (activeArtifact.project_id) fd.append('project_id', activeArtifact.project_id);
+        if (selOpt) {
+          fd.append('slot', selOpt.value);
+          if (selOpt.dataset.spoolId) fd.append('spool_id', selOpt.dataset.spoolId);
+        }
+        const res = await fetch('/upload', { method: 'POST', body: fd });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.detail || data.status || res.statusText);
+        uploadedFile = data.file || uploadedFile;
+        activeArtifact.sentPlates.add(pl.index);
+      }
+
+      const qfd = new FormData();
+      qfd.append('filename', uploadedFile);
+      if (selOpt) qfd.append('slot', selOpt.value);
+      if (pl.est_time) qfd.append('est_time', pl.est_time);
+      if (pl.est_weight) qfd.append('est_weight', pl.est_weight);
+      if (activeArtifact.project_id) qfd.append('project_id', activeArtifact.project_id);
+
+      const wg = parseWeightGrams(pl.est_weight);
+      const ts = parseDurationSec(pl.est_time);
+      const fc = (wg > 0 && typeof costPerG === 'number' && costPerG > 0) ? wg * costPerG : null;
+      const pc = (watts > 0 && kwhPrice > 0 && ts > 0) ? (ts / 3600) * (watts / 1000) * kwhPrice : null;
+      if (fc !== null || pc !== null) {
+        const tot = (fc || 0) + (pc || 0);
+        const costTxt = fc !== null ? (pc !== null ? `~${fmtMoney(tot, curr)}` : fmtMoney(tot, curr)) : `~${fmtMoney(tot, curr)}`;
+        qfd.append('cost_text', costTxt);
+      }
+
+      const qr = await fetch('/api/queue', { method: 'POST', body: qfd });
+      const qd = await qr.json().catch(() => ({}));
+      if (!qr.ok) throw new Error(qd.detail || qd.status || `HTTP ${qr.status}`);
+      activeArtifact.queuedPlates.add(pl.index);
+      added += 1;
+      renderPlateTabs();
+    }
+    window.orclipperRefreshQueue?.(false);
+    setStatus('ok', 'status_queued_all_plates', { count: added });
+  } catch (e) {
+    setStatus('err', e.message || 'Error');
+  } finally {
+    if (nextBtn) nextBtn.disabled = false;
+    if (backBtn) backBtn.disabled = false;
+    renderPlateTabs();
+  }
+});
+
 document.getElementById('step3QueueBtn')?.addEventListener('click', async () => {
   if (!activeArtifact || activeArtifact.source !== 'sliced') return;
   const qBtn3 = document.getElementById('step3QueueBtn');

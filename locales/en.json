@@ -312,5 +312,15 @@
   "project_queue_empty_hint": "No extra models added — the current model above will be sliced by default (with its current scale, rotation, and copies).",
   "weight_warn_short": "⛔ Not enough filament in selected slot: needs ~{need} g, only {rem} g left on spool (short by ~{diff} g).",
   "weight_warn_tight": "⚠ Tight filament margin: needs ~{need} g, {rem} g left on spool (only ~{margin} g spare).",
-  "weight_warn_multiplate": "⚠ Current plate fits (~{need} g of {rem} g), but all plates combined (~{total} g) exceed the remaining spool weight."
+  "weight_warn_multiplate": "⚠ Current plate fits (~{need} g of {rem} g), but all plates combined (~{total} g) exceed the remaining spool weight.",
+  "status_sliced_cached": "Reused cached slice (no parameter changes)!",
+  "summary_switch_already_loaded": "Already loaded (no swap needed)",
+  "temp_nozzle_short": "Nozzle",
+  "temp_bed_short": "Bed",
+  "temp_chamber_short": "Chamber",
+  "btn_queue_all_plates": "Send all plates to queue",
+  "btn_queue_all_plates_count": "Send all plates to queue ({count}/{total})",
+  "btn_queue_all_plates_done": "✓ All plates added to queue",
+  "status_queueing_plate_progress": "Sending plate {cur}/{total} to queue…",
+  "status_queued_all_plates": "Added {count} plates to print queue!"
 }

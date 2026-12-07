@@ -1,3 +1,5 @@
+import sys
+import hashlib
 import json
 import os
 import pathlib
@@ -93,6 +95,206 @@ def api_slice_status(task_id: str):
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=500)
 
+
+
+
+def _compute_slice_cache_key(
+    workdir: str,
+    cmd: list[str],
+    all_inputs: list[str],
+    slot: int,
+    copies: int,
+    safe_name: str,
+) -> str:
+    h = hashlib.sha256()
+    h.update(f"v1|slot={slot}|copies={copies}|name={safe_name}\n".encode("utf-8"))
+    for tok in cmd:
+        norm_tok = str(tok).replace(workdir, "<WD>")
+        h.update(f"tok:{norm_tok}\n".encode("utf-8"))
+        for part in str(tok).split(";"):
+            part = part.strip()
+            if part and os.path.isfile(part):
+                h.update(f"cfg:{os.path.basename(part)}\n".encode("utf-8"))
+                with open(part, "rb") as f:
+                    for chunk in iter(lambda: f.read(65536), b""):
+                        h.update(chunk)
+    for inp in all_inputs:
+        h.update(f"in:{os.path.basename(str(inp))}\n".encode("utf-8"))
+        if os.path.isfile(inp):
+            with open(inp, "rb") as f:
+                for chunk in iter(lambda: f.read(65536), b""):
+                    h.update(chunk)
+    return h.hexdigest()[:24]
+
+
+def _slice_cache_path() -> pathlib.Path:
+    JOBS_DIR.mkdir(parents=True, exist_ok=True)
+    return JOBS_DIR / "slice_cache.json"
+
+
+def _get_cached_slice(cache_key: str) -> dict | None:
+    if os.getenv("ORCLIPPER_DISABLE_SLICE_CACHE") == "1":
+        return None
+    if "unittest" in sys.modules and os.getenv("ORCLIPPER_TEST_SLICE_CACHE") != "1":
+        return None
+    p = _slice_cache_path()
+    if not p.is_file():
+        return None
+    try:
+        data = json.loads(p.read_text(encoding="utf-8"))
+        entry = data.get(cache_key)
+        if not isinstance(entry, dict):
+            return None
+        jid = str(entry.get("job_id") or "")
+        plates = entry.get("plates") or []
+        if not re.fullmatch(r"[0-9a-f]{12}", jid) or not plates:
+            return None
+        job_dir = JOBS_DIR / jid
+        for pl in plates:
+            fname = str(pl.get("file") or "")
+            fpath = job_dir / os.path.basename(fname)
+            if not fname or not fpath.is_file() or fpath.stat().st_size <= 0:
+                return None
+        out = dict(entry)
+        out["cached"] = True
+        return out
+    except Exception:
+        return None
+
+
+def _save_cached_slice(cache_key: str, payload: dict) -> None:
+    if os.getenv("ORCLIPPER_DISABLE_SLICE_CACHE") == "1":
+        return
+    if "unittest" in sys.modules and os.getenv("ORCLIPPER_TEST_SLICE_CACHE") != "1":
+        return
+    p = _slice_cache_path()
+    try:
+        data = json.loads(p.read_text(encoding="utf-8")) if p.is_file() else {}
+        if not isinstance(data, dict):
+            data = {}
+        stored = dict(payload)
+        stored.pop("cached", None)
+        data[cache_key] = stored
+        if len(data) > 30:
+            for k in list(data.keys())[:-30]:
+                data.pop(k, None)
+        tmp = p.with_suffix(".tmp")
+        tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        os.replace(tmp, p)
+    except Exception:
+        pass
+
+def _parse_gcode_temps(gcode_text: str, slot: int = 0) -> dict:
+    def _pick_slot_val(raw: str) -> int | None:
+        parts = [p.strip() for p in re.split(r"[,;]", raw or "") if p.strip()]
+        if not parts:
+            return None
+        cand = parts[slot] if 0 <= slot < len(parts) else parts[0]
+        m_num = re.search(r"(\d+(?:\.\d+)?)", cand)
+        if m_num:
+            v = int(round(float(m_num.group(1))))
+            if v > 0:
+                return v
+        for p in parts:
+            m_num = re.search(r"(\d+(?:\.\d+)?)", p)
+            if m_num:
+                v = int(round(float(m_num.group(1))))
+                if v > 0:
+                    return v
+        return None
+
+    lines = gcode_text.splitlines()
+    head = lines[:350]
+    tail = lines[-500:]
+
+    cfg: dict[str, str] = {}
+    for ln in tail:
+        m = re.match(r"^\s*;\s*([a-z0-9_]+)\s*=\s*(.+?)\s*$", ln)
+        if m:
+            cfg[m.group(1)] = m.group(2)
+
+    nozzle = _pick_slot_val(cfg.get("nozzle_temperature", ""))
+    nozzle_first = _pick_slot_val(cfg.get("nozzle_temperature_initial_layer", ""))
+
+    bed_type = (cfg.get("curr_bed_type") or "").lower()
+    if "textured" in bed_type:
+        bed_keys = ["textured_plate_temp", "hot_plate_temp", "bed_temperature"]
+    elif "cool" in bed_type:
+        bed_keys = ["cool_plate_temp", "hot_plate_temp", "bed_temperature"]
+    elif "engineering" in bed_type or "eng" in bed_type:
+        bed_keys = ["eng_plate_temp", "hot_plate_temp", "bed_temperature"]
+    else:
+        bed_keys = ["hot_plate_temp", "textured_plate_temp", "eng_plate_temp", "cool_plate_temp", "bed_temperature"]
+
+    bed = None
+    bed_first = None
+    for bk in bed_keys:
+        if bed is None and bk in cfg:
+            bed = _pick_slot_val(cfg[bk])
+        if bed_first is None and f"{bk}_initial_layer" in cfg:
+            bed_first = _pick_slot_val(cfg[f"{bk}_initial_layer"])
+    if bed_first is None and "first_layer_bed_temperature" in cfg:
+        bed_first = _pick_slot_val(cfg["first_layer_bed_temperature"])
+
+    chamber = None
+    if cfg.get("activate_chamber_temp_control", "1").strip() != "0":
+        chamber = _pick_slot_val(cfg.get("chamber_temperature", ""))
+
+    for ln in head:
+        code = ln.split(";", 1)[0].strip()
+        if not code:
+            continue
+        up = code.upper()
+        if "PRINT_START" in up or "START_PRINT" in up:
+            for pat in (r"\bHOTEND=(\d+)", r"\bEXTRUDER_TEMP=(\d+)", r"\bNOZZLE(?:_TEMP)?=(\d+)"):
+                m = re.search(pat, up)
+                if m and int(m.group(1)) > 0:
+                    val = int(m.group(1))
+                    if nozzle_first is None:
+                        nozzle_first = val
+                    if nozzle is None:
+                        nozzle = val
+            m_b = re.search(r"\bBED(?:_TEMP)?=(\d+)", up)
+            if m_b and int(m_b.group(1)) > 0:
+                val = int(m_b.group(1))
+                if bed_first is None:
+                    bed_first = val
+                if bed is None:
+                    bed = val
+            m_ch = re.search(r"\bCHAMBER(?:_TEMP)?=(\d+)", up)
+            if m_ch and int(m_ch.group(1)) > 0 and chamber is None:
+                chamber = int(m_ch.group(1))
+        elif re.match(r"^M10[49]\b", up):
+            m = re.search(r"\bS(\d+(?:\.\d+)?)", up)
+            if m:
+                val = int(round(float(m.group(1))))
+                if val >= 160 and nozzle is None:
+                    nozzle = val
+        elif re.match(r"^M1[49]0\b", up):
+            m = re.search(r"\bS(\d+(?:\.\d+)?)", up)
+            if m:
+                val = int(round(float(m.group(1))))
+                if val > 0 and bed is None:
+                    bed = val
+        elif re.match(r"^M1[49]1\b", up):
+            m = re.search(r"\bS(\d+(?:\.\d+)?)", up)
+            if m:
+                val = int(round(float(m.group(1))))
+                if val > 0 and chamber is None:
+                    chamber = val
+
+    if nozzle is None and nozzle_first is not None:
+        nozzle = nozzle_first
+    if bed is None and bed_first is not None:
+        bed = bed_first
+
+    return {
+        "nozzle": nozzle,
+        "nozzle_first": nozzle_first,
+        "bed": bed,
+        "bed_first": bed_first,
+        "chamber": chamber,
+    }
 
 def _build_slice_hints(
     rc: int,
@@ -399,6 +601,11 @@ async def slice_model(
                     run_cmd = base_cmd + ["--outputdir", target_dir] + inp_list
                     return _exec_orca_streaming(run_cmd, task_id=task_id, capture_output=True, text=True, cwd=(ORCA_CONFIG_DIR if (os.path.isdir(ORCA_CONFIG_DIR) and os.access(ORCA_CONFIG_DIR, os.R_OK | os.X_OK)) else workdir)), run_cmd
 
+                _slice_cache_key = _compute_slice_cache_key(workdir, cmd, all_inputs, slot, copies, safe_name)
+                _cached_res = _get_cached_slice(_slice_cache_key)
+                if _cached_res is not None:
+                    print(f"[SLICE_CACHE_HIT] key={_slice_cache_key} job={_cached_res.get('job_id')}", flush=True)
+                    return _cached_res
                 res, last_cmd = _run_orca(all_inputs, out_dir)
                 gcode_paths = []
                 if res.returncode == 0:
@@ -483,11 +690,13 @@ async def slice_model(
                     saved_gcode = job_dir / upload_name
                     shutil.move(str(src_gcode), str(saved_gcode))
                     est_time, est_weight = parse_gcode_stats(saved_gcode)
+                    temps = _parse_gcode_temps(gcode, slot=slot)
                     plates.append({
                         "index": idx,
                         "file": upload_name,
                         "est_time": est_time,
                         "est_weight": est_weight,
+                        "temps": temps,
                         "size_mb": round(saved_gcode.stat().st_size / (1024 * 1024), 1),
                         "gcode_url": f"/gcode/{job_id}?plate={idx}",
                     })
@@ -522,7 +731,7 @@ async def slice_model(
                 except Exception as _pe:
                     print(f"[PROJECT_SAVE_WARN] {_pe}", flush=True)
 
-                return {
+                _slice_payload = {
                     "status": "ok",
                     "job_id": job_id,
                     "project_id": project_id,
@@ -533,6 +742,8 @@ async def slice_model(
                     "gcode_url": plates[0]["gcode_url"],
                     "plates": plates,
                 }
+                _save_cached_slice(_slice_cache_key, _slice_payload)
+                return _slice_payload
             finally:
                 shutil.rmtree(workdir, ignore_errors=True)
 
