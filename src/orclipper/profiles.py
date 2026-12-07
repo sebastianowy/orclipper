@@ -261,7 +261,7 @@ def render_slot_options(slots):
         sel = " selected" if i == best_idx else ""
         prof = html.escape(info.get("orca_profile") or "")
         sid = "" if info.get("spool_id") is None else str(info["spool_id"])
-        loaded = "1" if info.get("loaded") else "0"
+        loaded = "1" if _slot_is_loaded(info) else "0"
         out.append(
             f'<option value="{i}"{sel} data-material="{html.escape(info["material"])}" '
             f'data-color="{html.escape(info["color"])}" data-profile="{prof}" data-spool-id="{sid}" data-loaded="{loaded}" data-unit-price="{_up_attr}" data-remaining="{_rem_attr}" data-conflict="{html.escape(info.get("conflict") or "")}" data-spoolman="{"1" if SPOOLMAN_URL else "0"}">'

@@ -1423,6 +1423,11 @@ function loadStep3Snapshot() {
 }
 step3CamRefreshBtn?.addEventListener('click', loadStep3Snapshot);
 
+function isSlotOptionLoaded(opt) {
+  const v = String(opt?.dataset?.loaded || '').trim().toLowerCase();
+  return v === '1' || v === 'true' || v === 'yes';
+}
+
 function renderStep3() {
   if (!activeArtifact) return;
   loadStep3Snapshot();
@@ -1458,14 +1463,14 @@ function renderStep3() {
   const _slotSel = (step2SlotSelect && step2SlotSelect.options.length) ? step2SlotSelect : slotSelect;
   const _selOpt = _slotSel?.options?.[_slotSel.selectedIndex] || null;
   if (_selOpt && _selOpt.dataset.spoolId) {
-    if (_selOpt.dataset.loaded === '1') {
+    if (isSlotOptionLoaded(_selOpt)) {
       const _okTxt = tr('summary_switch_already_loaded', 'Już załadowany (bez wymiany)');
       rows.push([
         tr('summary_filament_switch', 'Wymiana filamentu'),
         `<span style="color:#7ef2a6;">✓ ${_okTxt}</span>`,
       ]);
     } else {
-      const _loadedOpt = [..._slotSel.options].find((o) => o.dataset.loaded === '1');
+      const _loadedOpt = [..._slotSel.options].find((o) => isSlotOptionLoaded(o));
       const _toSlot = Number(_selOpt.value) + 1;
       let _swTxt = '';
       if (_loadedOpt && _loadedOpt.value !== _selOpt.value) {
