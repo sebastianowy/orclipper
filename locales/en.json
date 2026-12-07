@@ -23,7 +23,7 @@
   "build_plate": "Working project",
   "btn_add_to_plate": "+ Add to project",
   "btn_slice": "Slice",
-  "btn_slice_plate": "Slice project ({n} items)",
+  "btn_slice_plate": "Slice project ({n})",
   "preview_gcode": "G-code preview",
   "layer": "Layer",
   "btn_send": "Send",

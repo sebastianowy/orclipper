@@ -1792,8 +1792,15 @@ function renderPlateQueue() {
       renderPlateQueue();
     });
   });
+  const _fmtModelCount = (cnt) => {
+    const lang = (window.currentLang || document.documentElement.lang || 'pl').toLowerCase();
+    if (lang.startsWith('en')) return `${cnt} ${cnt === 1 ? 'model' : 'models'}`;
+    const m10 = cnt % 10, m100 = cnt % 100;
+    const w = cnt === 1 ? 'model' : (m10 >= 2 && m10 <= 4 && (m100 < 12 || m100 > 14) ? 'modele' : 'modeli');
+    return `${cnt} ${w}`;
+  };
   sliceBtn.textContent = plateQueue.length > 0
-    ? (window.t ? window.t('btn_slice_plate', { n: plateQueue.length }) : `Potnij projekt (${plateQueue.length} mod.)`)
+    ? (window.t ? window.t('btn_slice_plate', { n: _fmtModelCount(plateQueue.length) }) : `Potnij projekt (${_fmtModelCount(plateQueue.length)})`)
     : (window.t ? window.t('btn_slice') : 'Potnij');
 }
 
