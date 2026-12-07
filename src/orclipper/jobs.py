@@ -1,28 +1,112 @@
+import os
+import json
 import pathlib
 import re
 import shutil
 import threading
 import time
 
-from .config import JOBS_DIR
+from .config import JOBS_DIR, JOBS_MAX_AGE_SEC, JOBS_MAX_COUNT, JOBS_MAX_MB
 
 JOBS_DIR.mkdir(parents=True, exist_ok=True)
 
-def cleanup_old_jobs(max_age_sec: int = 86400):
+def _dir_size_bytes(path) -> int:
+    total = 0
+    try:
+        for root, _, files in os.walk(path):
+            for fn in files:
+                try:
+                    total += os.path.getsize(os.path.join(root, fn))
+                except OSError:
+                    pass
+    except OSError:
+        pass
+    return total
+
+
+def _prune_slice_cache() -> None:
+    cache_path = JOBS_DIR / "slice_cache.json"
+    if not cache_path.is_file():
+        return
+    try:
+        data = json.loads(cache_path.read_text(encoding="utf-8"))
+        if not isinstance(data, dict):
+            return
+        kept = {}
+        for k, entry in data.items():
+            if not isinstance(entry, dict):
+                continue
+            jid = str(entry.get("job_id") or "")
+            if re.fullmatch(r"[0-9a-f]{12}", jid) and (JOBS_DIR / jid).is_dir():
+                kept[k] = entry
+        if len(kept) != len(data):
+            tmp = cache_path.with_suffix(".tmp")
+            tmp.write_text(json.dumps(kept, ensure_ascii=False), encoding="utf-8")
+            os.replace(tmp, cache_path)
+    except Exception:
+        pass
+
+
+def cleanup_old_jobs(
+    max_age_sec: int | None = None,
+    max_mb: int | None = None,
+    max_count: int | None = None,
+):
+    age_limit = JOBS_MAX_AGE_SEC if max_age_sec is None else max_age_sec
+    size_limit = (JOBS_MAX_MB if max_mb is None else max_mb) * 1024 * 1024
+    count_limit = JOBS_MAX_COUNT if max_count is None else max_count
     now = time.time()
+    JOBS_DIR.mkdir(parents=True, exist_ok=True)
+
+    job_dirs = []
+    removed_any = False
+
     for p in JOBS_DIR.iterdir():
+        name = p.name
+        if p.is_file() and name.startswith("slice_task_") and name.endswith(".json"):
+            try:
+                if now - p.stat().st_mtime > 3600:
+                    p.unlink(missing_ok=True)
+            except OSError:
+                pass
+            continue
+
+        if not (p.is_dir() and re.fullmatch(r"[0-9a-f]{12}", name)):
+            continue
+
         try:
-            if p.is_dir() and (now - p.stat().st_mtime) > max_age_sec:
-                shutil.rmtree(p, ignore_errors=True)
-        except Exception:
-            pass
+            mtime = p.stat().st_mtime
+        except OSError:
+            continue
+
+        if age_limit > 0 and (now - mtime > age_limit):
+            shutil.rmtree(p, ignore_errors=True)
+            removed_any = True
+            continue
+
+        job_dirs.append((mtime, _dir_size_bytes(p), p))
+
+    job_dirs.sort(key=lambda item: item[0])
+    total_bytes = sum(item[1] for item in job_dirs)
+
+    while job_dirs and (
+        (count_limit > 0 and len(job_dirs) > count_limit)
+        or (size_limit > 0 and total_bytes > size_limit and len(job_dirs) > 1)
+    ):
+        _, sz, p = job_dirs.pop(0)
+        shutil.rmtree(p, ignore_errors=True)
+        total_bytes -= sz
+        removed_any = True
+
+    if removed_any:
+        _prune_slice_cache()
 
 def _nat_key(name: str):
     return [int(t) if t.isdigit() else t.lower() for t in re.split(r'(\d+)', name)]
 
 def _cleanup_loop():
     while True:
-        cleanup_old_jobs(86400)
+        cleanup_old_jobs()
         time.sleep(3600)
 
 

@@ -3,6 +3,7 @@
 
 import json
 import os
+os.environ.setdefault("ORCLIPPER_DISABLE_SLICE_CACHE", "1")
 import py_compile
 import re
 import stat

@@ -23,7 +23,7 @@
   "build_plate": "Projekt roboczy",
   "btn_add_to_plate": "+ Dodaj do projektu",
   "btn_slice": "Potnij",
-  "btn_slice_plate": "Potnij stół ({n} proj.)",
+  "btn_slice_plate": "Potnij projekt ({n} mod.)",
   "preview_gcode": "Podgląd G-code",
   "layer": "Warstwa",
   "btn_send": "Wyślij",

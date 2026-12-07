@@ -9,7 +9,29 @@ FLAT_DIR = Path(os.getenv("PROFILES_DIR", "/profiles"))
 MACHINE_PROFILE = FLAT_DIR / "machine.json"
 PROCESS_DIR = FLAT_DIR / "process"
 FILAMENT_DIR = FLAT_DIR / "filament"
-JOBS_DIR = Path("/tmp/orca_jobs")
+def _resolve_jobs_dir() -> Path:
+    explicit = os.getenv("JOBS_DIR", "").strip()
+    if explicit:
+        p = Path(explicit)
+        p.mkdir(parents=True, exist_ok=True)
+        return p
+    cand = Path(os.getenv("DATA_DIR", "/data")) / "jobs"
+    try:
+        cand.mkdir(parents=True, exist_ok=True)
+        probe = cand / ".write_probe"
+        probe.write_text("ok", encoding="utf-8")
+        probe.unlink(missing_ok=True)
+        return cand
+    except Exception:
+        fb = Path("/tmp/orca_jobs")
+        fb.mkdir(parents=True, exist_ok=True)
+        return fb
+
+
+JOBS_DIR = _resolve_jobs_dir()
+JOBS_MAX_AGE_SEC = int(os.getenv("JOBS_MAX_AGE_SEC", str(7 * 86400)))
+JOBS_MAX_MB = int(os.getenv("JOBS_MAX_MB", "500"))
+JOBS_MAX_COUNT = int(os.getenv("JOBS_MAX_COUNT", "25"))
 PROJECT_ROOT = Path(__file__).resolve().parents[2]
 LOCALES_DIR = PROJECT_ROOT / "locales"
 ORCA_SLICER_BIN = os.getenv("ORCA_SLICER_BIN", "/opt/orcaslicer/bin/orca-slicer")

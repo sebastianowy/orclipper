@@ -30,15 +30,24 @@ def _slice_status_path(task_id: str) -> pathlib.Path:
 
 
 def _extract_orca_stage(line: str) -> str:
-    s = (line or "").strip()
-    if not s:
+    low = (line or "").strip().lower()
+    if not low:
         return ""
-    if s.startswith("orientation:") or s.startswith("best:"):
-        return "Auto-orientacja…"
-    s = re.sub(r"^\[[^\]]+\]\s*(?:\[[^\]]+\]\s*)?", "", s).strip()
-    if not s or len(s) < 3:
-        return ""
-    return s[:72] + ("…" if len(s) > 72 else "")
+    if any(k in low for k in ("overhang, bottom, bothull", "unprintability", "orientation:", "best:", "auto-orient", "orienting")):
+        return "Auto-orientacja modelu…"
+    if "arrang" in low:
+        return "Rozkładanie modeli na stole…"
+    if any(k in low for k in ("load_model", "loading ", "import", "reading stl", "read_stl", ".stl", ".3mf")):
+        return "Wczytywanie geometrii…"
+    if any(k in low for k in ("tree support", "support", "generating support")):
+        return "Generowanie podpór…"
+    if any(k in low for k in ("infill", "fill_surfaces", "sparse")):
+        return "Generowanie wypełnienia…"
+    if any(k in low for k in ("perimeter", "slicing", "slice_mesh", "layer ", "layers")):
+        return "Generowanie warstw…"
+    if any(k in low for k in ("export", "gcode", "toolpath", "writing ", "flush")):
+        return "Zapisywanie G-code…"
+    return ""
 
 
 def _exec_orca_streaming(full_cmd: list[str], *args, task_id: str | None = None, cwd=None, env=None, **kwargs) -> subprocess.CompletedProcess:
@@ -107,7 +116,7 @@ def _compute_slice_cache_key(
     safe_name: str,
 ) -> str:
     h = hashlib.sha256()
-    h.update(f"v1|slot={slot}|copies={copies}|name={safe_name}\n".encode("utf-8"))
+    h.update(f"v2|slot={slot}|copies={copies}|name={safe_name}\n".encode("utf-8"))
     for tok in cmd:
         norm_tok = str(tok).replace(workdir, "<WD>")
         h.update(f"tok:{norm_tok}\n".encode("utf-8"))
@@ -118,8 +127,8 @@ def _compute_slice_cache_key(
                 with open(part, "rb") as f:
                     for chunk in iter(lambda: f.read(65536), b""):
                         h.update(chunk)
-    for inp in all_inputs:
-        h.update(f"in:{os.path.basename(str(inp))}\n".encode("utf-8"))
+    for idx, inp in enumerate(all_inputs):
+        h.update(f"in:{idx}\n".encode("utf-8"))
         if os.path.isfile(inp):
             with open(inp, "rb") as f:
                 for chunk in iter(lambda: f.read(65536), b""):
@@ -134,8 +143,6 @@ def _slice_cache_path() -> pathlib.Path:
 
 def _get_cached_slice(cache_key: str) -> dict | None:
     if os.getenv("ORCLIPPER_DISABLE_SLICE_CACHE") == "1":
-        return None
-    if "unittest" in sys.modules and os.getenv("ORCLIPPER_TEST_SLICE_CACHE") != "1":
         return None
     p = _slice_cache_path()
     if not p.is_file():
@@ -155,17 +162,20 @@ def _get_cached_slice(cache_key: str) -> dict | None:
             fpath = job_dir / os.path.basename(fname)
             if not fname or not fpath.is_file() or fpath.stat().st_size <= 0:
                 return None
+        try:
+            os.utime(job_dir, None)
+        except OSError:
+            pass
         out = dict(entry)
         out["cached"] = True
         return out
-    except Exception:
+    except Exception as exc:
+        print(f"[SLICE_CACHE_ERR] read: {exc}", flush=True)
         return None
 
 
 def _save_cached_slice(cache_key: str, payload: dict) -> None:
     if os.getenv("ORCLIPPER_DISABLE_SLICE_CACHE") == "1":
-        return
-    if "unittest" in sys.modules and os.getenv("ORCLIPPER_TEST_SLICE_CACHE") != "1":
         return
     p = _slice_cache_path()
     try:
@@ -181,8 +191,10 @@ def _save_cached_slice(cache_key: str, payload: dict) -> None:
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
         os.replace(tmp, p)
-    except Exception:
-        pass
+        print(f"[SLICE_CACHE_SAVE] key={cache_key} job={stored.get('job_id')}", flush=True)
+    except Exception as exc:
+        print(f"[SLICE_CACHE_ERR] write: {exc}", flush=True)
+
 
 def _parse_gcode_temps(gcode_text: str, slot: int = 0) -> dict:
     def _pick_slot_val(raw: str) -> int | None:

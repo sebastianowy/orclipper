@@ -21,13 +21,20 @@ async function _orclipperFetchSlice(url, opts) {
   const progWrap = document.getElementById('sliceProgressWrap');
   const progText = document.getElementById('sliceProgressText');
   const progTime = document.getElementById('sliceProgressTime');
-  if (progWrap) progWrap.style.display = 'block';
+  const stBox = document.getElementById('statusBox');
+  if (progWrap) {
+    progWrap.style.display = 'block';
+    if (stBox) stBox.style.display = 'none';
+  }
   const updateTimer = () => {
     const elapsed = fmtElapsed(Date.now() - startedAt);
+    if (progWrap) {
+      if (progTime) progTime.textContent = elapsed;
+      if (progText) progText.textContent = lastStage || (window.t ? window.t('status_slicing') : 'Cięcie…');
+      return;
+    }
     const base = window.t ? window.t('status_slicing_elapsed', { elapsed }) : `Cięcie… ${elapsed}`;
     const msg = lastStage ? `${base} — ${lastStage}` : base;
-    if (progTime) progTime.textContent = elapsed;
-    if (progText) progText.textContent = lastStage || (window.t ? window.t('status_slicing') : 'Cięcie…');
     if (typeof setStatus === 'function') {
       setStatus('info', msg);
     } else if (window.setStatus) {
@@ -81,6 +88,7 @@ async function _orclipperFetchSlice(url, opts) {
   } finally {
     clearInterval(timerId);
     if (progWrap) progWrap.style.display = 'none';
+    if (stBox) stBox.style.display = '';
   }
 }
 
@@ -1785,7 +1793,7 @@ function renderPlateQueue() {
     });
   });
   sliceBtn.textContent = plateQueue.length > 0
-    ? (window.t ? window.t('btn_slice_plate', { n: plateQueue.length }) : `Potnij stół (${plateQueue.length} proj.)`)
+    ? (window.t ? window.t('btn_slice_plate', { n: plateQueue.length }) : `Potnij projekt (${plateQueue.length} mod.)`)
     : (window.t ? window.t('btn_slice') : 'Potnij');
 }
 
