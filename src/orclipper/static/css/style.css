@@ -365,3 +365,128 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .scad-editor-shell { display: flex; flex-direction: column; }
 .scad-editor-shell.fullscreen { position: fixed; inset: 14px; z-index: 9999; background: #14141a; border: 1px solid #0a84ff; border-radius: 12px; padding: 12px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.8); }
 .scad-editor-shell.fullscreen .scad-editor-wrap { flex: 1; height: auto !important; min-height: 0; }
+
+/* mobile_responsive_readability */
+.meta-grid {
+  grid-auto-flow: dense;
+}
+.meta-grid .meta-cell {
+  min-width: 0;
+  overflow: visible;
+}
+.meta-grid .meta-cell > * {
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.32;
+}
+.meta-grid .meta-cell.meta-wide {
+  grid-column: 1 / -1;
+}
+
+/* Clean wrapping for Step 3 summary rows */
+.summary-row {
+  align-items: flex-start;
+  gap: 10px;
+}
+.summary-k {
+  flex-shrink: 0;
+}
+.summary-v {
+  min-width: 0;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  text-align: right;
+  line-height: 1.35;
+}
+@media (max-width: 440px) {
+  .summary-row.summary-stack {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 3px;
+  }
+  .summary-row.summary-stack .summary-v {
+    text-align: left;
+  }
+}
+
+/* 2-row responsive cards for working project & file/queue rows on mobile */
+.queue-item-info {
+  min-width: 0;
+}
+.queue-item-info strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  line-height: 1.32;
+}
+.queue-item-info .queue-item-meta {
+  white-space: normal !important;
+  overflow-wrap: anywhere;
+  line-height: 1.35;
+}
+@media (max-width: 560px) {
+  .queue-item {
+    flex-wrap: wrap !important;
+    align-items: flex-start !important;
+    gap: 8px !important;
+  }
+  .queue-item-info {
+    flex: 1 1 100% !important;
+    max-width: 100% !important;
+  }
+  .queue-item-actions {
+    width: 100%;
+    justify-content: flex-end;
+    padding-top: 6px;
+    border-top: 1px solid rgba(255, 255, 255, 0.07);
+  }
+}
+
+/* Active job header supports clean expansion on tap */
+.p-job-head {
+  align-items: flex-start;
+  gap: 8px;
+}
+
+/* Tap-to-expand affordance for any truncated text element */
+[data-expandable="1"][data-truncated="1"],
+[data-expandable="1"].is-expanded {
+  cursor: pointer;
+  position: relative;
+  padding-right: 18px;
+}
+[data-expandable="1"][data-truncated="1"]::after,
+[data-expandable="1"].is-expanded::after {
+  content: "▾";
+  position: absolute;
+  right: 2px;
+  top: 0;
+  font-size: 11px;
+  color: #7cc4ff;
+  line-height: 1.4;
+  pointer-events: none;
+}
+[data-expandable="1"].is-expanded::after {
+  content: "▴";
+}
+[data-expandable="1"].is-expanded {
+  display: block !important;
+  -webkit-line-clamp: unset !important;
+  white-space: normal !important;
+  overflow: visible !important;
+  text-overflow: clip !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+  background: rgba(10, 132, 255, 0.08);
+  border-radius: 6px;
+  padding: 2px 18px 2px 5px;
+  margin-left: -5px;
+}

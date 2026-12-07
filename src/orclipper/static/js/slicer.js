@@ -2814,3 +2814,76 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
     }
   };
 })();
+
+/* mobile_responsive_readability */
+(() => {
+  const EXPANDABLE_SELECTOR = '#pJobName, .queue-item-info strong';
+  let rafId = null;
+
+  function classifyMetaTiles() {
+    const grid = document.getElementById('step2MetaGrid');
+    if (!grid) return;
+    for (const cell of grid.querySelectorAll('.meta-cell')) {
+      const hasSub = Boolean(cell.querySelector('.meta-sub'));
+      const valEl = cell.querySelector('strong, .meta-v') || cell.children[1] || cell;
+      const valTxt = (valEl?.textContent || '').trim();
+      const shouldBeWide = hasSub || valTxt.length > 20 || valTxt.includes('·') || valTxt.includes('→');
+      cell.classList.toggle('meta-wide', shouldBeWide);
+    }
+  }
+
+  function classifySummaryRows() {
+    const sum = document.getElementById('step3Summary');
+    if (!sum) return;
+    for (const row of sum.querySelectorAll('.summary-row')) {
+      const valEl = row.querySelector('.summary-v');
+      const valTxt = (valEl?.textContent || '').trim();
+      row.classList.toggle('summary-stack', valTxt.length > 26);
+    }
+  }
+
+  function syncTruncatedBadges() {
+    for (const el of document.querySelectorAll(EXPANDABLE_SELECTOR)) {
+      if (el.dataset.expandable !== '1') el.dataset.expandable = '1';
+      if (el.classList.contains('is-expanded')) {
+        el.dataset.truncated = '0';
+        continue;
+      }
+      const isOverflowing =
+        el.scrollWidth > el.clientWidth + 2 ||
+        el.scrollHeight > el.clientHeight + 2;
+      const nextVal = isOverflowing ? '1' : '0';
+      if (el.dataset.truncated !== nextVal) {
+        el.dataset.truncated = nextVal;
+      }
+    }
+  }
+
+  function runLayoutPass() {
+    rafId = null;
+    classifyMetaTiles();
+    classifySummaryRows();
+    syncTruncatedBadges();
+  }
+
+  function scheduleLayoutPass() {
+    if (rafId !== null) return;
+    rafId = requestAnimationFrame(runLayoutPass);
+  }
+
+  document.addEventListener('click', (e) => {
+    if (e.target.closest('button, input, select, textarea, a, label')) return;
+    const target = e.target.closest('[data-expandable="1"]');
+    if (!target) return;
+    if (!target.classList.contains('is-expanded') && target.dataset.truncated !== '1') return;
+    target.classList.toggle('is-expanded');
+    scheduleLayoutPass();
+  });
+
+  window.addEventListener('resize', scheduleLayoutPass, { passive: true });
+  document.addEventListener('orclipper:i18n-changed', scheduleLayoutPass);
+
+  const observer = new MutationObserver(scheduleLayoutPass);
+  observer.observe(document.body, { childList: true, subtree: true });
+  scheduleLayoutPass();
+})();
