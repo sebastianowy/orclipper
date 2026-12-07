@@ -1,0 +1,110 @@
+name: Track repo clones and run.sh downloads
+
+on:
+  schedule:
+    - cron: "15 3 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  collect-stats:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Collect GitHub Traffic clones and release download counts
+        env:
+          GH_TOKEN: ${{ secrets.TRAFFIC_TOKEN || secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          python3 - << 'PY'
+          import csv
+          import datetime
+          import json
+          import os
+          import subprocess
+          from pathlib import Path
+
+          repo = os.environ["REPO"]
+          today = datetime.date.today().isoformat()
+
+          def gh_api(endpoint: str):
+              res = subprocess.run(
+                  ["gh", "api", endpoint],
+                  capture_output=True,
+                  text=True,
+                  check=False,
+              )
+              if res.returncode != 0:
+                  print(f"[WARN] {endpoint}: {res.stderr.strip()}")
+                  return None
+              return json.loads(res.stdout)
+
+          clones_data = gh_api(f"/repos/{repo}/traffic/clones")
+          release_data = gh_api(f"/repos/{repo}/releases/tags/latest")
+
+          out_dir = Path("stats_out")
+          out_dir.mkdir(parents=True, exist_ok=True)
+
+          # Fetch existing stats branch if it exists
+          subprocess.run(["git", "init"], cwd=out_dir, check=True)
+          remote_url = f"https://x-access-token:{os.environ['GH_TOKEN']}@github.com/{repo}.git"
+          subprocess.run(["git", "remote", "add", "origin", remote_url], cwd=out_dir, check=True)
+          has_branch = subprocess.run(
+              ["git", "fetch", "origin", "stats"],
+              cwd=out_dir,
+              capture_output=True,
+          ).returncode == 0
+          if has_branch:
+              subprocess.run(["git", "checkout", "-b", "stats", "origin/stats"], cwd=out_dir, check=True)
+          else:
+              subprocess.run(["git", "checkout", "--orphan", "stats"], cwd=out_dir, check=True)
+
+          # 1. Merge daily clone entries
+          clones_csv = out_dir / "clones.csv"
+          existing_clones = {}
+          if clones_csv.is_file():
+              with clones_csv.open("r", encoding="utf-8", newline="") as f:
+                  for row in csv.DictReader(f):
+                      existing_clones[row["date"]] = (row["count"], row["uniques"])
+
+          if isinstance(clones_data, dict):
+              for item in clones_data.get("clones") or []:
+                  day = str(item.get("timestamp", ""))[:10]
+                  if day:
+                      existing_clones[day] = (str(item.get("count", 0)), str(item.get("uniques", 0)))
+
+          with clones_csv.open("w", encoding="utf-8", newline="") as f:
+              w = csv.writer(f)
+              w.writerow(["date", "count", "uniques"])
+              for day in sorted(existing_clones.keys()):
+                  cnt, uniq = existing_clones[day]
+                  w.writerow([day, cnt, uniq])
+
+          # 2. Record run.sh release asset download_count snapshot
+          dl_csv = out_dir / "downloads.csv"
+          existing_dl = {}
+          if dl_csv.is_file():
+              with dl_csv.open("r", encoding="utf-8", newline="") as f:
+                  for row in csv.DictReader(f):
+                      existing_dl[row["date"]] = row["run_sh_downloads"]
+
+          if isinstance(release_data, dict):
+              for asset in release_data.get("assets") or []:
+                  if asset.get("name") == "run.sh":
+                      existing_dl[today] = str(asset.get("download_count", 0))
+
+          with dl_csv.open("w", encoding="utf-8", newline="") as f:
+              w = csv.writer(f)
+              w.writerow(["date", "run_sh_downloads"])
+              for day in sorted(existing_dl.keys()):
+                  w.writerow([day, existing_dl[day]])
+
+          subprocess.run(["git", "config", "user.name", "github-actions[bot]"], cwd=out_dir, check=True)
+          subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], cwd=out_dir, check=True)
+          subprocess.run(["git", "add", "clones.csv", "downloads.csv"], cwd=out_dir, check=True)
+          diff_rc = subprocess.run(["git", "diff", "--cached", "--quiet"], cwd=out_dir).returncode
+          if diff_rc != 0:
+              subprocess.run(["git", "commit", "-m", f"Update repo stats ({today})"], cwd=out_dir, check=True)
+              subprocess.run(["git", "push", "origin", "stats"], cwd=out_dir, check=True)
+          PY
