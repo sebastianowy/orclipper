@@ -197,6 +197,23 @@ class OrclipperSmokeTests(unittest.TestCase):
         self.assertEqual(pr_res.status_code, 200)
         self.assertIn("items", pr_res.json())
 
+        from orclipper.profiles import fetch_slots_info, render_slot_options
+        sample_slots = fetch_slots_info()
+        for _k in sample_slots:
+            sample_slots[_k]["loaded"] = False
+            sample_slots[_k]["unit_price"] = None
+        sample_slots[0].update({"loaded": False, "unit_price": 0.08, "spool_id": 1})
+        sample_slots[1].update({"loaded": True, "unit_price": 0.09, "spool_id": 2})
+        sample_slots[3].update({"loaded": False, "unit_price": 0.05, "spool_id": 4})
+        html_loaded = render_slot_options(sample_slots)
+        self.assertIn("80 zł/kg", html_loaded)
+        self.assertIn("50 zł/kg", html_loaded)
+        self.assertRegex(html_loaded, r'<option\b(?=[^>]*value="1")(?=[^>]*\bselected\b)')
+
+        sample_slots[1]["loaded"] = False
+        html_cheapest = render_slot_options(sample_slots)
+        self.assertRegex(html_cheapest, r'<option\b(?=[^>]*value="3")(?=[^>]*\bselected\b)')
+
     def test_06_slice_endpoint_pipeline(self):
         r_missing = self.client.post(
             "/slice",

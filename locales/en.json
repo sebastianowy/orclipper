@@ -306,5 +306,7 @@
   "status_sliced_ok": "Sliced successfully!",
   "status_preview_ready": "3D preview ready.",
   "printer_busy_disabled": "Unavailable while printing or heating up.",
-  "project_settings_section": "Project & slicing settings (entire plate)"
+  "project_settings_section": "Project & slicing settings (entire plate)",
+  "meta_cost_filament": "Filament",
+  "meta_cost_power": "Power"
 }

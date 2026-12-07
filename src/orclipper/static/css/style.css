@@ -296,3 +296,5 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Separator sekcji projektu w Kroku 1 */
 .project-settings-sep { display: flex; align-items: center; gap: 10px; margin: 18px 0 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #8e8e93; }
 .project-settings-sep::before, .project-settings-sep::after { content: ""; flex: 1; height: 1px; background: #2c2c34; }
+
+.meta-sub { display: block; font-size: 11px; color: #8e8e93; margin-top: 2px; line-height: 1.25; }

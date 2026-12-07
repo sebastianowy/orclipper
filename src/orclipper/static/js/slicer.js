@@ -825,7 +825,10 @@ function calcPrintCost() {
     ? step2SlotSelect.options[step2SlotSelect.selectedIndex]
     : (slotSelect && slotSelect.options.length ? slotSelect.options[slotSelect.selectedIndex] : null);
   const spoolId = selOpt?.dataset?.spoolId || '';
-  const costPerG = spoolId ? pricingData.spool_cost_per_g?.[String(spoolId)] : null;
+  const rawDatasetPrice = Number(selOpt?.dataset?.unitPrice);
+  const costPerG = (spoolId && typeof pricingData.spool_cost_per_g?.[String(spoolId)] === 'number')
+    ? pricingData.spool_cost_per_g[String(spoolId)]
+    : (Number.isFinite(rawDatasetPrice) && rawDatasetPrice > 0 ? rawDatasetPrice : null);
 
   const filamentCost = (weightG > 0 && typeof costPerG === 'number' && costPerG > 0)
     ? weightG * costPerG
@@ -942,6 +945,7 @@ function populateStep2Slots() {
     o.dataset.material = opt.dataset.material || '';
     o.dataset.color = opt.dataset.color || '';
     o.dataset.spoolId = opt.dataset.spoolId || '';
+    o.dataset.unitPrice = opt.dataset.unitPrice || '';
     step2SlotSelect.appendChild(o);
   }
   const desired = activeArtifact.slot;
@@ -1007,14 +1011,23 @@ function renderMetaGrid(rows) {
   const cost = calcPrintCost();
   if (cost && cost.step2Label) {
     const tr = (k, fb) => (window.t ? window.t(k) : fb);
-    allRows.push([tr('meta_cost', 'Szac. koszt'), cost.step2Label]);
+    const costParts = [`${tr('meta_cost_filament', 'Filament')}: ${cost.filamentText}`];
+    if (cost.powerText) costParts.push(`${tr('meta_cost_power', 'Prąd')}: ${cost.powerText}`);
+    allRows.push([tr('meta_cost', 'Szac. koszt'), cost.step2Label, costParts.join(' · ')]);
   }
   step2MetaGrid.innerHTML = '';
-  for (const [k, v] of allRows) {
+  for (const [k, v, sub] of allRows) {
     if (!v) continue;
     const cell = document.createElement('div');
     cell.className = 'meta-cell';
     cell.innerHTML = `<div class="meta-cell-k">${k}</div><div class="meta-cell-v" title="${String(v).replaceAll('"', '&quot;')}">${v}</div>`;
+    if (sub) {
+      cell.title = sub;
+      const subEl = document.createElement('span');
+      subEl.className = 'meta-sub';
+      subEl.textContent = sub;
+      cell.appendChild(subEl);
+    }
     step2MetaGrid.appendChild(cell);
   }
 }
