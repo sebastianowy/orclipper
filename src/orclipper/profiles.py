@@ -119,6 +119,7 @@ def fetch_slots_info():
             "orca_profile": "",
             "extruder_temp": None,
             "unit_price": None,
+            "remaining_weight": None,
             "loaded": False,
             "box_state": None,
         }
@@ -177,7 +178,9 @@ def fetch_slots_info():
         fname = fil.get("name") or ""
         mat = (fil.get("material") or "").strip()
         color = normalize_hex(fil.get("color_hex") or fil.get("multi_color_hexes") or "")
-        rem = round(spool.get("remaining_weight") or 0)
+        _raw_rem = spool.get("remaining_weight")
+        rem_weight = round(float(_raw_rem), 1) if _raw_rem is not None else None
+        rem = round(_raw_rem or 0)
         orca_profile = _parse_spoolman_extra(fil.get("extra"), "orca_profile") or _match_filament_by_material(mat)
         price = spool.get("price") if spool.get("price") is not None else fil.get("price")
         init_w = spool.get("initial_weight") or fil.get("weight") or 0
@@ -198,6 +201,7 @@ def fetch_slots_info():
             ) if len(extra_slot_dups.get(i, [])) > 1 else "",
             "extruder_temp": fil.get("settings_extruder_temp"),
             "unit_price": unit_price,
+            "remaining_weight": rem_weight,
             "loaded": slots[i].get("loaded", False),
             "box_state": slots[i].get("box_state"),
         }
@@ -247,6 +251,8 @@ def render_slot_options(slots):
         info = slots[i]
         _up = info.get("unit_price")
         _up_attr = "" if _up is None else str(_up)
+        _rem_val = info.get("remaining_weight")
+        _rem_attr = "" if _rem_val is None else str(_rem_val)
         _price_tag = ""
         if _up is not None and float(_up) > 0:
             _kg = float(_up) * 1000.0
@@ -258,7 +264,7 @@ def render_slot_options(slots):
         loaded = "1" if info.get("loaded") else "0"
         out.append(
             f'<option value="{i}"{sel} data-material="{html.escape(info["material"])}" '
-            f'data-color="{html.escape(info["color"])}" data-profile="{prof}" data-spool-id="{sid}" data-loaded="{loaded}" data-unit-price="{_up_attr}" data-conflict="{html.escape(info.get("conflict") or "")}" data-spoolman="{"1" if SPOOLMAN_URL else "0"}">'
+            f'data-color="{html.escape(info["color"])}" data-profile="{prof}" data-spool-id="{sid}" data-loaded="{loaded}" data-unit-price="{_up_attr}" data-remaining="{_rem_attr}" data-conflict="{html.escape(info.get("conflict") or "")}" data-spoolman="{"1" if SPOOLMAN_URL else "0"}">'
             f'{html.escape(info["label"])}{_price_tag}</option>'
         )
     return "\n".join(out)

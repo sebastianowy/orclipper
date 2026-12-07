@@ -202,11 +202,12 @@ class OrclipperSmokeTests(unittest.TestCase):
         for _k in sample_slots:
             sample_slots[_k]["loaded"] = False
             sample_slots[_k]["unit_price"] = None
-        sample_slots[0].update({"loaded": False, "unit_price": 0.08, "spool_id": 1})
+        sample_slots[0].update({"loaded": False, "unit_price": 0.08, "remaining_weight": 420, "spool_id": 1})
         sample_slots[1].update({"loaded": True, "unit_price": 0.09, "spool_id": 2})
         sample_slots[3].update({"loaded": False, "unit_price": 0.05, "spool_id": 4})
         html_loaded = render_slot_options(sample_slots)
         self.assertIn("80 zł/kg", html_loaded)
+        self.assertIn('data-remaining="420"', html_loaded)
         self.assertIn("50 zł/kg", html_loaded)
         self.assertRegex(html_loaded, r'<option\b(?=[^>]*value="1")(?=[^>]*\bselected\b)')
 

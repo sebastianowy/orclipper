@@ -771,7 +771,8 @@ async function loadPricing() {
       printer_avg_watts: Number(d.printer_avg_watts) || 0,
       spool_cost_per_g: d.spool_cost_per_g || {},
     };
-    if (activeArtifact?.baseMetaRows) renderMetaGrid(activeArtifact.baseMetaRows);
+    updateStep2WeightWarn();
+  if (activeArtifact?.baseMetaRows) renderMetaGrid(activeArtifact.baseMetaRows);
     if (currentStep === 3) renderStep3();
   } catch {}
 }
@@ -877,6 +878,7 @@ const step2SlotColor = document.getElementById('step2SlotColor');
 const step2SlotSelect = document.getElementById('step2SlotSelect');
 const step2SlotHint = document.getElementById('step2SlotHint');
 const step2MatWarn = document.getElementById('step2MatWarn');
+const step2WeightWarn = document.getElementById('step2WeightWarn');
 const step2ReadonlyNote = document.getElementById('step2ReadonlyNote');
 const plateTabs = document.getElementById('plateTabs');
 const largeGcodeBar = document.getElementById('largeGcodeBar');
@@ -946,6 +948,7 @@ function populateStep2Slots() {
     o.dataset.color = opt.dataset.color || '';
     o.dataset.spoolId = opt.dataset.spoolId || '';
     o.dataset.unitPrice = opt.dataset.unitPrice || '';
+    o.dataset.remaining = opt.dataset.remaining || '';
     step2SlotSelect.appendChild(o);
   }
   const desired = activeArtifact.slot;
@@ -1004,9 +1007,82 @@ function updateStep2SlotUI() {
 }
 step2SlotSelect?.addEventListener('change', updateStep2SlotUI);
 
+function updateStep2WeightWarn() {
+  if (!step2WeightWarn) return;
+  step2WeightWarn.classList.remove('warn-err');
+  if (!activeArtifact) {
+    step2WeightWarn.style.display = 'none';
+    step2WeightWarn.textContent = '';
+    return;
+  }
+  const selOpt = (step2SlotSelect && step2SlotSelect.options.length)
+    ? step2SlotSelect.options[step2SlotSelect.selectedIndex]
+    : (slotSelect && slotSelect.options.length ? slotSelect.options[slotSelect.selectedIndex] : null);
+  const rawRem = selOpt?.dataset?.remaining;
+  if (rawRem === undefined || rawRem === '') {
+    step2WeightWarn.style.display = 'none';
+    step2WeightWarn.textContent = '';
+    return;
+  }
+  const remG = Number(rawRem);
+  const weightG = Number(activeArtifact.est_weight_g) || parseWeightGrams(activeArtifact.est_weight);
+  if (!Number.isFinite(remG) || !Number.isFinite(weightG) || weightG <= 0) {
+    step2WeightWarn.style.display = 'none';
+    step2WeightWarn.textContent = '';
+    return;
+  }
+
+  const fmtG = (v) => (v >= 100 ? String(Math.round(v)) : String(Math.round(v * 10) / 10));
+  const tr = (k, fb, vars) => (window.t ? window.t(k, vars) : fb);
+
+  if (remG < weightG) {
+    const diff = weightG - remG;
+    step2WeightWarn.classList.add('warn-err');
+    step2WeightWarn.textContent = tr(
+      'weight_warn_short',
+      `⛔ Za mało filamentu w wybranym slocie: potrzeba ~${fmtG(weightG)} g, na szpuli zostało ${fmtG(remG)} g (brakuje ~${fmtG(diff)} g).`,
+      { need: fmtG(weightG), rem: fmtG(remG), diff: fmtG(diff) }
+    );
+    step2WeightWarn.style.display = 'block';
+    return;
+  }
+
+  const margin = remG - weightG;
+  if (margin < 15) {
+    step2WeightWarn.textContent = tr(
+      'weight_warn_tight',
+      `⚠ Filament na styk: potrzeba ~${fmtG(weightG)} g, na szpuli zostało ${fmtG(remG)} g (zostanie tylko ~${fmtG(margin)} g zapasu).`,
+      { need: fmtG(weightG), rem: fmtG(remG), margin: fmtG(margin) }
+    );
+    step2WeightWarn.style.display = 'block';
+    return;
+  }
+
+  const plates = Array.isArray(activeArtifact.plates) ? activeArtifact.plates : [];
+  if (plates.length > 1) {
+    const totalPlatesG = plates.reduce((acc, pl) => {
+      const pw = Number(pl.est_weight_g) || parseWeightGrams(pl.est_weight) || 0;
+      return acc + pw;
+    }, 0);
+    if (totalPlatesG > remG) {
+      step2WeightWarn.textContent = tr(
+        'weight_warn_multiplate',
+        `⚠ Bieżący stół się zmieści (~${fmtG(weightG)} g z ${fmtG(remG)} g), ale na wszystkie stoły projektu (~${fmtG(totalPlatesG)} g) zabraknie filamentu na tej szpuli.`,
+        { need: fmtG(weightG), rem: fmtG(remG), total: fmtG(totalPlatesG) }
+      );
+      step2WeightWarn.style.display = 'block';
+      return;
+    }
+  }
+
+  step2WeightWarn.style.display = 'none';
+  step2WeightWarn.textContent = '';
+}
+
 function renderMetaGrid(rows) {
   if (!step2MetaGrid) return;
   if (activeArtifact) activeArtifact.baseMetaRows = rows;
+  updateStep2WeightWarn();
   const allRows = [...rows];
   const cost = calcPrintCost();
   if (cost && cost.step2Label) {
@@ -1363,8 +1439,17 @@ function renderStep3() {
   }
 
   if (step3WarnBox) {
+    const s3Warns = [];
     if (step2MatWarn && step2MatWarn.style.display !== 'none' && step2MatWarn.textContent) {
-      step3WarnBox.textContent = step2MatWarn.textContent;
+      s3Warns.push(step2MatWarn.textContent);
+    }
+    if (step2WeightWarn && step2WeightWarn.style.display !== 'none' && step2WeightWarn.textContent) {
+      s3Warns.push(step2WeightWarn.textContent);
+    }
+    step3WarnBox.classList.toggle('warn-err', Boolean(step2WeightWarn?.classList.contains('warn-err')));
+    if (s3Warns.length) {
+      step3WarnBox.style.whiteSpace = 'pre-line';
+      step3WarnBox.textContent = s3Warns.join('\n');
       step3WarnBox.style.display = 'block';
     } else {
       step3WarnBox.style.display = 'none';
@@ -1613,6 +1698,16 @@ function renderPlateQueue() {
   if (!plateQueueList || !queueCountEl) return;
   queueCountEl.textContent = String(plateQueue.length);
   plateQueueList.innerHTML = '';
+  if (plateQueue.length === 0) {
+    const hint = document.createElement('div');
+    hint.className = 'queue-empty-hint';
+    hint.setAttribute('data-i18n', 'project_queue_empty_hint');
+    hint.textContent = window.t
+      ? window.t('project_queue_empty_hint')
+      : 'Brak dodatkowych modeli — pocięty zostanie domyślnie bieżący model powyżej (z aktualną skalą, obrotem i liczbą kopii).';
+    plateQueueList.appendChild(hint);
+    return;
+  }
   plateQueue.forEach((item, idx) => {
     const row = document.createElement('div');
     row.className = 'queue-item';
@@ -2149,3 +2244,6 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
     setStatus('err', `Błąd wczytywania projektu: ${e.message}`);
   }
 };
+
+/* init_empty_project_hint */
+if (typeof renderPlateQueue === 'function') renderPlateQueue();

@@ -20,8 +20,8 @@
   "brim": "Brim",
   "brim_auto": "Auto",
   "brim_manual": "Manual",
-  "build_plate": "Build plate",
-  "btn_add_to_plate": "+ Add current model",
+  "build_plate": "Working project",
+  "btn_add_to_plate": "+ Add to project",
   "btn_slice": "Slice",
   "btn_slice_plate": "Slice plate ({n} items)",
   "preview_gcode": "G-code preview",
@@ -64,7 +64,7 @@
   "status_scad_preview_error": "OpenSCAD preview error: {error}",
   "status_select_model": "Select a file (.stl/.3mf/.scad).",
   "status_scad_name_required": "Paste OpenSCAD code and enter a project name.",
-  "status_added_to_plate": "Added to build plate ({count} projects).",
+  "status_added_to_plate": "Added to working project ({count}).",
   "status_slicing": "Slicing in OrcaSlicer...",
   "status_slice_error": "Slicing error:\n{error}",
   "status_sliced": "Sliced: {file} (Slot {slot})",
@@ -306,7 +306,11 @@
   "status_sliced_ok": "Sliced successfully!",
   "status_preview_ready": "3D preview ready.",
   "printer_busy_disabled": "Unavailable while printing or heating up.",
-  "project_settings_section": "Project & slicing settings (entire plate)",
+  "project_settings_section": "Project & slicing settings",
   "meta_cost_filament": "Filament",
-  "meta_cost_power": "Power"
+  "meta_cost_power": "Power",
+  "project_queue_empty_hint": "No extra models added — the current model above will be sliced by default (with its current scale, rotation, and copies).",
+  "weight_warn_short": "⛔ Not enough filament in selected slot: needs ~{need} g, only {rem} g left on spool (short by ~{diff} g).",
+  "weight_warn_tight": "⚠ Tight filament margin: needs ~{need} g, {rem} g left on spool (only ~{margin} g spare).",
+  "weight_warn_multiplate": "⚠ Current plate fits (~{need} g of {rem} g), but all plates combined (~{total} g) exceed the remaining spool weight."
 }

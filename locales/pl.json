@@ -20,8 +20,8 @@
   "brim": "Rondo (Brim)",
   "brim_auto": "Auto",
   "brim_manual": "Ręczny",
-  "build_plate": "Stół roboczy",
-  "btn_add_to_plate": "+ Dodaj bieżący model",
+  "build_plate": "Projekt roboczy",
+  "btn_add_to_plate": "+ Dodaj do projektu",
   "btn_slice": "Potnij",
   "btn_slice_plate": "Potnij stół ({n} proj.)",
   "preview_gcode": "Podgląd G-code",
@@ -64,7 +64,7 @@
   "status_scad_preview_error": "Błąd podglądu OpenSCAD: {error}",
   "status_select_model": "Wybierz plik (.stl/.3mf/.scad).",
   "status_scad_name_required": "Wklej kod OpenSCAD i podaj nazwę projektu.",
-  "status_added_to_plate": "Dodano do stołu ({count} projektów).",
+  "status_added_to_plate": "Dodano do projektu roboczego ({count}).",
   "status_slicing": "Trwa cięcie w OrcaSlicerze...",
   "status_slice_error": "Błąd cięcia:\n{error}",
   "status_sliced": "Pocięto: {file} (Slot {slot})",
@@ -306,7 +306,11 @@
   "status_sliced_ok": "Pocięto pomyślnie!",
   "status_preview_ready": "Podgląd 3D gotowy.",
   "printer_busy_disabled": "Niedostępne podczas aktywnego wydruku lub rozgrzewania.",
-  "project_settings_section": "Ustawienia projektu i cięcia (cały stół)",
+  "project_settings_section": "Ustawienia projektu i cięcia",
   "meta_cost_filament": "Filament",
-  "meta_cost_power": "Prąd"
+  "meta_cost_power": "Prąd",
+  "project_queue_empty_hint": "Brak dodatkowych modeli — pocięty zostanie domyślnie bieżący model powyżej (z aktualną skalą, obrotem i liczbą kopii).",
+  "weight_warn_short": "⛔ Za mało filamentu w wybranym slocie: potrzeba ~{need} g, na szpuli zostało {rem} g (brakuje ~{diff} g).",
+  "weight_warn_tight": "⚠ Filament na styk: potrzeba ~{need} g, na szpuli zostało {rem} g (zostanie tylko ~{margin} g zapasu).",
+  "weight_warn_multiplate": "⚠ Bieżący stół się zmieści (~{need} g z {rem} g), ale na wszystkie stoły projektu (~{total} g) zabraknie filamentu na tej szpuli."
 }
