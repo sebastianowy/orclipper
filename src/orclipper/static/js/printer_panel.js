@@ -53,7 +53,14 @@
       const st = d.state || "standby";
       const wasActive = currentPrinterState === "printing" || currentPrinterState === "paused";
       const nowActive = st === "printing" || st === "paused";
+      const _prevState = currentPrinterState;
       currentPrinterState = st;
+      if (st === "printing" && _prevState !== "printing") {
+        const stBox = document.getElementById("statusBox");
+        if (stBox && stBox.classList.contains("info") && window.setStatus) {
+          window.setStatus("ok", "status_print_started");
+        }
+      }
       const _isBusyPrint = st === "printing" || st === "paused";
       const _busyReason = _isBusyPrint
         ? (window.t ? window.t("printer_busy_disabled") : "Niedostępne podczas aktywnego wydruku / rozgrzewania")
@@ -357,6 +364,19 @@
   document.addEventListener("visibilitychange", () => { if (!document.hidden) pollPrinter(); });
 
   // --- Oznaczenia załadowanego slotu ---
+  function syncStep2LoadedFromMain() {
+    const mainSel = document.getElementById("slotSelect");
+    const step2Sel = document.getElementById("step2SlotSelect");
+    if (!mainSel || !step2Sel) return;
+    const byVal = new Map([...mainSel.options].map((o) => [String(o.value), o]));
+    for (const o2 of step2Sel.options) {
+      const src = byVal.get(String(o2.value));
+      if (!src) continue;
+      o2.dataset.loaded = src.dataset.loaded || "0";
+      o2.textContent = src.textContent;
+    }
+  }
+
   function applySlotLoadedLabels() {
     const sel = document.getElementById("slotSelect");
     if (!sel) return;
@@ -367,6 +387,7 @@
         ? `${opt.dataset.baseLabel} [${tag}]`
         : opt.dataset.baseLabel;
     }
+    syncStep2LoadedFromMain();
   }
 
   async function refreshLoadedFlags() {

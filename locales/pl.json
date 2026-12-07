@@ -333,5 +333,12 @@
   "disk_warn_orclipper": "Kończy się miejsce na dysku serwera Orclipper: wolne {free} ({pct}% z {total}).",
   "disk_crit_orclipper": "Krytycznie mało miejsca na dysku serwera Orclipper: wolne {free} ({pct}% z {total}) — usuń stare projekty!",
   "disk_warn_printer": "Kończy się miejsce w pamięci drukarki: wolne {free} ({pct}% z {total}).",
-  "disk_crit_printer": "Krytycznie mało miejsca w pamięci drukarki: wolne {free} ({pct}% z {total}) — usuń stare pliki G-code!"
+  "disk_crit_printer": "Krytycznie mało miejsca w pamięci drukarki: wolne {free} ({pct}% z {total}) — usuń stare pliki G-code!",
+  "status_print_started": "Wydruk uruchomiony!",
+  "file_drop_title": "Kliknij lub przeciągnij plik tutaj",
+  "file_drop_hint": "Obsługiwane formaty: .stl, .3mf, .scad",
+  "btn_fullscreen": "⛶ Pełny ekran",
+  "btn_exit_fullscreen": "✕ Zamknij pełny ekran",
+  "confirm_delete_project": "Usunąć projekt „{name}”?",
+  "confirm_delete_queue": "Usunąć „{file}” z kolejki wydruków?"
 }

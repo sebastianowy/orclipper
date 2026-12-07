@@ -137,8 +137,13 @@
         delBtn.className = "pq-btn pq-btn-del";
         delBtn.textContent = "✕";
         delBtn.addEventListener("click", async () => {
-          await fetch(`/api/queue/${encodeURIComponent(it.id)}`, { method: "DELETE" });
-          refreshQueue(true);
+          const qMsg = window.t ? window.t("confirm_delete_queue", { file: it.filename || it.id }) : `Usunąć "${it.filename || it.id}" z kolejki?`;
+          if (!window.confirm(qMsg)) return;
+          const dr = await fetch(`/api/queue/${encodeURIComponent(it.id)}`, { method: "DELETE" });
+          if (dr.ok) {
+            card.remove();
+            refreshQueue(false);
+          }
         });
         acts.appendChild(delBtn);
 
@@ -230,9 +235,18 @@
         delBtn.className = "pq-btn pq-btn-del";
         delBtn.textContent = "✕";
         delBtn.addEventListener("click", async () => {
-          await fetch(`/api/projects/${encodeURIComponent(it.id)}`, { method: "DELETE" });
-          refreshProjects();
-          refreshStorageStatus(true);
+          const msg = window.t
+            ? window.t("confirm_delete_project", { name: it.name })
+            : `Usunąć projekt "${it.name}"?`;
+          if (!window.confirm(msg)) return;
+          const r = await fetch(`/api/projects/${encodeURIComponent(it.id)}`, { method: "DELETE" });
+          if (r.ok) {
+            card.remove();
+            if (!pList.children.length) {
+              pList.innerHTML = `<div style="color:#8e8e93;font-size:13px;padding:10px 0;">${tr("projects_empty", "Brak zapisanych projektów.")}</div>`;
+            }
+            refreshStorageStatus(true);
+          }
         });
 
         acts.append(loadBtn, delBtn);

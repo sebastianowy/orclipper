@@ -111,7 +111,12 @@
 
       <div id="paneFile" class="tab-pane active">
         <label data-i18n="label_model">Model (.stl / .3mf / .scad)</label>
-        <input type="file" id="fileInput" name="file" accept=".stl,.3mf,.scad">
+        <label for="fileInput" id="fileDropzone" class="file-dropzone">
+          <input type="file" id="fileInput" name="file" accept=".stl,.3mf,.scad" class="file-input-hidden">
+          <svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+          <span id="fileDropTitle" class="file-drop-title" data-i18n="file_drop_title">Kliknij lub przeciągnij plik tutaj</span>
+          <span id="fileDropMeta" class="file-drop-meta" data-i18n="file_drop_hint">Obsługiwane formaty: .stl, .3mf, .scad</span>
+        </label>
         <div id="modelViewerWrap" class="viewer-wrap">
           <div class="viewer-head">
             <span data-i18n="preview_file">Podgląd pliku (przeciągnij, aby obrócić)</span>
@@ -122,8 +127,17 @@
       </div>
 
       <div id="paneScad" class="tab-pane">
-        <label data-i18n="tab_scad">Kod OpenSCAD</label>
-        <textarea id="scadCode" name="scad_code" placeholder="cube([20, 20, 10]);"></textarea>
+        <div class="scad-editor-head">
+          <label style="margin:0;" data-i18n="tab_scad">Kod OpenSCAD</label>
+          <button type="button" id="scadFullscreenBtn" class="scad-fs-btn" data-i18n="btn_fullscreen">⛶ Pełny ekran</button>
+        </div>
+        <div id="scadEditorWrap" class="scad-editor-wrap">
+          <div id="scadGutter" class="scad-gutter" aria-hidden="true">1</div>
+          <div class="scad-code-stage">
+            <pre id="scadHighlight" class="scad-highlight" aria-hidden="true"><code></code></pre>
+            <textarea id="scadCode" name="scad_code" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="cube([20, 20, 10]);"></textarea>
+          </div>
+        </div>
         <label data-i18n="label_project_name">Nazwa projektu (pliku .gcode)</label>
         <div class="scad-row">
           <input type="text" id="scadName" name="scad_name" value="" placeholder="np. uchwyt_kabel" data-i18n-placeholder="placeholder_scad_name">

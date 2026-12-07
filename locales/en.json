@@ -333,5 +333,12 @@
   "disk_warn_orclipper": "Low disk space on Orclipper host: {free} free ({pct}% of {total}).",
   "disk_crit_orclipper": "Critically low disk space on Orclipper host: {free} free ({pct}% of {total}) — delete old projects!",
   "disk_warn_printer": "Low storage space on printer: {free} free ({pct}% of {total}).",
-  "disk_crit_printer": "Critically low storage space on printer: {free} free ({pct}% of {total}) — delete old G-code files!"
+  "disk_crit_printer": "Critically low storage space on printer: {free} free ({pct}% of {total}) — delete old G-code files!",
+  "status_print_started": "Print started!",
+  "file_drop_title": "Click or drop a model file here",
+  "file_drop_hint": "Supported formats: .stl, .3mf, .scad",
+  "btn_fullscreen": "⛶ Fullscreen",
+  "btn_exit_fullscreen": "✕ Exit fullscreen",
+  "confirm_delete_project": "Delete project \"{name}\"?",
+  "confirm_delete_queue": "Remove \"{file}\" from print queue?"
 }

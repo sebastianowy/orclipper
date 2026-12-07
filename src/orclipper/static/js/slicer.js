@@ -1424,8 +1424,16 @@ function loadStep3Snapshot() {
 step3CamRefreshBtn?.addEventListener('click', loadStep3Snapshot);
 
 function isSlotOptionLoaded(opt) {
-  const v = String(opt?.dataset?.loaded || '').trim().toLowerCase();
-  return v === '1' || v === 'true' || v === 'yes';
+  const check = (el) => {
+    const v = String(el?.dataset?.loaded || '').trim().toLowerCase();
+    return v === '1' || v === 'true' || v === 'yes';
+  };
+  if (check(opt)) return true;
+  if (opt && slotSelect && slotSelect.options.length) {
+    const mainOpt = [...slotSelect.options].find((o) => String(o.value) === String(opt.value));
+    if (check(mainOpt)) return true;
+  }
+  return false;
 }
 
 function renderStep3() {
@@ -2420,3 +2428,112 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
 
 /* init_empty_project_hint */
 if (typeof renderPlateQueue === 'function') renderPlateQueue();
+
+/* ui_dropzone_and_scad_editor */
+(() => {
+  // Custom file dropzone
+  const dz = document.getElementById('fileDropzone');
+  const fi = document.getElementById('fileInput');
+  const dzTitle = document.getElementById('fileDropTitle');
+  const dzMeta = document.getElementById('fileDropMeta');
+  if (dz && fi && dzTitle && dzMeta) {
+    const updateDropLabel = () => {
+      const f = fi.files && fi.files[0];
+      if (f) {
+        dzTitle.textContent = f.name;
+        const kb = f.size / 1024;
+        dzMeta.textContent = kb >= 1024 ? `${(kb / 1024).toFixed(2)} MB` : `${Math.max(1, Math.round(kb))} KB`;
+      } else {
+        dzTitle.textContent = window.t ? window.t('file_drop_title') : 'Kliknij lub przeciągnij plik tutaj';
+        dzMeta.textContent = window.t ? window.t('file_drop_hint') : 'Obsługiwane formaty: .stl, .3mf, .scad';
+      }
+    };
+    fi.addEventListener('change', updateDropLabel);
+    ['dragenter', 'dragover'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.add('dragover'); }));
+    ['dragleave', 'drop'].forEach((ev) => dz.addEventListener(ev, (e) => { e.preventDefault(); dz.classList.remove('dragover'); }));
+    dz.addEventListener('drop', (e) => {
+      const files = e.dataTransfer?.files;
+      if (files && files.length) {
+        fi.files = files;
+        fi.dispatchEvent(new Event('change', { bubbles: true }));
+      }
+    });
+  }
+
+  // OpenSCAD syntax highlighting, line numbers & fullscreen
+  const ta = document.getElementById('scadCode');
+  const hl = document.querySelector('#scadHighlight code');
+  const hlPre = document.getElementById('scadHighlight');
+  const gutter = document.getElementById('scadGutter');
+  const wrap = document.getElementById('scadEditorWrap');
+  const fsBtn = document.getElementById('scadFullscreenBtn');
+  if (ta && hl && hlPre && gutter && wrap) {
+    const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+    const highlightScad = (code) => {
+      const tokRe = /(\/\/[^\n]*|\/\*[\s\S]*?\*\/|"(?:\\.|[^"\\])*"|\b(?:module|function|if|else|for|let|each|intersection_for|include|use|true|false|undef)\b|\b(?:cube|sphere|cylinder|polyhedron|circle|square|polygon|text|linear_extrude|rotate_extrude|translate|rotate|scale|resize|mirror|multmatrix|color|offset|hull|minkowski|union|difference|intersection|render|projection|surface|import|echo|assert)\b|\b\d+(?:\.\d+)?\b)/g;
+      let out = '';
+      let last = 0;
+      let m;
+      while ((m = tokRe.exec(code)) !== null) {
+        if (m.index > last) out += esc(code.slice(last, m.index));
+        const tok = m[0];
+        let cls = 'scad-tok-num';
+        if (tok.startsWith('//') || tok.startsWith('/*')) cls = 'scad-tok-cmt';
+        else if (tok.startsWith('"')) cls = 'scad-tok-str';
+        else if (/^(module|function|if|else|for|let|each|intersection_for|include|use|true|false|undef)$/.test(tok)) cls = 'scad-tok-kw';
+        else if (/^[a-zA-Z_]/.test(tok)) cls = 'scad-tok-fn';
+        out += `<span class="${cls}">${esc(tok)}</span>`;
+        last = tokRe.lastIndex;
+      }
+      if (last < code.length) out += esc(code.slice(last));
+      return out + (code.endsWith('\n') ? ' ' : '');
+    };
+    const syncEditor = () => {
+      const val = ta.value || '';
+      hl.innerHTML = highlightScad(val);
+      const linesCount = Math.max(1, val.split('\n').length);
+      let nums = '';
+      for (let i = 1; i <= linesCount; i += 1) nums += (i === linesCount ? `${i}` : `${i}\n`);
+      gutter.textContent = nums;
+    };
+    const syncScroll = () => {
+      hlPre.scrollTop = ta.scrollTop;
+      hlPre.scrollLeft = ta.scrollLeft;
+      gutter.scrollTop = ta.scrollTop;
+    };
+    ta.addEventListener('input', syncEditor);
+    ta.addEventListener('scroll', syncScroll);
+    ta.addEventListener('keydown', (e) => {
+      if (e.key === 'Tab') {
+        e.preventDefault();
+        const s = ta.selectionStart, end = ta.selectionEnd;
+        ta.value = ta.value.slice(0, s) + '  ' + ta.value.slice(end);
+        ta.selectionStart = ta.selectionEnd = s + 2;
+        syncEditor();
+      }
+    });
+    // Also refresh when value is set programmatically (e.g. loading a project)
+    const origDesc = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
+    if (origDesc && origDesc.set) {
+      Object.defineProperty(ta, 'value', {
+        get() { return origDesc.get.call(this); },
+        set(v) { origDesc.set.call(this, v); syncEditor(); },
+      });
+    }
+    syncEditor();
+
+    if (fsBtn) {
+      const setFs = (on) => {
+        wrap.classList.toggle('fullscreen', on);
+        fsBtn.textContent = on
+          ? (window.t ? window.t('btn_exit_fullscreen') : '✕ Zamknij pełny ekran')
+          : (window.t ? window.t('btn_fullscreen') : '⛶ Pełny ekran');
+        if (on) ta.focus();
+      };
+      fsBtn.addEventListener('click', () => setFs(!wrap.classList.contains('fullscreen')));
+      document.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape' && wrap.classList.contains('fullscreen')) setFs(false);
+      });
+    }
+  }
+})();

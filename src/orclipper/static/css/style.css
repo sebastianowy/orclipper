@@ -306,3 +306,39 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 /* Low disk space warning banner (Orclipper host & printer) */
 .disk-warn-banner { margin: 8px 0 12px; padding: 9px 12px; border-radius: 10px; font-size: 12px; line-height: 1.45; border: 1px solid rgba(255, 214, 10, 0.45); background: rgba(255, 214, 10, 0.12); color: #ffe58f; display: flex; flex-direction: column; gap: 4px; }
 .disk-warn-banner.crit { border-color: rgba(255, 69, 58, 0.55); background: rgba(255, 69, 58, 0.16); color: #ffb4ae; }
+
+/* 2-column printer action buttons */
+.p-row-tools, .p-tools-row { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)) !important; gap: 8px !important; }
+.p-row-tools .p-tool-btn, .p-tools-row .p-tool-btn { width: 100%; justify-content: center; }
+
+/* Connected tabbed model selector with bordered panel */
+.tabs { display: flex; gap: 6px; margin-bottom: 0 !important; position: relative; z-index: 2; }
+.tab-btn { border-radius: 10px 10px 0 0 !important; border: 1px solid #2c2c34 !important; border-bottom: none !important; background: #141418 !important; color: #9a9aa4 !important; padding: 10px 14px !important; }
+.tab-btn.active { background: #1b1b22 !important; color: #fff !important; border-color: #3a3a46 !important; margin-bottom: -1px; padding-bottom: 11px !important; }
+.tab-pane.active { background: #1b1b22; border: 1px solid #3a3a46; border-radius: 0 12px 12px 12px; padding: 14px; margin-bottom: 14px; }
+.tab-pane.active > label:first-child { margin-top: 0; }
+
+/* Custom drag-and-drop file selector */
+.file-input-hidden { position: absolute; width: 1px; height: 1px; opacity: 0; pointer-events: none; }
+.file-dropzone { position: relative; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px; padding: 20px 14px; margin-top: 6px; border: 1.5px dashed #3e3e4d; border-radius: 12px; background: #131318; color: #9cd0ff; cursor: pointer; text-align: center; transition: border-color .15s, background .15s; }
+.file-dropzone:hover, .file-dropzone.dragover { border-color: #0a84ff; background: rgba(10, 132, 255, 0.1); }
+.file-drop-title { font-size: 13px; font-weight: 600; color: #f2f2f7; word-break: break-word; }
+.file-drop-meta { font-size: 11px; color: #8e8e93; }
+
+/* OpenSCAD syntax-highlighted editor with line numbers & fullscreen */
+.scad-editor-head { display: flex; align-items: center; justify-content: space-between; margin: 4px 0 6px; }
+.scad-fs-btn { background: #262630; color: #d1e7ff; border: 1px solid #3a3a48; border-radius: 7px; padding: 4px 10px; font-size: 11px; font-weight: 600; cursor: pointer; width: auto; margin: 0; }
+.scad-fs-btn:hover { background: #323240; }
+.scad-editor-wrap { display: flex; position: relative; border: 1px solid #343440; border-radius: 10px; background: #111116; overflow: hidden; min-height: 220px; height: 260px; font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; font-size: 13px; line-height: 1.5; }
+.scad-editor-wrap.fullscreen { position: fixed; inset: 14px; z-index: 9999; height: auto !important; min-height: 0; border-color: #0a84ff; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.78); }
+.scad-gutter { width: 42px; flex-shrink: 0; padding: 10px 6px 10px 0; text-align: right; color: #63636e; background: #16161d; border-right: 1px solid #262630; user-select: none; overflow: hidden; white-space: pre; }
+.scad-code-stage { position: relative; flex: 1; min-width: 0; overflow: hidden; }
+.scad-highlight, #scadCode { position: absolute; inset: 0; margin: 0; padding: 10px 12px; font: inherit; line-height: inherit; tab-size: 2; white-space: pre; overflow: auto; border: none; border-radius: 0; box-sizing: border-box; }
+.scad-highlight { pointer-events: none; color: #e5e5ea; background: transparent; }
+#scadCode { width: 100%; height: 100%; resize: none; background: transparent !important; color: transparent !important; caret-color: #ffffff; outline: none; }
+#scadCode::placeholder { color: #63636e; }
+.scad-tok-cmt { color: #6c7086; font-style: italic; }
+.scad-tok-str { color: #a6e3a1; }
+.scad-tok-kw { color: #cba6f7; font-weight: 600; }
+.scad-tok-fn { color: #89b4fa; }
+.scad-tok-num { color: #fab387; }
