@@ -315,6 +315,8 @@ class OrclipperSmokeTests(unittest.TestCase):
                 cache_path.write_text(orig_cache, encoding="utf-8")
 
     def test_08_web_push_and_pwa_endpoints(self):
+        from orclipper import config as _cfg
+
         m_res = self.client.get("/manifest.json")
         self.assertEqual(m_res.status_code, 200)
         self.assertEqual(m_res.json().get("display"), "standalone")
@@ -323,20 +325,36 @@ class OrclipperSmokeTests(unittest.TestCase):
         self.assertEqual(sw_res.status_code, 200)
         self.assertIn("showNotification", sw_res.text)
 
-        st_res = self.client.get("/api/push/status")
-        self.assertEqual(st_res.status_code, 200)
-        self.assertIn("available", st_res.json())
+        # Disabled by default
+        orig_flag = _cfg.PUSH_ENABLED
+        try:
+            _cfg.PUSH_ENABLED = False
+            st_off = self.client.get("/api/push/status")
+            self.assertEqual(st_off.status_code, 200)
+            self.assertFalse(st_off.json().get("enabled"))
+            fake_ep = "https://push.example.test/sub/smoke123"
+            sub_off = self.client.post(
+                "/api/push/subscribe",
+                json={"endpoint": fake_ep, "keys": {"p256dh": "abc123", "auth": "xyz789"}, "lang": "pl"},
+            )
+            self.assertEqual(sub_off.status_code, 403)
 
-        fake_ep = "https://push.example.test/sub/smoke123"
-        sub_res = self.client.post(
-            "/api/push/subscribe",
-            json={"endpoint": fake_ep, "keys": {"p256dh": "abc123", "auth": "xyz789"}, "lang": "pl"},
-        )
-        self.assertEqual(sub_res.status_code, 200)
-        self.assertGreaterEqual(sub_res.json().get("subscriptions_count", 0), 1)
+            # Enabled explicitly
+            _cfg.PUSH_ENABLED = True
+            st_on = self.client.get("/api/push/status")
+            self.assertEqual(st_on.status_code, 200)
+            self.assertTrue(st_on.json().get("enabled"))
+            sub_res = self.client.post(
+                "/api/push/subscribe",
+                json={"endpoint": fake_ep, "keys": {"p256dh": "abc123", "auth": "xyz789"}, "lang": "pl"},
+            )
+            self.assertEqual(sub_res.status_code, 200)
+            self.assertGreaterEqual(sub_res.json().get("subscriptions_count", 0), 1)
 
-        unsub_res = self.client.post("/api/push/unsubscribe", json={"endpoint": fake_ep})
-        self.assertEqual(unsub_res.status_code, 200)
+            unsub_res = self.client.post("/api/push/unsubscribe", json={"endpoint": fake_ep})
+            self.assertEqual(unsub_res.status_code, 200)
+        finally:
+            _cfg.PUSH_ENABLED = orig_flag
 
 
 if __name__ == "__main__":

@@ -315,7 +315,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .tabs { display: flex; gap: 6px; margin-bottom: 0 !important; position: relative; z-index: 2; }
 .tab-btn { border-radius: 10px 10px 0 0 !important; border: 1px solid #2c2c34 !important; border-bottom: none !important; background: #141418 !important; color: #9a9aa4 !important; padding: 10px 14px !important; }
 .tab-btn.active { background: #1b1b22 !important; color: #fff !important; border-color: #3a3a46 !important; margin-bottom: -1px; padding-bottom: 11px !important; }
-.tab-pane.active { background: #1b1b22; border: 1px solid #3a3a46; border-radius: 0 12px 12px 12px; padding: 14px; margin-bottom: 14px; }
+.tab-pane.active { background: #1b1b22; border: 1px solid #3a3a46; border-radius: 0 0 12px 12px; padding: 14px; margin-bottom: 14px; }
 .tab-pane.active > label:first-child { margin-top: 0; }
 
 /* Custom drag-and-drop file selector */

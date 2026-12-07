@@ -60,3 +60,5 @@ PROJECTS_MAX = 100
 DISK_WARN_FREE_MB = int(os.getenv("DISK_WARN_FREE_MB", "1024"))
 DISK_CRIT_FREE_MB = int(os.getenv("DISK_CRIT_FREE_MB", "300"))
 DISK_WARN_FREE_PCT = float(os.getenv("DISK_WARN_FREE_PCT", "10"))
+
+PUSH_ENABLED = os.getenv("ENABLE_PUSH", "0").strip().lower() in ("1", "true", "yes", "on")

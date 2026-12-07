@@ -108,6 +108,10 @@ _MESSAGES: dict[str, dict[str, tuple[str, str]]] = {
 }
 
 
+def _is_push_enabled() -> bool:
+    return bool(getattr(_cfg, "PUSH_ENABLED", False))
+
+
 def _with_lock(lock_path: Path, fn):
     lock_path.parent.mkdir(parents=True, exist_ok=True)
     with open(lock_path, "a+", encoding="utf-8") as lf:
@@ -307,9 +311,18 @@ def service_worker():
 
 @router.get("/api/push/status")
 def api_push_status():
+    if not _is_push_enabled():
+        return {
+            "enabled": False,
+            "available": False,
+            "reason": "disabled_by_config",
+            "vapid_public_key": None,
+            "subscriptions_count": 0,
+        }
     priv_path, pub_key, _ = _ensure_vapid_keys()
     subs = _load_subscriptions()
     return {
+        "enabled": True,
         "available": bool(_PUSH_DEPS_OK and priv_path and pub_key),
         "reason": None if _PUSH_DEPS_OK else "pywebpush_not_installed",
         "vapid_public_key": pub_key,
@@ -319,6 +332,8 @@ def api_push_status():
 
 @router.post("/api/push/subscribe")
 def api_push_subscribe(payload: dict[str, Any] = Body(...)):
+    if not _is_push_enabled():
+        return JSONResponse({"status": "push_disabled"}, status_code=403)
     sub = payload.get("subscription") if isinstance(payload.get("subscription"), dict) else payload
     endpoint = str(sub.get("endpoint") or "").strip()
     keys = sub.get("keys") if isinstance(sub.get("keys"), dict) else {}
@@ -359,6 +374,8 @@ def api_push_subscribe(payload: dict[str, Any] = Body(...)):
 
 @router.post("/api/push/unsubscribe")
 def api_push_unsubscribe(payload: dict[str, Any] = Body(...)):
+    if not _is_push_enabled():
+        return JSONResponse({"status": "push_disabled"}, status_code=403)
     endpoint = str(payload.get("endpoint") or "").strip()
     if not endpoint:
         return JSONResponse({"status": "invalid_endpoint"}, status_code=400)
@@ -377,6 +394,8 @@ def api_push_unsubscribe(payload: dict[str, Any] = Body(...)):
 
 @router.post("/api/push/test")
 def api_push_test(payload: dict[str, Any] = Body(default={})):
+    if not _is_push_enabled():
+        return JSONResponse({"status": "push_disabled"}, status_code=403)
     if not _PUSH_DEPS_OK:
         return JSONResponse({"status": "unavailable", "detail": "pywebpush is not installed"}, status_code=503)
     endpoint = str((payload or {}).get("endpoint") or "").strip() or None
@@ -479,5 +498,5 @@ def _watcher_loop() -> None:
                 pass
 
 
-if "unittest" not in sys.modules:
+if "unittest" not in sys.modules and _is_push_enabled():
     threading.Thread(target=_watcher_loop, daemon=True).start()

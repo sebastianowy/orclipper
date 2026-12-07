@@ -15,8 +15,9 @@
   </script>
   <script>window.BED_X = __BED_X__; window.BED_Y = __BED_Y__; window.BED_MAX = Math.max(window.BED_X, window.BED_Y); window.HAS_SPOOLMAN = __HAS_SPOOLMAN__; window.HAS_FLUIDD_LINK = __HAS_FLUIDD_LINK__; window.HAS_SPOOLMAN_LINK = __HAS_SPOOLMAN_LINK__;</script>
   <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 viewBox=%270 0 64 64%27%3E%3Crect width=%2764%27 height=%2764%27 rx=%2714%27 fill=%27%23141417%27/%3E%3Cpath d=%27M14 52V14h36v38%27 fill=%27none%27 stroke=%27%23e5e5ea%27 stroke-width=%275%27 stroke-linecap=%27round%27 stroke-linejoin=%27round%27/%3E%3Cline x1=%2714%27 y1=%2726%27 x2=%2750%27 y2=%2726%27 stroke=%27%238e8e93%27 stroke-width=%274%27/%3E%3Crect x=%2726%27 y=%2721%27 width=%2712%27 height=%2710%27 rx=%272%27 fill=%27%230a84ff%27/%3E%3Cpolygon points=%2729,31 35,31 32,37%27 fill=%27%230a84ff%27/%3E%3Crect x=%2720%27 y=%2742%27 width=%2724%27 height=%276%27 rx=%271.5%27 fill=%27%2330d158%27/%3E%3Cline x1=%2710%27 y1=%2752%27 x2=%2754%27 y2=%2752%27 stroke=%27%23e5e5ea%27 stroke-width=%275%27 stroke-linecap=%27round%27/%3E%3C/svg%3E" />
-  <link rel="manifest" href="/manifest.json">
+  <link rel="manifest" href="/manifest.json" crossorigin="use-credentials">
   <meta name="theme-color" content="#141417">
+  <meta name="mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <meta name="apple-mobile-web-app-title" content="Orclipper">
@@ -498,7 +499,7 @@
         <button type="button" id="toolZDownBtn" class="btn-secondary" style="padding:8px 10px;"><span style="display:flex;flex-direction:column;align-items:center;line-height:1.25;"><span>↓ -0.02 mm</span><span style="font-size:11px;color:#aeaeb2;font-weight:400;" data-i18n="tools_z_closer">Bliżej stołu</span></span></button>
         <button type="button" id="toolZUpBtn" class="btn-secondary" style="padding:8px 10px;"><span style="display:flex;flex-direction:column;align-items:center;line-height:1.25;"><span>↑ +0.02 mm</span><span style="font-size:11px;color:#aeaeb2;font-weight:400;" data-i18n="tools_z_further">Dalej od stołu</span></span></button>
       </div>
-      <div class="push-box">
+      <div id="pushSettingsBox" class="push-box" style="display:none;">
         <div class="push-box-head">
           <span data-i18n="tools_push_section">Powiadomienia Push</span>
           <span id="pushStatusText" class="push-status">—</span>

@@ -1,4 +1,5 @@
 (() => {
+  const pushBox = document.getElementById("pushSettingsBox");
   const toggleBtn = document.getElementById("pushToggleBtn");
   const testBtn = document.getElementById("pushTestBtn");
   const statusEl = document.getElementById("pushStatusText");
@@ -132,6 +133,12 @@
     } catch {
       serverStatus = null;
     }
+
+    if (!serverStatus || serverStatus.enabled !== true) {
+      if (pushBox) pushBox.style.display = "none";
+      return;
+    }
+    if (pushBox) pushBox.style.display = "";
 
     if (window.isSecureContext && "serviceWorker" in navigator) {
       try {
