@@ -575,9 +575,26 @@ def api_printer_status():
         gm = st.get("gcode_move") or {}
         homing = gm.get("homing_origin") or [0, 0, 0, 0]
         z_off = round(float(homing[2]), 3) if len(homing) >= 3 else 0.0
+        bg_task = None
+        with _PRINT_TASK_LOCK:
+            if _PRINT_TASK.get("running"):
+                bg_task = {
+                    "kind": "print",
+                    "phase": _PRINT_TASK.get("phase") or "queued",
+                    "file": _PRINT_TASK.get("file") or "",
+                }
+        if bg_task is None:
+            with _BOX_TASK_LOCK:
+                if _BOX_TASK.get("running"):
+                    bg_task = {
+                        "kind": "box",
+                        "action": _BOX_TASK.get("action") or "",
+                        "slot": _BOX_TASK.get("slot"),
+                    }
         return {
             "enabled": True,
             "state": ps.get("state", "standby"),
+            "bg_task": bg_task,
             "z_offset": z_off,
             "filename": ps.get("filename", ""),
             "print_duration": round(ps.get("print_duration") or 0),

@@ -373,5 +373,11 @@
   "dialog_alert_title": "Informacja",
   "dialog_prompt_title": "Wprowadź wartość",
   "btn_ok": "OK",
-  "btn_delete": "Usuń"
+  "btn_delete": "Usuń",
+  "state_switching_filament": "Wymiana filamentu…",
+  "state_remapping": "Mapowanie slotu…",
+  "state_uploading": "Wysyłanie G-code…",
+  "state_starting": "Uruchamianie druku…",
+  "state_preparing": "Przygotowywanie…",
+  "state_box_busy": "Operacja Qidi Box…"
 }

@@ -505,11 +505,36 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 *, *::before, *::after {
   box-sizing: border-box;
 }
-html, body {
+html {
   max-width: 100%;
   overflow-x: clip;
   overscroll-behavior-x: none;
   -webkit-text-size-adjust: 100%;
+  background: #141417;
+}
+body {
+  width: 100%;
+  max-width: 820px;
+  margin-left: auto;
+  margin-right: auto;
+  overflow-x: clip;
+  overscroll-behavior-x: none;
+  padding-top: calc(14px + env(safe-area-inset-top, 0px));
+  padding-right: calc(14px + env(safe-area-inset-right, 0px));
+  padding-bottom: calc(20px + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(14px + env(safe-area-inset-left, 0px));
+}
+.modal-bg {
+  padding-top: calc(14px + env(safe-area-inset-top, 0px));
+  padding-bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  padding-left: calc(12px + env(safe-area-inset-left, 0px));
+  padding-right: calc(12px + env(safe-area-inset-right, 0px));
+}
+.scad-editor-shell.fullscreen {
+  top: calc(14px + env(safe-area-inset-top, 0px));
+  right: calc(14px + env(safe-area-inset-right, 0px));
+  bottom: calc(14px + env(safe-area-inset-bottom, 0px));
+  left: calc(14px + env(safe-area-inset-left, 0px));
 }
 html, button, a, input, select, textarea, label {
   touch-action: manipulation;

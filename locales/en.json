@@ -373,5 +373,11 @@
   "dialog_alert_title": "Notice",
   "dialog_prompt_title": "Enter value",
   "btn_ok": "OK",
-  "btn_delete": "Delete"
+  "btn_delete": "Delete",
+  "state_switching_filament": "Switching filament…",
+  "state_remapping": "Remapping slot…",
+  "state_uploading": "Uploading G-code…",
+  "state_starting": "Starting print…",
+  "state_preparing": "Preparing…",
+  "state_box_busy": "Qidi Box busy…"
 }
