@@ -193,6 +193,10 @@ class OrclipperSmokeTests(unittest.TestCase):
         sl_st = self.client.get("/api/slice/status/000000000000")
         self.assertEqual(sl_st.status_code, 404)
 
+        pr_res = self.client.get("/api/projects")
+        self.assertEqual(pr_res.status_code, 200)
+        self.assertIn("items", pr_res.json())
+
     def test_06_slice_endpoint_pipeline(self):
         r_missing = self.client.post(
             "/slice",

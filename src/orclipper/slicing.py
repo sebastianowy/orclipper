@@ -40,7 +40,9 @@ def _extract_orca_stage(line: str) -> str:
 
 
 def _exec_orca_streaming(full_cmd: list[str], *args, task_id: str | None = None, cwd=None, env=None, **kwargs) -> subprocess.CompletedProcess:
-    proc = subprocess.Popen(
+    lines: list[str] = []
+    last_emit = 0.0
+    with subprocess.Popen(
         full_cmd,
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,
@@ -49,30 +51,28 @@ def _exec_orca_streaming(full_cmd: list[str], *args, task_id: str | None = None,
         bufsize=1,
         cwd=cwd,
         env=env,
-    )
-    lines: list[str] = []
-    last_emit = 0.0
-    assert proc.stdout is not None
-    for raw_line in proc.stdout:
-        ln = raw_line.rstrip("\r\n")
-        lines.append(ln)
-        if ln.strip():
-            print(f"[ORCA] {ln}", flush=True)
-            if task_id:
-                now = time.monotonic()
-                if now - last_emit >= 0.8:
-                    stage = _extract_orca_stage(ln)
-                    if stage:
-                        last_emit = now
-                        _write_slice_status(task_id, {
-                            "task_id": task_id,
-                            "running": True,
-                            "done": False,
-                            "status_code": 200,
-                            "stage": stage,
-                            "result": None,
-                        })
-    rc = proc.wait()
+    ) as proc:
+        assert proc.stdout is not None
+        for raw_line in proc.stdout:
+            ln = raw_line.rstrip("\r\n")
+            lines.append(ln)
+            if ln.strip():
+                print(f"[ORCA] {ln}", flush=True)
+                if task_id:
+                    now = time.monotonic()
+                    if now - last_emit >= 0.8:
+                        stage = _extract_orca_stage(ln)
+                        if stage:
+                            last_emit = now
+                            _write_slice_status(task_id, {
+                                "task_id": task_id,
+                                "running": True,
+                                "done": False,
+                                "status_code": 200,
+                                "stage": stage,
+                                "result": None,
+                            })
+        rc = proc.wait()
     return subprocess.CompletedProcess(full_cmd, rc, stdout="\n".join(lines), stderr="")
 
 def _write_slice_status(task_id: str, data: dict) -> None:

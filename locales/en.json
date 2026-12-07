@@ -298,5 +298,12 @@
   "status_added_print_queue": "Added to print queue: {file}",
   "status_loading_project": "Loading project into Step 1…",
   "status_project_loaded": "Project loaded: {name}",
-  "status_slicing_elapsed": "Slicing… {elapsed}"
+  "status_slicing_elapsed": "Slicing… {elapsed}",
+  "btn_projects": "Projects",
+  "projects_modal_title": "Saved projects",
+  "projects_empty": "No saved projects yet.",
+  "btn_load_project": "📂 Load into Step 1",
+  "status_sliced_ok": "Sliced successfully!",
+  "status_preview_ready": "3D preview ready.",
+  "printer_busy_disabled": "Unavailable while printing or heating up."
 }

@@ -298,5 +298,12 @@
   "status_added_print_queue": "Dodano do kolejki wydruków: {file}",
   "status_loading_project": "Wczytywanie projektu do Kroku 1…",
   "status_project_loaded": "Wczytano projekt: {name}",
-  "status_slicing_elapsed": "Cięcie… {elapsed}"
+  "status_slicing_elapsed": "Cięcie… {elapsed}",
+  "btn_projects": "Projekty",
+  "projects_modal_title": "Zapisane projekty",
+  "projects_empty": "Brak zapisanych projektów.",
+  "btn_load_project": "📂 Wczytaj do Kroku 1",
+  "status_sliced_ok": "Pocięto pomyślnie!",
+  "status_preview_ready": "Podgląd 3D gotowy.",
+  "printer_busy_disabled": "Niedostępne podczas aktywnego wydruku lub rozgrzewania."
 }

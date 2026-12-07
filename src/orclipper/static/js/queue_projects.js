@@ -176,4 +176,78 @@
 
   window.orclipperRefreshQueue = refreshQueue;
   refreshQueue(false);
+
+  // --- Modal Zapisanych Projektów ---
+  const pBtn = document.getElementById("pProjectsBtn");
+  const pModal = document.getElementById("projectsModal");
+  const pList = document.getElementById("projectsList");
+  const pCloseBtn = document.getElementById("projectsCloseBtn");
+
+  async function refreshProjects() {
+    if (!pList) return;
+    pList.innerHTML = '<div style="color:#8e8e93;font-size:13px;padding:8px 0;">...</div>';
+    try {
+      const r = await fetch("/api/projects");
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json();
+      const items = Array.isArray(d.items) ? d.items : [];
+      pList.innerHTML = "";
+      if (!items.length) {
+        pList.innerHTML = `<div style="color:#8e8e93;font-size:13px;padding:10px 0;">${tr("projects_empty", "Brak zapisanych projektów.")}</div>`;
+        return;
+      }
+      items.forEach((it) => {
+        const card = document.createElement("div");
+        card.className = "pq-card";
+
+        const head = document.createElement("div");
+        head.className = "pq-head";
+        head.innerHTML = `<div class="pq-title" title="${it.name}">${it.name}</div><span style="font-size:11px;color:#8e8e93;flex-shrink:0;">${it.created_at || ""}</span>`;
+
+        const tags = [];
+        if (it.types?.length) tags.push(it.types.join("+").toUpperCase());
+        if (it.items_count) tags.push(`${it.items_count}x`);
+        if (it.slot !== null && it.slot !== undefined) tags.push(`Slot ${Number(it.slot) + 1}`);
+        const meta = document.createElement("div");
+        meta.className = "pq-meta";
+        meta.textContent = tags.join("  ·  ");
+
+        const acts = document.createElement("div");
+        acts.className = "pq-actions";
+
+        const loadBtn = document.createElement("button");
+        loadBtn.type = "button";
+        loadBtn.className = "pq-btn pq-btn-edit";
+        loadBtn.style.flex = "1 1 auto";
+        loadBtn.textContent = tr("btn_load_project", "📂 Wczytaj do Kroku 1");
+        loadBtn.addEventListener("click", () => {
+          pModal?.classList.remove("open");
+          window.orclipperLoadProject?.(it.id, null);
+        });
+
+        const delBtn = document.createElement("button");
+        delBtn.type = "button";
+        delBtn.className = "pq-btn pq-btn-del";
+        delBtn.textContent = "✕";
+        delBtn.addEventListener("click", async () => {
+          await fetch(`/api/projects/${encodeURIComponent(it.id)}`, { method: "DELETE" });
+          refreshProjects();
+        });
+
+        acts.append(loadBtn, delBtn);
+        card.append(head, meta, acts);
+        pList.appendChild(card);
+      });
+    } catch {
+      pList.innerHTML = '<div style="color:#fca5a5;font-size:13px;">Error</div>';
+    }
+  }
+
+  pBtn?.addEventListener("click", () => {
+    pModal?.classList.add("open");
+    refreshProjects();
+  });
+  pCloseBtn?.addEventListener("click", () => pModal?.classList.remove("open"));
+  pModal?.addEventListener("click", (e) => { if (e.target === pModal) pModal.classList.remove("open"); });
+
 })();

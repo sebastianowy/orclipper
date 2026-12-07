@@ -283,3 +283,12 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .pq-btn-del { border-color: rgba(239, 68, 68, 0.4); color: #fca5a5; }
 .p-row-tools { display: flex !important; flex-wrap: wrap; gap: 6px; }
 .p-row-tools .p-tool-btn { flex: 1 1 auto; }
+
+/* Pasek postępu cięcia */
+.slice-prog-wrap { margin-top: 10px; padding: 10px 12px; border-radius: 10px; background: #141418; border: 1px solid rgba(10, 132, 255, 0.35); }
+.slice-prog-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 12px; color: #d1e7ff; margin-bottom: 6px; }
+#sliceProgressText { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slice-prog-time { font-variant-numeric: tabular-nums; font-weight: 700; color: #5ac8fa; flex-shrink: 0; }
+.slice-prog-track { position: relative; height: 6px; border-radius: 999px; background: #26262e; overflow: hidden; }
+.slice-prog-bar { position: absolute; inset: 0 auto 0 0; width: 38%; border-radius: 999px; background: linear-gradient(90deg, #0a84ff, #5ac8fa); animation: sliceProgSlide 1.35s ease-in-out infinite; }
+@keyframes sliceProgSlide { 0% { left: -38%; } 100% { left: 100%; } }

@@ -18,10 +18,16 @@ async function _orclipperFetchSlice(url, opts) {
     return m > 0 ? `${m}m ${s}s` : `${s}s`;
   };
   let lastStage = '';
+  const progWrap = document.getElementById('sliceProgressWrap');
+  const progText = document.getElementById('sliceProgressText');
+  const progTime = document.getElementById('sliceProgressTime');
+  if (progWrap) progWrap.style.display = 'block';
   const updateTimer = () => {
     const elapsed = fmtElapsed(Date.now() - startedAt);
     const base = window.t ? window.t('status_slicing_elapsed', { elapsed }) : `Cięcie… ${elapsed}`;
     const msg = lastStage ? `${base} — ${lastStage}` : base;
+    if (progTime) progTime.textContent = elapsed;
+    if (progText) progText.textContent = lastStage || (window.t ? window.t('status_slicing') : 'Cięcie…');
     if (typeof setStatus === 'function') {
       setStatus('info', msg);
     } else if (window.setStatus) {
@@ -71,6 +77,7 @@ async function _orclipperFetchSlice(url, opts) {
     );
   } finally {
     clearInterval(timerId);
+    if (progWrap) progWrap.style.display = 'none';
   }
 }
 
@@ -1739,6 +1746,7 @@ sliceForm.addEventListener('submit', async (e) => {
     step2ThumbWrap.style.display = 'none';
     step2ReadonlyNote.style.display = 'none';
     populateStep2Slots();
+    setStatus('ok', 'status_sliced_ok');
     goToStep(2);
     await loadSlicedPlate(1);
   } catch (err) {

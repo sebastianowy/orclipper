@@ -54,6 +54,20 @@
       const wasActive = currentPrinterState === "printing" || currentPrinterState === "paused";
       const nowActive = st === "printing" || st === "paused";
       currentPrinterState = st;
+      const _isBusyPrint = st === "printing" || st === "paused";
+      const _busyReason = _isBusyPrint
+        ? (window.t ? window.t("printer_busy_disabled") : "Niedostępne podczas aktywnego wydruku / rozgrzewania")
+        : "";
+      const _busyControls = [
+        document.getElementById("pPreheatBtn"),
+        document.getElementById("pToolsBtn"),
+        ...document.querySelectorAll(".p-row-temps button, #toolsModal button"),
+      ];
+      _busyControls.forEach((el) => {
+        if (!el || el.id === "toolsCloseBtn") return;
+        el.disabled = _isBusyPrint;
+        el.title = _busyReason;
+      });
       if (!boxActionBusy && wasActive !== nowActive && document.getElementById("inventoryModal")?.classList.contains("open")) {
         if (typeof loadInventory === "function") loadInventory();
       }

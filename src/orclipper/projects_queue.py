@@ -152,6 +152,48 @@ def get_gcode_project_map() -> dict[str, str]:
     return {k: v for k, v in links.items() if isinstance(v, str) and (proj_dir / f"{v}.json").is_file()}
 
 
+@router.get("/api/projects")
+def api_list_projects():
+    data_dir = resolve_data_dir()
+    proj_dir = data_dir / "projects"
+    if not proj_dir.is_dir():
+        return {"items": []}
+    files = sorted(proj_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+    out = []
+    for f in files[:100]:
+        doc = _read_json(f, {})
+        if not isinstance(doc, dict) or not doc.get("id"):
+            continue
+        items = doc.get("items") or []
+        types = sorted({str(it.get("type") or "") for it in items if isinstance(it, dict) and it.get("type")})
+        out.append({
+            "id": doc.get("id"),
+            "name": doc.get("name") or doc.get("id"),
+            "created_at": doc.get("created_at") or "",
+            "items_count": len(items),
+            "types": types,
+            "slot": (doc.get("settings") or {}).get("slot"),
+        })
+    return {"items": out}
+
+
+@router.delete("/api/projects/{project_id}")
+def api_delete_project(project_id: str):
+    if not re.fullmatch(r"[0-9a-f]{12}", project_id):
+        return JSONResponse({"status": "invalid_project_id"}, status_code=400)
+    data_dir = resolve_data_dir()
+    p = data_dir / "projects" / f"{project_id}.json"
+    if not p.is_file():
+        return JSONResponse({"status": "not_found"}, status_code=404)
+
+    def _op():
+        p.unlink(missing_ok=True)
+        _gc_projects_and_blobs(data_dir)
+
+    _with_lock(data_dir / "projects.lock", _op)
+    return {"status": "ok"}
+
+
 @router.get("/api/projects/{project_id}")
 def api_get_project(project_id: str):
     if not re.fullmatch(r"[0-9a-f]{12}", project_id):
