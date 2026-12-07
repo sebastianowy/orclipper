@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import Any
 
 import requests
-from fastapi import APIRouter, Body
+from fastapi import APIRouter, Body, Request
 from fastapi.responses import JSONResponse, Response
 
 from . import config as _cfg
@@ -96,6 +96,9 @@ _MESSAGES: dict[str, dict[str, tuple[str, str]]] = {
         "error": ("Błąd drukarki", "{file}{detail}"),
         "disk_orclipper": ("Krytycznie mało miejsca (Orclipper)", "Wolne tylko {free} ({pct}%). Usuń stare projekty."),
         "disk_printer": ("Krytycznie mało miejsca (drukarka)", "Wolne tylko {free} ({pct}%). Usuń stare pliki G-code."),
+        "slice_done": ("Cięcie zakończone", "{file}{dur}"),
+        "slice_error": ("Błąd cięcia", "{file}{detail}"),
+        "print_start_error": ("Błąd uruchamiania wydruku", "{file}{detail}"),
     },
     "en": {
         "test": ("Orclipper — test notification", "Web Push notifications are working!"),
@@ -104,6 +107,9 @@ _MESSAGES: dict[str, dict[str, tuple[str, str]]] = {
         "error": ("Printer error", "{file}{detail}"),
         "disk_orclipper": ("Critically low disk space (Orclipper)", "Only {free} free ({pct}%). Delete old projects."),
         "disk_printer": ("Critically low storage (printer)", "Only {free} free ({pct}%). Delete old G-code files."),
+        "slice_done": ("Slicing finished", "{file}{dur}"),
+        "slice_error": ("Slicing failed", "{file}{detail}"),
+        "print_start_error": ("Failed to start print", "{file}{detail}"),
     },
 }
 
@@ -145,8 +151,35 @@ def _save_subscriptions(subs: list[dict[str, Any]]) -> None:
     os.replace(tmp, p)
 
 
+_DEFAULT_VAPID_SUBJECT = "https://github.com/sebastianowy/orclipper"
+
+
+def _is_valid_vapid_subject(val: str) -> bool:
+    low = (val or "").strip().lower()
+    if not (low.startswith("mailto:") or low.startswith("https://")):
+        return False
+    for bad in ("@localhost", "//localhost", ".localhost", ".invalid", ".test"):
+        if bad in low:
+            return False
+    if low.startswith("mailto:"):
+        domain = low.split("@", 1)[1] if "@" in low else ""
+        return "." in domain and len(domain) >= 4
+    host = low[8:].split("/", 1)[0].split(":", 1)[0]
+    return "." in host and len(host) >= 4
+
+
+def _resolve_vapid_subject(configured: str, sub: dict[str, Any]) -> str:
+    if _is_valid_vapid_subject(configured):
+        return configured.strip()
+    origin = str(sub.get("origin") or "").strip()
+    if _is_valid_vapid_subject(origin):
+        return origin
+    return _DEFAULT_VAPID_SUBJECT
+
+
 def _ensure_vapid_keys() -> tuple[str | None, str | None, str]:
-    subject = os.getenv("VAPID_SUBJECT", "mailto:orclipper@localhost").strip() or "mailto:orclipper@localhost"
+    raw_subject = os.getenv("VAPID_SUBJECT", "").strip()
+    subject = raw_subject if _is_valid_vapid_subject(raw_subject) else ""
     env_priv = os.getenv("VAPID_PRIVATE_KEY_FILE", "").strip()
     env_pub = os.getenv("VAPID_PUBLIC_KEY", "").strip()
     if env_priv and env_pub and os.path.isfile(env_priv):
@@ -213,7 +246,7 @@ def send_push_event(
     target_endpoint: str | None = None,
     **kwargs: Any,
 ) -> dict[str, int]:
-    if not _PUSH_DEPS_OK or webpush is None:
+    if not _is_push_enabled() or not _PUSH_DEPS_OK or webpush is None:
         return {"sent": 0, "failed": 0, "pruned": 0}
 
     priv_path, _, subject = _ensure_vapid_keys()
@@ -255,7 +288,7 @@ def send_push_event(
                 subscription_info={"endpoint": endpoint, "keys": keys},
                 data=payload,
                 vapid_private_key=priv_path,
-                vapid_claims={"sub": subject},
+                vapid_claims={"sub": _resolve_vapid_subject(subject, sub)},
                 ttl=300,
                 timeout=10,
             )
@@ -286,6 +319,21 @@ def send_push_event(
         _with_lock(data_dir / "push.lock", _prune)
 
     return {"sent": sent, "failed": failed, "pruned": pruned}
+
+
+def send_push_event_async(
+    event_key: str,
+    tag: str = "orclipper-event",
+    **kwargs: Any,
+) -> None:
+    if not _is_push_enabled() or not _PUSH_DEPS_OK or "unittest" in sys.modules:
+        return
+    threading.Thread(
+        target=send_push_event,
+        args=(event_key,),
+        kwargs={"tag": tag, **kwargs},
+        daemon=True,
+    ).start()
 
 
 @router.get("/manifest.json")
@@ -331,7 +379,7 @@ def api_push_status():
 
 
 @router.post("/api/push/subscribe")
-def api_push_subscribe(payload: dict[str, Any] = Body(...)):
+def api_push_subscribe(request: Request, payload: dict[str, Any] = Body(...)):
     if not _is_push_enabled():
         return JSONResponse({"status": "push_disabled"}, status_code=403)
     sub = payload.get("subscription") if isinstance(payload.get("subscription"), dict) else payload
@@ -344,6 +392,8 @@ def api_push_subscribe(payload: dict[str, Any] = Body(...)):
 
     lang = str(payload.get("lang") or "pl").strip()[:10] or "pl"
     ua = str(payload.get("ua") or "").strip()[:160]
+    raw_origin = str(request.headers.get("origin") or "").strip()
+    origin = raw_origin if _is_valid_vapid_subject(raw_origin) else ""
     data_dir = resolve_data_dir()
 
     def _upsert():
@@ -353,6 +403,7 @@ def api_push_subscribe(payload: dict[str, Any] = Body(...)):
             "keys": {"p256dh": p256dh, "auth": auth},
             "lang": lang,
             "ua": ua,
+            "origin": origin,
             "updated_at": int(time.time()),
         }
         replaced = False

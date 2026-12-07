@@ -317,6 +317,24 @@ class OrclipperSmokeTests(unittest.TestCase):
     def test_08_web_push_and_pwa_endpoints(self):
         from orclipper import config as _cfg
 
+        from orclipper.notifications import _is_valid_vapid_subject, _resolve_vapid_subject
+
+        self.assertFalse(_is_valid_vapid_subject("mailto:orclipper@localhost"))
+        self.assertTrue(_is_valid_vapid_subject("https://q2o.example.com"))
+        self.assertEqual(
+            _resolve_vapid_subject("mailto:orclipper@localhost", {"origin": "https://q2o.example.com"}),
+            "https://q2o.example.com",
+        )
+
+        from orclipper.notifications import _format_event_message
+
+        t_sd, b_sd = _format_event_message("pl", "slice_done", file="part.gcode", dur=" (35s)")
+        self.assertIn("Cięcie", t_sd)
+        self.assertIn("part.gcode", b_sd)
+        t_pe, b_pe = _format_event_message("en", "print_start_error", file="part.gcode", detail=" — timeout")
+        self.assertIn("Failed to start print", t_pe)
+        self.assertIn("timeout", b_pe)
+
         m_res = self.client.get("/manifest.json")
         self.assertEqual(m_res.status_code, 200)
         self.assertEqual(m_res.json().get("display"), "standalone")
