@@ -2101,8 +2101,8 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
     }
     setVal('#layerHeightInput', s.layer_height ?? '');
     setVal('#wallLoopsInput', s.wall_loops ?? '');
-    setVal('#topShellInput', s.top_shell_layers ?? '');
-    setVal('#bottomShellInput', s.bottom_shell_layers ?? '');
+    setVal('#topShellsInput', s.top_shell_layers ?? '');
+    setVal('#bottomShellsInput', s.bottom_shell_layers ?? '');
     setVal('#infillDensityInput', s.infill_density ?? '');
     setVal('#infillPatternSelect', s.infill_pattern ?? '');
 

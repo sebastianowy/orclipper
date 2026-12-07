@@ -305,5 +305,6 @@
   "btn_load_project": "📂 Load into Step 1",
   "status_sliced_ok": "Sliced successfully!",
   "status_preview_ready": "3D preview ready.",
-  "printer_busy_disabled": "Unavailable while printing or heating up."
+  "printer_busy_disabled": "Unavailable while printing or heating up.",
+  "project_settings_section": "Project & slicing settings (entire plate)"
 }

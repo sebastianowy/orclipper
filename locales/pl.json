@@ -305,5 +305,6 @@
   "btn_load_project": "📂 Wczytaj do Kroku 1",
   "status_sliced_ok": "Pocięto pomyślnie!",
   "status_preview_ready": "Podgląd 3D gotowy.",
-  "printer_busy_disabled": "Niedostępne podczas aktywnego wydruku lub rozgrzewania."
+  "printer_busy_disabled": "Niedostępne podczas aktywnego wydruku lub rozgrzewania.",
+  "project_settings_section": "Ustawienia projektu i cięcia (cały stół)"
 }

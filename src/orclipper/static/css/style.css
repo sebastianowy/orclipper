@@ -292,3 +292,7 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .slice-prog-track { position: relative; height: 6px; border-radius: 999px; background: #26262e; overflow: hidden; }
 .slice-prog-bar { position: absolute; inset: 0 auto 0 0; width: 38%; border-radius: 999px; background: linear-gradient(90deg, #0a84ff, #5ac8fa); animation: sliceProgSlide 1.35s ease-in-out infinite; }
 @keyframes sliceProgSlide { 0% { left: -38%; } 100% { left: 100%; } }
+
+/* Separator sekcji projektu w Kroku 1 */
+.project-settings-sep { display: flex; align-items: center; gap: 10px; margin: 18px 0 6px; font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #8e8e93; }
+.project-settings-sep::before, .project-settings-sep::after { content: ""; flex: 1; height: 1px; background: #2c2c34; }
