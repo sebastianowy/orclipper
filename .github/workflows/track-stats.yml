@@ -1,4 +1,4 @@
-name: Track repo clones and run.sh downloads
+name: Track repo clones and installer downloads
 
 on:
   schedule:
@@ -46,7 +46,6 @@ jobs:
           out_dir = Path("stats_out")
           out_dir.mkdir(parents=True, exist_ok=True)
 
-          # Fetch existing stats branch if it exists
           subprocess.run(["git", "init"], cwd=out_dir, check=True)
           remote_url = f"https://x-access-token:{os.environ['GH_TOKEN']}@github.com/{repo}.git"
           subprocess.run(["git", "remote", "add", "origin", remote_url], cwd=out_dir, check=True)
@@ -81,24 +80,35 @@ jobs:
                   cnt, uniq = existing_clones[day]
                   w.writerow([day, cnt, uniq])
 
-          # 2. Record run.sh release asset download_count snapshot
+          # 2. Record run.sh and run.ps1 release asset download counts
           dl_csv = out_dir / "downloads.csv"
           existing_dl = {}
           if dl_csv.is_file():
               with dl_csv.open("r", encoding="utf-8", newline="") as f:
                   for row in csv.DictReader(f):
-                      existing_dl[row["date"]] = row["run_sh_downloads"]
+                      existing_dl[row["date"]] = (
+                          row.get("run_sh_downloads", "0"),
+                          row.get("run_ps1_downloads", "0"),
+                      )
 
           if isinstance(release_data, dict):
+              counts = {"run.sh": None, "run.ps1": None}
               for asset in release_data.get("assets") or []:
-                  if asset.get("name") == "run.sh":
-                      existing_dl[today] = str(asset.get("download_count", 0))
+                  name = asset.get("name")
+                  if name in counts:
+                      counts[name] = str(asset.get("download_count", 0))
+              prev_sh, prev_ps1 = existing_dl.get(today, ("0", "0"))
+              existing_dl[today] = (
+                  counts["run.sh"] if counts["run.sh"] is not None else prev_sh,
+                  counts["run.ps1"] if counts["run.ps1"] is not None else prev_ps1,
+              )
 
           with dl_csv.open("w", encoding="utf-8", newline="") as f:
               w = csv.writer(f)
-              w.writerow(["date", "run_sh_downloads"])
+              w.writerow(["date", "run_sh_downloads", "run_ps1_downloads"])
               for day in sorted(existing_dl.keys()):
-                  w.writerow([day, existing_dl[day]])
+                  sh_cnt, ps1_cnt = existing_dl[day]
+                  w.writerow([day, sh_cnt, ps1_cnt])
 
           subprocess.run(["git", "config", "user.name", "github-actions[bot]"], cwd=out_dir, check=True)
           subprocess.run(["git", "config", "user.email", "41898282+github-actions[bot]@users.noreply.github.com"], cwd=out_dir, check=True)

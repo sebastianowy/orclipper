@@ -45,7 +45,7 @@ One interactive script handles installation, updates, `.3mf` profile import, and
 Run on your local machine (Linux, macOS, or WSL):
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sebastianowy/orclipper/refs/heads/main/run.sh | bash
+curl -fsSL https://github.com/sebastianowy/orclipper/releases/latest/download/run.sh | bash
 ```
 
 1. Choose **Install / Update Orclipper** (or **Import profiles from .3mf** / **Uninstall Orclipper**).
@@ -57,7 +57,7 @@ curl -fsSL https://raw.githubusercontent.com/sebastianowy/orclipper/refs/heads/m
 Run directly on the target machine/printer:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sebastianowy/orclipper/refs/heads/main/run.sh | bash
+curl -fsSL https://github.com/sebastianowy/orclipper/releases/latest/download/run.sh | bash
 ```
 
 1. Choose **Install / Update Orclipper** (or **Import profiles from .3mf** / **Uninstall Orclipper**).
@@ -68,7 +68,7 @@ curl -fsSL https://raw.githubusercontent.com/sebastianowy/orclipper/refs/heads/m
 **Windows (PowerShell, remote mode only — requires built-in OpenSSH Client):**
 
 ```powershell
-irm https://raw.githubusercontent.com/sebastianowy/orclipper/refs/heads/main/run.ps1 | iex
+irm https://github.com/sebastianowy/orclipper/releases/latest/download/run.ps1 | iex
 ```
 
 1. Choose **Install / Update Orclipper** (or **Import profiles from .3mf** / **Uninstall Orclipper**).

@@ -1,0 +1,47 @@
+name: Publish installer release assets
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "run.sh"
+      - "run.ps1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish-installers:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Ensure latest release exists and upload updated installers
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          if ! gh release view latest >/dev/null 2>&1; then
+            gh release create latest --title "Latest" --notes "Rolling release for Orclipper installer scripts"
+          fi
+
+          EXISTING_ASSETS=$(gh release view latest --json assets --jq '.assets[].name' || true)
+          CHANGED_FILES=""
+          if [ "$EVENT_NAME" = "push" ] && git rev-parse HEAD~1 >/dev/null 2>&1; then
+            CHANGED_FILES=$(git diff --name-only HEAD~1 HEAD)
+          fi
+
+          for f in run.sh run.ps1; do
+            if [ ! -f "$f" ]; then
+              continue
+            fi
+            if [ "$EVENT_NAME" != "push" ] || ! echo "$EXISTING_ASSETS" | grep -qx "$f" || echo "$CHANGED_FILES" | grep -qx "$f"; then
+              echo "Uploading $f to latest release..."
+              gh release upload latest "$f" --clobber
+            else
+              echo "Skipping unchanged $f to preserve its download_count."
+            fi
+          done

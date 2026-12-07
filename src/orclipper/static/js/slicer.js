@@ -2536,17 +2536,30 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
     }
     syncEditor();
 
+    const shell = document.getElementById('scadEditorShell') || wrap;
+    const stage = wrap.querySelector('.scad-code-stage');
+    if (stage) {
+      const liftForeignChildren = () => {
+        for (const ch of [...stage.children]) {
+          if (ch.id !== 'scadHighlight' && ch.id !== 'scadCode') {
+            wrap.parentNode?.insertBefore(ch, wrap);
+          }
+        }
+      };
+      liftForeignChildren();
+      new MutationObserver(liftForeignChildren).observe(stage, { childList: true });
+    }
     if (fsBtn) {
       const setFs = (on) => {
-        wrap.classList.toggle('fullscreen', on);
+        shell.classList.toggle('fullscreen', on);
         fsBtn.textContent = on
           ? (window.t ? window.t('btn_exit_fullscreen') : '✕ Zamknij pełny ekran')
           : (window.t ? window.t('btn_fullscreen') : '⛶ Pełny ekran');
         if (on) ta.focus();
       };
-      fsBtn.addEventListener('click', () => setFs(!wrap.classList.contains('fullscreen')));
+      fsBtn.addEventListener('click', () => setFs(!shell.classList.contains('fullscreen')));
       document.addEventListener('keydown', (e) => {
-        if (e.key === 'Escape' && wrap.classList.contains('fullscreen')) setFs(false);
+        if (e.key === 'Escape' && shell.classList.contains('fullscreen')) setFs(false);
       });
     }
   }

@@ -360,3 +360,8 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .p3d-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
 .p3d-dot-done { background: #38bdf8; }
 .p3d-dot-left { background: rgba(142, 142, 147, 0.38); border: 1px solid #8e8e93; }
+
+/* SCAD editor shell (keeps header, toolbar, and exit-fullscreen button above code area) */
+.scad-editor-shell { display: flex; flex-direction: column; }
+.scad-editor-shell.fullscreen { position: fixed; inset: 14px; z-index: 9999; background: #14141a; border: 1px solid #0a84ff; border-radius: 12px; padding: 12px; box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.8); }
+.scad-editor-shell.fullscreen .scad-editor-wrap { flex: 1; height: auto !important; min-height: 0; }
