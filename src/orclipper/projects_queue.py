@@ -1,3 +1,4 @@
+import shutil
 import unicodedata
 import datetime
 import fcntl
@@ -71,48 +72,169 @@ def store_blob(raw_bytes: bytes) -> str:
     return sha
 
 
-def _gc_projects_and_blobs(data_dir: Path) -> None:
+def _extract_valid_job_ids(doc: Any) -> set[str]:
+    if not isinstance(doc, dict):
+        return set()
+    out: set[str] = set()
+    raw_list = doc.get("job_ids")
+    if isinstance(raw_list, list):
+        for jid in raw_list:
+            if isinstance(jid, str) and re.fullmatch(r"[0-9a-f]{12}", jid):
+                out.add(jid)
+    single = doc.get("job_id")
+    if isinstance(single, str) and re.fullmatch(r"[0-9a-f]{12}", single):
+        out.add(single)
+    return out
+
+
+def _cleanup_jobs_and_links(
+    data_dir: Path,
+    deleted_pids: set[str],
+    candidate_job_ids: set[str],
+) -> None:
     proj_dir = data_dir / "projects"
-    if not proj_dir.is_dir():
-        return
-    files = sorted(proj_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
-    max_p = getattr(_cfg, "PROJECTS_MAX", 100)
-    queue_items = _read_json(data_dir / "print_queue.json", [])
-    pinned = {it.get("project_id") for it in queue_items if isinstance(it, dict) and it.get("project_id")}
+    active_pids: set[str] = set()
+    job_owners: dict[str, list[str]] = {}
 
-    kept = []
-    for f in files:
-        pid = f.stem
-        if len(kept) < max_p or pid in pinned:
-            kept.append(f)
-        else:
-            f.unlink(missing_ok=True)
+    if proj_dir.is_dir():
+        surviving = sorted(proj_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        for pf in surviving:
+            doc = _read_json(pf, {})
+            pid = str(doc.get("id") or pf.stem) if isinstance(doc, dict) else pf.stem
+            active_pids.add(pid)
+            for jid in _extract_valid_job_ids(doc):
+                job_owners.setdefault(jid, []).append(pid)
 
-    used_blobs: set[str] = set()
-    for f in kept:
-        doc = _read_json(f, {})
-        for it in doc.get("items") or []:
-            if isinstance(it, dict) and it.get("blob_sha"):
-                used_blobs.add(it["blob_sha"])
+    jobs_dir = _cfg.JOBS_DIR
+    cache_path = jobs_dir / "slice_cache.json"
+    cache_data = _read_json(cache_path, {}) if cache_path.is_file() else {}
+    if not isinstance(cache_data, dict):
+        cache_data = {}
 
-    blobs_dir = data_dir / "blobs"
-    if blobs_dir.is_dir():
-        for bf in blobs_dir.iterdir():
-            if bf.is_file() and re.fullmatch(r"[0-9a-f]{64}", bf.name) and bf.name not in used_blobs:
-                bf.unlink(missing_ok=True)
+    candidates = set(candidate_job_ids)
+    for entry in cache_data.values():
+        if not isinstance(entry, dict):
+            continue
+        jid = str(entry.get("job_id") or "")
+        epid = str(entry.get("project_id") or "")
+        if not re.fullmatch(r"[0-9a-f]{12}", jid):
+            continue
+        if epid in deleted_pids:
+            candidates.add(jid)
+        elif epid in active_pids:
+            owners = job_owners.setdefault(jid, [])
+            if epid not in owners:
+                owners.append(epid)
+
+    removed_jobs: set[str] = set()
+    for jid in candidates:
+        if not job_owners.get(jid):
+            shutil.rmtree(jobs_dir / jid, ignore_errors=True)
+            removed_jobs.add(jid)
+
+    if cache_path.is_file() and (removed_jobs or deleted_pids):
+        new_cache: dict[str, Any] = {}
+        changed = False
+        for ck, entry in cache_data.items():
+            if not isinstance(entry, dict):
+                changed = True
+                continue
+            jid = str(entry.get("job_id") or "")
+            if jid in removed_jobs or (re.fullmatch(r"[0-9a-f]{12}", jid) and not (jobs_dir / jid).is_dir()):
+                changed = True
+                continue
+            epid = str(entry.get("project_id") or "")
+            if epid in deleted_pids:
+                owners = job_owners.get(jid) or []
+                if owners:
+                    updated = dict(entry)
+                    updated["project_id"] = owners[0]
+                    new_cache[ck] = updated
+                else:
+                    updated = dict(entry)
+                    updated["project_id"] = None
+                    new_cache[ck] = updated
+                changed = True
+            else:
+                new_cache[ck] = entry
+        if changed:
+            _write_json_atomic(cache_path, new_cache)
+
+    if deleted_pids:
+        links_path = data_dir / "gcode_links.json"
+        if links_path.is_file():
+            def _prune_links():
+                links = _read_json(links_path, {})
+                if not isinstance(links, dict):
+                    return
+                kept_links = {k: v for k, v in links.items() if v not in deleted_pids}
+                if len(kept_links) != len(links):
+                    _write_json_atomic(links_path, kept_links)
+
+            _with_lock(data_dir / "gcode_links.lock", _prune_links)
 
 
-def save_project_recipe(name: str, settings: dict[str, Any], items: list[dict[str, Any]]) -> str:
+def _gc_projects_and_blobs(
+    data_dir: Path,
+    deleted_pids: set[str] | None = None,
+    candidate_job_ids: set[str] | None = None,
+) -> None:
+    proj_dir = data_dir / "projects"
+    removed_pids: set[str] = set(deleted_pids or set())
+    cand_jobs: set[str] = set(candidate_job_ids or set())
+
+    if proj_dir.is_dir():
+        files = sorted(proj_dir.glob("*.json"), key=lambda p: p.stat().st_mtime, reverse=True)
+        max_p = getattr(_cfg, "PROJECTS_MAX", 100)
+        queue_items = _read_json(data_dir / "print_queue.json", [])
+        pinned = {it.get("project_id") for it in queue_items if isinstance(it, dict) and it.get("project_id")}
+
+        kept = []
+        for f in files:
+            pid = f.stem
+            if len(kept) < max_p or pid in pinned:
+                kept.append(f)
+            else:
+                doc = _read_json(f, {})
+                removed_pids.add(pid)
+                cand_jobs.update(_extract_valid_job_ids(doc))
+                f.unlink(missing_ok=True)
+
+        used_blobs: set[str] = set()
+        for f in kept:
+            doc = _read_json(f, {})
+            for it in doc.get("items") or []:
+                if isinstance(it, dict) and it.get("blob_sha"):
+                    used_blobs.add(it["blob_sha"])
+
+        blobs_dir = data_dir / "blobs"
+        if blobs_dir.is_dir():
+            for bf in blobs_dir.iterdir():
+                if bf.is_file() and re.fullmatch(r"[0-9a-f]{64}", bf.name) and bf.name not in used_blobs:
+                    bf.unlink(missing_ok=True)
+
+    if removed_pids or cand_jobs:
+        _cleanup_jobs_and_links(data_dir, removed_pids, cand_jobs)
+
+
+def save_project_recipe(
+    name: str,
+    settings: dict[str, Any],
+    items: list[dict[str, Any]],
+    job_id: str | None = None,
+) -> str:
     data_dir = resolve_data_dir()
     proj_dir = data_dir / "projects"
     proj_dir.mkdir(parents=True, exist_ok=True)
     pid = uuid.uuid4().hex[:12]
+    job_ids = [job_id] if (isinstance(job_id, str) and re.fullmatch(r"[0-9a-f]{12}", job_id)) else []
     doc = {
         "id": pid,
         "name": name,
         "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
         "settings": settings,
         "items": items,
+        "job_ids": job_ids,
     }
 
     def _op():
@@ -196,8 +318,10 @@ def api_delete_project(project_id: str):
         return JSONResponse({"status": "not_found"}, status_code=404)
 
     def _op():
+        doc = _read_json(p, {})
+        cand_jobs = _extract_valid_job_ids(doc)
         p.unlink(missing_ok=True)
-        _gc_projects_and_blobs(data_dir)
+        _gc_projects_and_blobs(data_dir, deleted_pids={project_id}, candidate_job_ids=cand_jobs)
 
     _with_lock(data_dir / "projects.lock", _op)
     return {"status": "ok"}

@@ -322,5 +322,16 @@
   "btn_queue_all_plates_count": "Wyślij wszystkie stoły do kolejki ({count}/{total})",
   "btn_queue_all_plates_done": "✓ Wszystkie stoły dodane do kolejki",
   "status_queueing_plate_progress": "Wysyłanie stołu {cur}/{total} do kolejki…",
-  "status_queued_all_plates": "Dodano {count} stołów do kolejki wydruków!"
+  "status_queued_all_plates": "Dodano {count} stołów do kolejki wydruków!",
+  "slice_stage_orient": "Auto-orientacja modelu…",
+  "slice_stage_arrange": "Rozkładanie modeli na stole…",
+  "slice_stage_load": "Wczytywanie geometrii…",
+  "slice_stage_support": "Generowanie podpór…",
+  "slice_stage_infill": "Generowanie wypełnienia…",
+  "slice_stage_layers": "Generowanie warstw…",
+  "slice_stage_export": "Zapisywanie G-code…",
+  "disk_warn_orclipper": "Kończy się miejsce na dysku serwera Orclipper: wolne {free} ({pct}% z {total}).",
+  "disk_crit_orclipper": "Krytycznie mało miejsca na dysku serwera Orclipper: wolne {free} ({pct}% z {total}) — usuń stare projekty!",
+  "disk_warn_printer": "Kończy się miejsce w pamięci drukarki: wolne {free} ({pct}% z {total}).",
+  "disk_crit_printer": "Krytycznie mało miejsca w pamięci drukarki: wolne {free} ({pct}% z {total}) — usuń stare pliki G-code!"
 }

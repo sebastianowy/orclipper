@@ -26,15 +26,32 @@ async function _orclipperFetchSlice(url, opts) {
     progWrap.style.display = 'block';
     if (stBox) stBox.style.display = 'none';
   }
+  const STAGE_FALLBACK_EN = {
+    slice_stage_orient: 'Auto-orienting model…',
+    slice_stage_arrange: 'Arranging models on plate…',
+    slice_stage_load: 'Loading geometry…',
+    slice_stage_support: 'Generating supports…',
+    slice_stage_infill: 'Generating infill…',
+    slice_stage_layers: 'Slicing layers…',
+    slice_stage_export: 'Exporting G-code…',
+  };
+  const translateStage = (rawStage) => {
+    if (!rawStage) return '';
+    if (rawStage.startsWith('slice_stage_')) {
+      return (window.t ? window.t(rawStage) : '') || STAGE_FALLBACK_EN[rawStage] || rawStage;
+    }
+    return rawStage;
+  };
   const updateTimer = () => {
     const elapsed = fmtElapsed(Date.now() - startedAt);
+    const stageText = translateStage(lastStage);
     if (progWrap) {
       if (progTime) progTime.textContent = elapsed;
-      if (progText) progText.textContent = lastStage || (window.t ? window.t('status_slicing') : 'Cięcie…');
+      if (progText) progText.textContent = stageText || (window.t ? window.t('status_slicing') : 'Slicing…');
       return;
     }
-    const base = window.t ? window.t('status_slicing_elapsed', { elapsed }) : `Cięcie… ${elapsed}`;
-    const msg = lastStage ? `${base} — ${lastStage}` : base;
+    const base = window.t ? window.t('status_slicing_elapsed', { elapsed }) : `Slicing… ${elapsed}`;
+    const msg = stageText ? `${base} — ${stageText}` : base;
     if (typeof setStatus === 'function') {
       setStatus('info', msg);
     } else if (window.setStatus) {

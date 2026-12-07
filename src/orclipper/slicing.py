@@ -34,19 +34,19 @@ def _extract_orca_stage(line: str) -> str:
     if not low:
         return ""
     if any(k in low for k in ("overhang, bottom, bothull", "unprintability", "orientation:", "best:", "auto-orient", "orienting")):
-        return "Auto-orientacja modelu…"
+        return "slice_stage_orient"
     if "arrang" in low:
-        return "Rozkładanie modeli na stole…"
+        return "slice_stage_arrange"
     if any(k in low for k in ("load_model", "loading ", "import", "reading stl", "read_stl", ".stl", ".3mf")):
-        return "Wczytywanie geometrii…"
+        return "slice_stage_load"
     if any(k in low for k in ("tree support", "support", "generating support")):
-        return "Generowanie podpór…"
+        return "slice_stage_support"
     if any(k in low for k in ("infill", "fill_surfaces", "sparse")):
-        return "Generowanie wypełnienia…"
+        return "slice_stage_infill"
     if any(k in low for k in ("perimeter", "slicing", "slice_mesh", "layer ", "layers")):
-        return "Generowanie warstw…"
+        return "slice_stage_layers"
     if any(k in low for k in ("export", "gcode", "toolpath", "writing ", "flush")):
-        return "Zapisywanie G-code…"
+        return "slice_stage_export"
     return ""
 
 
@@ -735,6 +735,7 @@ async def slice_model(
                             "brim_width": float(brim_width),
                         },
                         items=recipe_items,
+                        job_id=job_id,
                     )
                     if project_id:
                         for _pl in plates:

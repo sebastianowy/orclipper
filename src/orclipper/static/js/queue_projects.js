@@ -232,6 +232,7 @@
         delBtn.addEventListener("click", async () => {
           await fetch(`/api/projects/${encodeURIComponent(it.id)}`, { method: "DELETE" });
           refreshProjects();
+          refreshStorageStatus(true);
         });
 
         acts.append(loadBtn, delBtn);
@@ -249,5 +250,70 @@
   });
   pCloseBtn?.addEventListener("click", () => pModal?.classList.remove("open"));
   pModal?.addEventListener("click", (e) => { if (e.target === pModal) pModal.classList.remove("open"); });
+
+
+  // --- Low disk space monitor (Orclipper host & printer) ---
+  const diskBanner = document.getElementById("diskWarnBanner");
+
+  function fmtFreeSpace(stats) {
+    if (!stats) return "";
+    const mb = Number(stats.free_mb || 0);
+    return mb < 1024 ? `${Math.round(mb)} MB` : `${Number(stats.free_gb || 0).toFixed(2)} GB`;
+  }
+
+  async function refreshStorageStatus(force = false) {
+    if (!diskBanner) return;
+    try {
+      const url = force ? "/api/system/storage?force=1" : "/api/system/storage";
+      const r = await fetch(url);
+      if (!r.ok) return;
+      const d = await r.json();
+      const lines = [];
+      let hasCrit = false;
+
+      const targets = [
+        { key: "orclipper", stats: d.orclipper },
+        { key: "printer", stats: d.printer },
+      ];
+      for (const item of targets) {
+        const st = item.stats;
+        if (!st || (st.level !== "warn" && st.level !== "crit")) continue;
+        if (st.level === "crit") hasCrit = true;
+        const tKey = `disk_${st.level}_${item.key}`;
+        const freeStr = fmtFreeSpace(st);
+        const pctStr = String(st.free_pct ?? 0);
+        const totalStr = `${Number(st.total_gb || 0).toFixed(1)} GB`;
+        const fallback = item.key === "printer"
+          ? `Low disk space on printer: ${freeStr} free (${pctStr}% of ${totalStr}).`
+          : `Low disk space on Orclipper host: ${freeStr} free (${pctStr}% of ${totalStr}).`;
+        const msg = window.t
+          ? window.t(tKey, { free: freeStr, pct: pctStr, total: totalStr })
+          : fallback;
+        lines.push(`${st.level === "crit" ? "⛔" : "⚠"} ${msg}`);
+      }
+
+      if (!lines.length) {
+        diskBanner.style.display = "none";
+        diskBanner.innerHTML = "";
+        diskBanner.classList.remove("crit");
+        return;
+      }
+
+      diskBanner.classList.toggle("crit", hasCrit);
+      diskBanner.innerHTML = "";
+      lines.forEach((ln) => {
+        const row = document.createElement("div");
+        row.textContent = ln;
+        diskBanner.appendChild(row);
+      });
+      diskBanner.style.display = "flex";
+    } catch {
+      // Ignore transient network errors
+    }
+  }
+
+  window.orclipperRefreshStorage = refreshStorageStatus;
+  refreshStorageStatus(false);
+  setInterval(() => refreshStorageStatus(false), 60000);
 
 })();

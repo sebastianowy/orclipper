@@ -1,3 +1,4 @@
+import time
 import configparser
 import os
 import posixpath
@@ -1395,3 +1396,93 @@ def api_printer_gcode_raw(filename: str = Query(...)):
         return Response(content=r.content, media_type="text/plain; charset=utf-8")
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+_STORAGE_CACHE: dict[str, object] = {"ts": 0.0, "data": None}
+
+
+def _eval_disk_stats(total: int, used: int, free: int) -> dict:
+    from . import config as _cfg
+
+    warn_mb = getattr(_cfg, "DISK_WARN_FREE_MB", 1024)
+    crit_mb = getattr(_cfg, "DISK_CRIT_FREE_MB", 300)
+    warn_pct = getattr(_cfg, "DISK_WARN_FREE_PCT", 10.0)
+
+    free_mb = round(free / (1024 * 1024), 1)
+    total_gb = round(total / (1024 * 1024 * 1024), 2)
+    free_gb = round(free / (1024 * 1024 * 1024), 2)
+    free_pct = round((free / total) * 100.0, 1) if total > 0 else 0.0
+
+    if free_mb < crit_mb or (free_pct < 3.0 and free_mb < 1024):
+        level = "crit"
+    elif free_mb < warn_mb or (free_pct < warn_pct and free_mb < 5120):
+        level = "warn"
+    else:
+        level = "ok"
+
+    return {
+        "total_bytes": int(total),
+        "used_bytes": int(used),
+        "free_bytes": int(free),
+        "total_gb": total_gb,
+        "free_gb": free_gb,
+        "free_mb": free_mb,
+        "free_pct": free_pct,
+        "level": level,
+    }
+
+
+@router.get("/api/system/storage")
+def api_system_storage(force: int = Query(0)):
+    from . import config as _cfg
+    from .projects_queue import resolve_data_dir
+
+    now = time.monotonic()
+    cached = _STORAGE_CACHE.get("data")
+    if not force and cached is not None and (now - float(_STORAGE_CACHE.get("ts") or 0.0)) < 30.0:
+        return cached
+
+    host_stats = None
+    paths_to_check = [resolve_data_dir(), JOBS_DIR]
+    best_usage = None
+    for p in paths_to_check:
+        try:
+            u = shutil.disk_usage(p)
+            if best_usage is None or u.free < best_usage.free:
+                best_usage = u
+        except OSError:
+            pass
+    if best_usage is not None:
+        host_stats = _eval_disk_stats(best_usage.total, best_usage.used, best_usage.free)
+
+    printer_stats = None
+    if MOONRAKER_URL:
+        try:
+            r = requests.get(
+                f"{MOONRAKER_URL}/server/files/directory",
+                params={"path": "gcodes"},
+                timeout=3,
+            )
+            if r.ok:
+                du = (r.json().get("result") or {}).get("disk_usage")
+                if isinstance(du, dict) and du.get("total"):
+                    printer_stats = _eval_disk_stats(
+                        int(du["total"]),
+                        int(du.get("used") or 0),
+                        int(du.get("free") or 0),
+                    )
+        except Exception:
+            printer_stats = None
+
+    payload = {
+        "orclipper": host_stats,
+        "printer": printer_stats,
+        "thresholds": {
+            "warn_mb": getattr(_cfg, "DISK_WARN_FREE_MB", 1024),
+            "crit_mb": getattr(_cfg, "DISK_CRIT_FREE_MB", 300),
+            "warn_pct": getattr(_cfg, "DISK_WARN_FREE_PCT", 10.0),
+        },
+    }
+    _STORAGE_CACHE["ts"] = now
+    _STORAGE_CACHE["data"] = payload
+    return payload

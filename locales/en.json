@@ -322,5 +322,16 @@
   "btn_queue_all_plates_count": "Send all plates to queue ({count}/{total})",
   "btn_queue_all_plates_done": "✓ All plates added to queue",
   "status_queueing_plate_progress": "Sending plate {cur}/{total} to queue…",
-  "status_queued_all_plates": "Added {count} plates to print queue!"
+  "status_queued_all_plates": "Added {count} plates to print queue!",
+  "slice_stage_orient": "Auto-orienting model…",
+  "slice_stage_arrange": "Arranging models on plate…",
+  "slice_stage_load": "Loading geometry…",
+  "slice_stage_support": "Generating supports…",
+  "slice_stage_infill": "Generating infill…",
+  "slice_stage_layers": "Slicing layers…",
+  "slice_stage_export": "Exporting G-code…",
+  "disk_warn_orclipper": "Low disk space on Orclipper host: {free} free ({pct}% of {total}).",
+  "disk_crit_orclipper": "Critically low disk space on Orclipper host: {free} free ({pct}% of {total}) — delete old projects!",
+  "disk_warn_printer": "Low storage space on printer: {free} free ({pct}% of {total}).",
+  "disk_crit_printer": "Critically low storage space on printer: {free} free ({pct}% of {total}) — delete old G-code files!"
 }

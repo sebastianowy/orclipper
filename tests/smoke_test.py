@@ -251,6 +251,69 @@ class OrclipperSmokeTests(unittest.TestCase):
             self.assertEqual(rg.status_code, 200)
             self.assertIn("T1", rg.text)
 
+    def test_07_storage_stages_and_project_job_gc(self):
+        import json as _json
+        import shutil as _shutil
+        from orclipper import config as _cfg
+        from orclipper.projects_queue import save_project_recipe
+        from orclipper.slicing import _extract_orca_stage
+
+        # 1. Stage tokens should be i18n keys
+        self.assertEqual(_extract_orca_stage("overhang, bottom, bothull, unprintability"), "slice_stage_orient")
+        self.assertEqual(_extract_orca_stage("Generating tree support"), "slice_stage_support")
+        self.assertEqual(_extract_orca_stage("Exporting G-code"), "slice_stage_export")
+        self.assertEqual(_extract_orca_stage("random debug line 123"), "")
+
+        # 2. Storage endpoint returns host disk stats
+        st_res = self.client.get("/api/system/storage?force=1")
+        self.assertEqual(st_res.status_code, 200)
+        st_body = st_res.json()
+        self.assertIn("orclipper", st_body)
+        self.assertIn("level", st_body["orclipper"])
+        self.assertIn(st_body["orclipper"]["level"], ("ok", "warn", "crit"))
+
+        # 3. Reference-counted job deletion on project delete
+        shared_job = "deadbeef1234"
+        job_dir = _cfg.JOBS_DIR / shared_job
+        cache_path = _cfg.JOBS_DIR / "slice_cache.json"
+        orig_cache = cache_path.read_text(encoding="utf-8") if cache_path.is_file() else None
+        pid_a = None
+        pid_b = None
+        try:
+            job_dir.mkdir(parents=True, exist_ok=True)
+            (job_dir / "part.gcode").write_text("; test gcode\n", encoding="utf-8")
+
+            pid_a = save_project_recipe("test_ref_a", {"slot": 0}, [], job_id=shared_job)
+            pid_b = save_project_recipe("test_ref_b", {"slot": 0}, [], job_id=shared_job)
+
+            cache_obj = _json.loads(orig_cache) if orig_cache else {}
+            cache_obj["test_cache_key_ref"] = {
+                "job_id": shared_job,
+                "project_id": pid_a,
+                "plates": [{"index": 1, "file": "part.gcode"}],
+            }
+            cache_path.write_text(_json.dumps(cache_obj), encoding="utf-8")
+
+            # Deleting first project must keep the shared job and repoint cache to pid_b
+            r1 = self.client.delete(f"/api/projects/{pid_a}")
+            self.assertEqual(r1.status_code, 200)
+            self.assertTrue(job_dir.is_dir(), "Shared job should remain while another project references it")
+            after_first = _json.loads(cache_path.read_text(encoding="utf-8"))
+            self.assertEqual(after_first["test_cache_key_ref"]["project_id"], pid_b)
+
+            # Deleting last referencing project must remove the job dir and cache entry
+            r2 = self.client.delete(f"/api/projects/{pid_b}")
+            self.assertEqual(r2.status_code, 200)
+            self.assertFalse(job_dir.exists(), "Job directory should be removed once the last referencing project is deleted")
+            after_second = _json.loads(cache_path.read_text(encoding="utf-8"))
+            self.assertNotIn("test_cache_key_ref", after_second)
+        finally:
+            _shutil.rmtree(job_dir, ignore_errors=True)
+            if orig_cache is None:
+                cache_path.unlink(missing_ok=True)
+            else:
+                cache_path.write_text(orig_cache, encoding="utf-8")
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

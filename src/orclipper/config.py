@@ -56,3 +56,7 @@ SCAD_HISTORY_MAX = 200
 DATA_DIR = Path(os.getenv("DATA_DIR", "/data"))
 SCAD_HISTORY_FILE = Path(os.getenv("SCAD_HISTORY_FILE", str(DATA_DIR / "scad_history.json")))
 PROJECTS_MAX = 100
+
+DISK_WARN_FREE_MB = int(os.getenv("DISK_WARN_FREE_MB", "1024"))
+DISK_CRIT_FREE_MB = int(os.getenv("DISK_CRIT_FREE_MB", "300"))
+DISK_WARN_FREE_PCT = float(os.getenv("DISK_WARN_FREE_PCT", "10"))
