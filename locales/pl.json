@@ -368,5 +368,10 @@
   "push_hint_https": "Otwórz Orclippera przez HTTPS, aby włączyć powiadomienia Push.",
   "push_hint_ios_pwa": "Na iPhone: kliknij Udostępnij → Do ekranu początkowego, a następnie otwórz Orclippera z ikony na ekranie głównym.",
   "push_test_sent": "Wysłano powiadomienie testowe!",
-  "push_test_failed": "Nie udało się dostarczyć powiadomienia testowego."
+  "push_test_failed": "Nie udało się dostarczyć powiadomienia testowego.",
+  "dialog_confirm_title": "Potwierdzenie",
+  "dialog_alert_title": "Informacja",
+  "dialog_prompt_title": "Wprowadź wartość",
+  "btn_ok": "OK",
+  "btn_delete": "Usuń"
 }

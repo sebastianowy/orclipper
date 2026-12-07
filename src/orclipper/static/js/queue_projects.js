@@ -179,7 +179,7 @@
         delBtn.textContent = "✕";
         delBtn.addEventListener("click", async () => {
           const qMsg = window.t ? window.t("confirm_delete_queue", { file: it.filename || it.id }) : `Usunąć "${it.filename || it.id}" z kolejki?`;
-          if (!window.confirm(qMsg)) return;
+          if (!(await window.uiConfirm(qMsg, { danger: true, okText: tr("btn_delete", "Usuń") }))) return;
           const dr = await fetch(`/api/queue/${encodeURIComponent(it.id)}`, { method: "DELETE" });
           if (dr.ok) {
             card.remove();
@@ -286,7 +286,7 @@
           const msg = window.t
             ? window.t("confirm_delete_project", { name: it.name })
             : `Usunąć projekt "${it.name}"?`;
-          if (!window.confirm(msg)) return;
+          if (!(await window.uiConfirm(msg, { danger: true, okText: tr("btn_delete", "Usuń") }))) return;
           const r = await fetch(`/api/projects/${encodeURIComponent(it.id)}`, { method: "DELETE" });
           if (r.ok) {
             card.remove();

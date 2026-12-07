@@ -539,6 +539,18 @@
     </div>
   </div>
 
+  <div id="uiDialogModal" class="modal-bg" style="z-index:120;">
+    <div class="modal ui-dialog-modal" style="max-width:380px;">
+      <h3 id="uiDialogTitle" style="margin:0 0 8px;"></h3>
+      <div id="uiDialogMsg" class="ui-dialog-msg"></div>
+      <input type="text" id="uiDialogInput" style="display:none;margin-top:10px;" autocomplete="off">
+      <div class="actions" style="margin-top:14px;">
+        <button type="button" id="uiDialogCancelBtn" class="btn-secondary"></button>
+        <button type="button" id="uiDialogOkBtn" class="btn-primary"></button>
+      </div>
+    </div>
+  </div>
+
   <div id="actionConfirmModal" class="modal-bg" style="z-index:85;">
     <div class="modal" style="max-width:360px;">
       <h3 id="actionConfirmTitle" data-i18n="confirm_action_title">Potwierdź akcję</h3>
@@ -612,6 +624,7 @@
   </div>
 
   <script src="/static/js/i18n.js?v=__ASSET_V__"></script>
+  <script src="/static/js/ui_dialog.js?v=__ASSET_V__"></script>
   <script src="/static/js/slots.js?v=__ASSET_V__"></script>
   <script src="/static/js/scad_tools.js?v=__ASSET_V__"></script>
   <script src="/static/js/queue_projects.js?v=__ASSET_V__"></script>

@@ -544,3 +544,6 @@ select, input, textarea {
     font-size: 16px;
   }
 }
+
+/* Unified UI dialog modal (confirm / alert / prompt) */
+.ui-dialog-msg { font-size: 14px; line-height: 1.45; color: #e5e5ea; white-space: pre-line; word-break: break-word; }

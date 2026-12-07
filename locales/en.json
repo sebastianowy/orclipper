@@ -368,5 +368,10 @@
   "push_hint_https": "Open Orclipper over HTTPS to enable Web Push notifications.",
   "push_hint_ios_pwa": "On iPhone: tap Share → Add to Home Screen, then open Orclipper from the Home Screen icon.",
   "push_test_sent": "Test notification sent!",
-  "push_test_failed": "Failed to deliver test notification."
+  "push_test_failed": "Failed to deliver test notification.",
+  "dialog_confirm_title": "Confirmation",
+  "dialog_alert_title": "Notice",
+  "dialog_prompt_title": "Enter value",
+  "btn_ok": "OK",
+  "btn_delete": "Delete"
 }
