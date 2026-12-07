@@ -340,5 +340,15 @@
   "btn_fullscreen": "⛶ Fullscreen",
   "btn_exit_fullscreen": "✕ Exit fullscreen",
   "confirm_delete_project": "Delete project \"{name}\"?",
-  "confirm_delete_queue": "Remove \"{file}\" from print queue?"
+  "confirm_delete_queue": "Remove \"{file}\" from print queue?",
+  "printer_progress_3d": "🧊 3D View",
+  "progress3d_title": "3D Print Progress",
+  "progress3d_loading": "Loading G-code…",
+  "progress3d_anim_pause": "⏸ Pause animation",
+  "progress3d_anim_play": "▶ Animate progress",
+  "progress3d_legend_done": "Printed",
+  "progress3d_legend_left": "Remaining (outline)",
+  "progress3d_close": "Close",
+  "progress3d_layer": "Layer",
+  "progress3d_no_gcode": "Failed to load G-code for this print."
 }

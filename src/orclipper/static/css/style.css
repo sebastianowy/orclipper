@@ -342,3 +342,21 @@ button:disabled { opacity: 0.5; cursor: not-allowed; }
 .scad-tok-kw { color: #cba6f7; font-weight: 600; }
 .scad-tok-fn { color: #89b4fa; }
 .scad-tok-num { color: #fab387; }
+
+/* 3D print progress button and modal */
+.p-job-track-clickable { cursor: pointer; transition: filter .15s; }
+.p-job-track-clickable:hover { filter: brightness(1.18); }
+.p-btn-3d { background: rgba(56, 189, 248, 0.16) !important; color: #7dd3fc !important; border-color: rgba(56, 189, 248, 0.4) !important; }
+.p-btn-3d:hover { background: rgba(56, 189, 248, 0.26) !important; }
+.p3d-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 10px; margin-bottom: 10px; }
+.p3d-file { font-size: 12px; color: #aeaeb2; margin-top: 2px; word-break: break-word; }
+.p3d-badge { font-size: 12px; font-weight: 700; color: #7dd3fc; background: rgba(56, 189, 248, 0.14); border: 1px solid rgba(56, 189, 248, 0.35); border-radius: 999px; padding: 4px 10px; white-space: nowrap; }
+.p3d-stage { position: relative; border: 1px solid #2c2c34; border-radius: 12px; overflow: hidden; background: #0d0d12; }
+.p3d-status { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background: rgba(13, 13, 18, 0.78); color: #d1d1d6; font-size: 13px; pointer-events: none; }
+.p3d-controls { display: flex; align-items: center; gap: 10px; margin-top: 10px; }
+.p3d-anim-lbl { font-size: 12px; font-weight: 600; color: #e5e5ea; min-width: 46px; text-align: right; font-variant-numeric: tabular-nums; }
+.p3d-legend { display: flex; gap: 16px; margin-top: 8px; font-size: 11px; color: #aeaeb2; }
+.p3d-legend > span { display: inline-flex; align-items: center; gap: 6px; }
+.p3d-dot { display: inline-block; width: 10px; height: 10px; border-radius: 50%; }
+.p3d-dot-done { background: #38bdf8; }
+.p3d-dot-left { background: rgba(142, 142, 147, 0.38); border: 1px solid #8e8e93; }

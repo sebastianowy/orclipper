@@ -74,3 +74,75 @@ async def scad_preview(scad_code: str = Form(...)):
         return Response(content=pathlib.Path(stl_path).read_bytes(), media_type="application/octet-stream")
     finally:
         shutil.rmtree(workdir, ignore_errors=True)
+
+
+@router.get("/camera-stream")
+def camera_stream():
+    from urllib.parse import urlparse
+    from fastapi.responses import Response, StreamingResponse
+
+    if not MOONRAKER_URL:
+        return Response(status_code=503)
+
+    u = urlparse(MOONRAKER_URL)
+    base_host = f"{u.scheme}://{u.hostname}"
+    candidates = []
+    try:
+        r = requests.get(f"{MOONRAKER_URL}/server/webcams/list", timeout=3)
+        if r.ok:
+            for cam in r.json().get("result", {}).get("webcams", []):
+                raw_urls = [
+                    (cam.get("stream_url") or "").strip(),
+                    (cam.get("snapshot_url") or "").strip().replace("action=snapshot", "action=stream"),
+                ]
+                for surl in raw_urls:
+                    if not surl:
+                        continue
+                    if surl.startswith("http"):
+                        candidates.append(surl)
+                    elif surl.startswith("/"):
+                        candidates.extend([
+                            f"{base_host}{surl}",
+                            f"{base_host}:10088{surl}",
+                            f"{base_host}:8080{surl}",
+                        ])
+    except Exception:
+        pass
+
+    candidates.extend([
+        f"{base_host}/webcam/?action=stream",
+        f"{base_host}:10088/webcam/?action=stream",
+        f"{base_host}:8080/?action=stream",
+    ])
+
+    for url in dict.fromkeys(candidates):
+        try:
+            upstream = requests.get(url, stream=True, timeout=(3, 15))
+            ctype = upstream.headers.get("Content-Type", "")
+            if upstream.ok and ("multipart" in ctype.lower() or "mjpeg" in ctype.lower() or "image/" in ctype.lower()):
+                def _iter_mjpeg(resp):
+                    try:
+                        for chunk in resp.iter_content(chunk_size=16384):
+                            if chunk:
+                                yield chunk
+                    except Exception:
+                        pass
+                    finally:
+                        try:
+                            resp.close()
+                        except Exception:
+                            pass
+
+                return StreamingResponse(
+                    _iter_mjpeg(upstream),
+                    media_type=ctype or "multipart/x-mixed-replace; boundary=frame",
+                    headers={
+                        "Cache-Control": "no-store, no-cache, must-revalidate",
+                        "X-Accel-Buffering": "no",
+                    },
+                )
+            upstream.close()
+        except Exception:
+            continue
+
+    return Response(status_code=502)

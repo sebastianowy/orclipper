@@ -10,6 +10,10 @@
   const jobPct = document.getElementById("pJobPct");
   const jobBar = document.getElementById("pJobBar");
   const pauseBtn = document.getElementById("pPauseBtn");
+  const progress3dBtn = document.getElementById("pProgress3dBtn");
+  const jobTrack = document.getElementById("pJobTrack");
+  let currentJobFile = "";
+  let currentJobProgress = 0;
   const resumeBtn = document.getElementById("pResumeBtn");
   const cancelBtn = document.getElementById("pCancelBtn");
   const estopBtn = document.getElementById("pEstopBtn");
@@ -108,6 +112,10 @@
         jobName.textContent = d.filename || "—";
         jobPct.textContent = `${d.progress || 0}%`;
         jobBar.style.width = `${Math.min(100, Math.max(0, d.progress || 0))}%`;
+        currentJobFile = d.filename || "";
+        currentJobProgress = Number(d.progress || 0);
+        if (progress3dBtn) progress3dBtn.style.display = currentJobFile ? "inline-flex" : "none";
+        window.orclipperUpdatePrintProgress3D?.(currentJobProgress, currentJobFile);
       }
       if (jobTransition) {
         const now = Date.now();
@@ -307,16 +315,26 @@
   const liveCamMsg = document.getElementById("liveCamMsg");
   const liveCamRefreshBtn = document.getElementById("liveCamRefreshBtn");
   const liveCamCloseBtn = document.getElementById("liveCamCloseBtn");
+  let liveCamTimer = null;
+  let liveCamUsingStream = true;
 
-  function refreshLiveCam(showLoading = false) {
+  function stopLiveCamTimers() {
+    if (liveCamTimer) {
+      clearInterval(liveCamTimer);
+      liveCamTimer = null;
+    }
+  }
+
+  function refreshLiveCamSnapshot(showLoading) {
     if (!liveCamImg || !liveCamMsg) return;
     if (showLoading) {
       liveCamImg.style.display = "none";
       liveCamMsg.style.display = "block";
-      liveCamMsg.textContent = window.t ? window.t("cam_loading") : "Ładowanie podglądu z kamery...";
+      liveCamMsg.textContent = window.t ? window.t("cam_loading") : "Loading camera preview…";
     }
     const next = new Image();
     next.onload = () => {
+      if (!liveCamModal?.classList.contains("open")) return;
       liveCamImg.src = next.src;
       liveCamMsg.style.display = "none";
       liveCamImg.style.display = "block";
@@ -324,27 +342,62 @@
     next.onerror = () => {
       if (liveCamImg.style.display === "none") {
         liveCamMsg.style.display = "block";
-        liveCamMsg.textContent = window.t ? window.t("cam_no_image") : "Brak obrazu z kamery.";
+        liveCamMsg.textContent = window.t ? window.t("cam_no_image") : "Camera preview unavailable.";
       }
     };
     next.src = "/camera-snapshot?t=" + Date.now();
   }
 
+  function startLiveCamStream() {
+    if (!liveCamImg || !liveCamMsg) return;
+    stopLiveCamTimers();
+    liveCamUsingStream = true;
+    liveCamImg.style.display = "none";
+    liveCamMsg.style.display = "block";
+    liveCamMsg.textContent = window.t ? window.t("cam_loading") : "Loading camera preview…";
+    liveCamImg.onload = () => {
+      if (!liveCamModal?.classList.contains("open")) return;
+      liveCamMsg.style.display = "none";
+      liveCamImg.style.display = "block";
+    };
+    liveCamImg.onerror = () => {
+      if (!liveCamModal?.classList.contains("open")) return;
+      if (liveCamUsingStream) {
+        liveCamUsingStream = false;
+        refreshLiveCamSnapshot(true);
+        stopLiveCamTimers();
+        liveCamTimer = setInterval(() => {
+          if (!document.hidden && liveCamModal.classList.contains("open")) refreshLiveCamSnapshot(false);
+        }, 2000);
+      }
+    };
+    liveCamImg.src = "/camera-stream?t=" + Date.now();
+  }
+
   function closeLiveCam() {
+    stopLiveCamTimers();
+    if (liveCamImg) {
+      liveCamImg.onload = null;
+      liveCamImg.onerror = null;
+      liveCamImg.src = "";
+    }
     liveCamModal?.classList.remove("open");
-    if (camTimer) { clearInterval(camTimer); camTimer = null; }
   }
 
   camToggle?.addEventListener("click", () => {
     if (!liveCamModal) return;
     liveCamModal.classList.add("open");
-    refreshLiveCam(true);
-    if (camTimer) clearInterval(camTimer);
-    camTimer = setInterval(() => {
-      if (!document.hidden && liveCamModal.classList.contains("open")) refreshLiveCam(false);
-    }, 2000);
+    startLiveCamStream();
   });
-  liveCamRefreshBtn?.addEventListener("click", () => refreshLiveCam(true));
+
+  const openCurrentPrint3D = () => {
+    if (!currentJobFile) return;
+    window.orclipperOpenPrintProgress3D?.(currentJobFile, currentJobProgress);
+  };
+  progress3dBtn?.addEventListener("click", openCurrentPrint3D);
+  jobTrack?.addEventListener("click", openCurrentPrint3D);
+
+  liveCamRefreshBtn?.addEventListener("click", () => startLiveCamStream());
   liveCamCloseBtn?.addEventListener("click", closeLiveCam);
   liveCamModal?.addEventListener("click", (e) => { if (e.target === liveCamModal) closeLiveCam(); });
   document.addEventListener("keydown", (e) => {

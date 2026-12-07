@@ -52,10 +52,11 @@
         <span id="pJobName" class="p-job-name"></span>
         <span id="pJobPct" class="p-job-pct">0%</span>
       </div>
-      <div class="p-job-track">
+      <div id="pJobTrack" class="p-job-track p-job-track-clickable">
         <div id="pJobBar" class="p-job-fill"></div>
       </div>
       <div class="p-job-actions">
+        <button type="button" id="pProgress3dBtn" class="p-btn p-btn-job p-btn-3d" style="display:none;" data-i18n="printer_progress_3d">🧊 Podgląd 3D</button>
         <button type="button" id="pPauseBtn" class="p-btn p-btn-job" style="display:none;" data-i18n="printer_pause">Pauza</button>
         <button type="button" id="pResumeBtn" class="p-btn p-btn-job p-btn-resume" style="display:none;" data-i18n="printer_resume">Wznów</button>
         <button type="button" id="pCancelBtn" class="p-btn p-btn-job p-btn-cancel" style="display:none;" data-i18n="printer_cancel">Anuluj</button>
@@ -402,6 +403,34 @@
   <div id="statusBox"></div>
 
   <!-- Modale narzędziowe (tylko akcje niezależne od flow krokowego) -->
+  <div id="printProgressModal" class="modal-bg">
+    <div class="modal" style="max-width:640px;">
+      <div class="p3d-head">
+        <div>
+          <h3 style="margin:0;" data-i18n="progress3d_title">Wizualizacja postępu wydruku</h3>
+          <div id="progress3dFile" class="p3d-file">—</div>
+        </div>
+        <span id="progress3dBadge" class="p3d-badge">0%</span>
+      </div>
+      <div class="p3d-stage">
+        <div id="progress3dCanvas" class="viewer-canvas" style="height:340px;"></div>
+        <div id="progress3dStatus" class="p3d-status" data-i18n="progress3d_loading">Ładowanie G-code…</div>
+      </div>
+      <div class="p3d-controls">
+        <button type="button" id="progress3dAnimBtn" class="btn-secondary" style="width:auto;margin:0;padding:7px 12px;font-size:12px;" data-i18n="progress3d_anim_pause">⏸ Pauza animacji</button>
+        <input type="range" id="progress3dScrub" min="0" max="100" value="0" step="0.5" style="flex:1;">
+        <span id="progress3dAnimLabel" class="p3d-anim-lbl">0%</span>
+      </div>
+      <div class="p3d-legend">
+        <span><i class="p3d-dot p3d-dot-done"></i><span data-i18n="progress3d_legend_done">Wydrukowano</span></span>
+        <span><i class="p3d-dot p3d-dot-left"></i><span data-i18n="progress3d_legend_left">Pozostało (obrys)</span></span>
+      </div>
+      <div class="actions" style="margin-top:12px;">
+        <button type="button" id="progress3dCloseBtn" class="btn-secondary" data-i18n="progress3d_close">Zamknij</button>
+      </div>
+    </div>
+  </div>
+
   <div id="liveCamModal" class="modal-bg">
     <div class="modal" style="max-width:560px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">

@@ -340,5 +340,15 @@
   "btn_fullscreen": "⛶ Pełny ekran",
   "btn_exit_fullscreen": "✕ Zamknij pełny ekran",
   "confirm_delete_project": "Usunąć projekt „{name}”?",
-  "confirm_delete_queue": "Usunąć „{file}” z kolejki wydruków?"
+  "confirm_delete_queue": "Usunąć „{file}” z kolejki wydruków?",
+  "printer_progress_3d": "🧊 Podgląd 3D",
+  "progress3d_title": "Wizualizacja postępu wydruku",
+  "progress3d_loading": "Ładowanie G-code…",
+  "progress3d_anim_pause": "⏸ Pauza animacji",
+  "progress3d_anim_play": "▶ Animuj postęp",
+  "progress3d_legend_done": "Wydrukowano",
+  "progress3d_legend_left": "Pozostało (obrys)",
+  "progress3d_close": "Zamknij",
+  "progress3d_layer": "Warstwa",
+  "progress3d_no_gcode": "Nie udało się wczytać G-code dla tego wydruku."
 }

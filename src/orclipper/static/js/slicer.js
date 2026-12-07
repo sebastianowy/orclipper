@@ -767,6 +767,7 @@ function goToStep(step) {
   currentStep = step;
   updateStepperUI();
   window.scrollTo({ top: 0, behavior: 'smooth' });
+  if (step !== 3 && typeof stopStep3Stream === 'function') stopStep3Stream();
   if (step === 2 && gcodeViewer) {
     requestAnimationFrame(() => gcodeViewer.resize());
   }
@@ -1405,21 +1406,34 @@ const step3ActionsRow = document.getElementById('step3ActionsRow');
 const step3SendOnlyBtn = document.getElementById('step3SendOnlyBtn');
 const step3PrintBtn = document.getElementById('step3PrintBtn');
 
+function stopStep3Stream() {
+  if (!step3CamImg) return;
+  step3CamImg.onload = null;
+  step3CamImg.onerror = null;
+  if (step3CamImg.getAttribute('src')) step3CamImg.src = '';
+}
+
 function loadStep3Snapshot() {
   if (!step3CamImg || !step3CamMsg) return;
+  let tryingStream = true;
   step3CamImg.style.display = 'none';
   step3CamMsg.style.display = 'block';
-  step3CamMsg.textContent = window.t ? window.t('cam_loading') : 'Ładowanie podglądu z kamery...';
+  step3CamMsg.textContent = window.t ? window.t('cam_loading') : 'Loading camera preview…';
   step3CamImg.onload = () => {
     step3CamMsg.style.display = 'none';
     step3CamImg.style.display = 'block';
   };
   step3CamImg.onerror = () => {
+    if (tryingStream) {
+      tryingStream = false;
+      step3CamImg.src = '/camera-snapshot?t=' + Date.now();
+      return;
+    }
     step3CamImg.style.display = 'none';
     step3CamMsg.style.display = 'block';
-    step3CamMsg.textContent = window.t ? window.t('cam_no_image') : 'Brak obrazu z kamery (możesz mimo to uruchomić druk).';
+    step3CamMsg.textContent = window.t ? window.t('cam_no_image') : 'Camera preview unavailable (you can still start the print).';
   };
-  step3CamImg.src = '/camera-snapshot?t=' + Date.now();
+  step3CamImg.src = '/camera-stream?t=' + Date.now();
 }
 step3CamRefreshBtn?.addEventListener('click', loadStep3Snapshot);
 
@@ -2536,4 +2550,254 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
       });
     }
   }
+})();
+
+/* 3d_print_progress_visualizer */
+(() => {
+  const modal = document.getElementById('printProgressModal');
+  const fileEl = document.getElementById('progress3dFile');
+  const badgeEl = document.getElementById('progress3dBadge');
+  const canvasEl = document.getElementById('progress3dCanvas');
+  const statusEl = document.getElementById('progress3dStatus');
+  const animBtn = document.getElementById('progress3dAnimBtn');
+  const scrubEl = document.getElementById('progress3dScrub');
+  const animLbl = document.getElementById('progress3dAnimLabel');
+  const closeBtn = document.getElementById('progress3dCloseBtn');
+  if (!modal || !canvasEl) return;
+
+  const VIEWER_IS_Z_UP = false;
+  const gcodeCache = new Map();
+  let viewer = null;
+  let layerMeshes = [];
+  let activeFile = '';
+  let actualPct = 0;
+  let animRunning = true;
+  let animRaf = null;
+  let animStartMs = 0;
+  let manualPct = null;
+
+  const matPrinted = new THREE.LineBasicMaterial({ color: 0x38bdf8, transparent: false, opacity: 1.0 });
+  const matHead = new THREE.LineBasicMaterial({ color: 0x7ef2a6, transparent: false, opacity: 1.0 });
+  const matGhost = new THREE.LineBasicMaterial({ color: 0x8e8e93, transparent: true, opacity: 0.16, depthWrite: false });
+
+  const tr = (k, fb) => (window.t ? window.t(k) : fb);
+
+  function parseGcodeToLayers(text) {
+    const lines = text.split(/\r?\n/);
+    const totalLines = lines.length;
+    const step = totalLines > 400000 ? Math.ceil(totalLines / 300000) : 1;
+
+    let absXYZ = true;
+    let absE = true;
+    let x = 0, y = 0, z = 0, e = 0;
+    const layerMap = new Map();
+
+    for (let i = 0; i < totalLines; i += 1) {
+      const raw = lines[i];
+      if (!raw || raw[0] === ';') continue;
+      const semi = raw.indexOf(';');
+      const cmd = (semi >= 0 ? raw.slice(0, semi) : raw).trim();
+      if (!cmd) continue;
+
+      if (cmd.startsWith('G90')) { absXYZ = true; continue; }
+      if (cmd.startsWith('G91')) { absXYZ = false; continue; }
+      if (cmd.startsWith('M82')) { absE = true; continue; }
+      if (cmd.startsWith('M83')) { absE = false; continue; }
+      if (cmd.startsWith('G92')) {
+        const me = /E([-+]?\d*\.?\d+)/i.exec(cmd);
+        if (me) e = parseFloat(me[1]);
+        continue;
+      }
+      if (!(cmd.startsWith('G0 ') || cmd.startsWith('G1 ') || cmd.startsWith('G0\t') || cmd.startsWith('G1\t'))) continue;
+
+      let nx = x, ny = y, nz = z, ne = e;
+      let hasMove = false;
+      let hasE = false;
+      const parts = cmd.split(/\s+/);
+      for (let p = 1; p < parts.length; p += 1) {
+        const tok = parts[p];
+        const code = tok[0]?.toUpperCase();
+        const val = parseFloat(tok.slice(1));
+        if (!Number.isFinite(val)) continue;
+        if (code === 'X') { nx = absXYZ ? val : x + val; hasMove = true; }
+        else if (code === 'Y') { ny = absXYZ ? val : y + val; hasMove = true; }
+        else if (code === 'Z') { nz = absXYZ ? val : z + val; hasMove = true; }
+        else if (code === 'E') { ne = absE ? val : e + val; hasE = true; }
+      }
+
+      const extruding = hasE && (ne > e + 1e-6) && hasMove;
+      if (extruding && (step === 1 || (i % step === 0))) {
+        const zKey = Math.round(nz * 20) / 20;
+        let arr = layerMap.get(zKey);
+        if (!arr) {
+          arr = [];
+          layerMap.set(zKey, arr);
+        }
+        arr.push(x, y, z, nx, ny, nz);
+      }
+      x = nx; y = ny; z = nz; e = ne;
+    }
+
+    const sortedKeys = [...layerMap.keys()].sort((a, b) => a - b);
+    const group = new THREE.Group();
+    const meshes = [];
+    for (const zk of sortedKeys) {
+      const coords = layerMap.get(zk);
+      if (!coords || coords.length < 6) continue;
+      const geom = new THREE.BufferGeometry();
+      geom.setAttribute('position', new THREE.Float32BufferAttribute(coords, 3));
+      const segs = new THREE.LineSegments(geom, matGhost);
+      group.add(segs);
+      meshes.push(segs);
+    }
+    if (!VIEWER_IS_Z_UP) {
+      group.rotation.x = -Math.PI / 2;
+    }
+    return { group, meshes };
+  }
+
+  function applyVisualPct(pct) {
+    const clamped = Math.max(0, Math.min(100, Number(pct) || 0));
+    const total = layerMeshes.length;
+    if (total > 0) {
+      const doneCount = Math.round((clamped / 100) * total);
+      for (let i = 0; i < total; i += 1) {
+        if (i < doneCount - 1) layerMeshes[i].material = matPrinted;
+        else if (i === doneCount - 1 && doneCount > 0) layerMeshes[i].material = matHead;
+        else layerMeshes[i].material = matGhost;
+      }
+    }
+    if (scrubEl && document.activeElement !== scrubEl) scrubEl.value = String(clamped.toFixed(1));
+    if (animLbl) animLbl.textContent = `${Math.round(clamped)}%`;
+    if (badgeEl) {
+      const curL = total > 0 ? Math.round((actualPct / 100) * total) : 0;
+      const layerTxt = total > 0 ? ` · ${tr('progress3d_layer', 'Warstwa')} ${curL}/${total}` : '';
+      badgeEl.textContent = `${Math.round(actualPct)}%${layerTxt}`;
+    }
+  }
+
+  function updateAnimBtnText() {
+    if (!animBtn) return;
+    animBtn.textContent = animRunning
+      ? tr('progress3d_anim_pause', '⏸ Pauza animacji')
+      : tr('progress3d_anim_play', '▶ Animuj postęp');
+  }
+
+  function stopAnim() {
+    if (animRaf) {
+      cancelAnimationFrame(animRaf);
+      animRaf = null;
+    }
+  }
+
+  function tickAnim(ts) {
+    if (!modal.classList.contains('open')) {
+      stopAnim();
+      return;
+    }
+    if (!animRunning) {
+      applyVisualPct(manualPct !== null ? manualPct : actualPct);
+      animRaf = null;
+      return;
+    }
+    if (!animStartMs) animStartMs = ts;
+    const target = Math.max(1, Math.min(100, actualPct));
+    const sweepMs = 3200;
+    const holdMs = 1100;
+    const cycle = (ts - animStartMs) % (sweepMs + holdMs);
+    const pct = cycle <= sweepMs ? (cycle / sweepMs) * target : target;
+    applyVisualPct(pct);
+    animRaf = requestAnimationFrame(tickAnim);
+  }
+
+  function startAnim() {
+    stopAnim();
+    animStartMs = 0;
+    if (animRunning && layerMeshes.length > 0) {
+      animRaf = requestAnimationFrame(tickAnim);
+    } else {
+      applyVisualPct(manualPct !== null ? manualPct : actualPct);
+    }
+  }
+
+  function closeModal() {
+    stopAnim();
+    modal.classList.remove('open');
+  }
+
+  animBtn?.addEventListener('click', () => {
+    animRunning = !animRunning;
+    if (animRunning) manualPct = null;
+    updateAnimBtnText();
+    startAnim();
+  });
+
+  scrubEl?.addEventListener('input', () => {
+    animRunning = false;
+    manualPct = parseFloat(scrubEl.value) || 0;
+    updateAnimBtnText();
+    stopAnim();
+    applyVisualPct(manualPct);
+  });
+
+  closeBtn?.addEventListener('click', closeModal);
+  modal.addEventListener('click', (e) => { if (e.target === modal) closeModal(); });
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && modal.classList.contains('open')) closeModal();
+  });
+
+  window.orclipperUpdatePrintProgress3D = (pct, filename) => {
+    if (filename && activeFile && filename !== activeFile) return;
+    actualPct = Math.max(0, Math.min(100, Number(pct) || 0));
+    if (modal.classList.contains('open') && !animRunning && manualPct === null) {
+      applyVisualPct(actualPct);
+    }
+  };
+
+  window.orclipperOpenPrintProgress3D = async (filename, pct) => {
+    if (!filename) return;
+    activeFile = filename;
+    actualPct = Math.max(0, Math.min(100, Number(pct) || 0));
+    manualPct = null;
+    animRunning = true;
+    updateAnimBtnText();
+
+    if (fileEl) fileEl.textContent = filename;
+    if (badgeEl) badgeEl.textContent = `${Math.round(actualPct)}%`;
+    if (statusEl) {
+      statusEl.textContent = tr('progress3d_loading', 'Ładowanie G-code…');
+      statusEl.style.display = 'flex';
+    }
+    modal.classList.add('open');
+
+    if (!viewer) viewer = createViewer(canvasEl);
+    requestAnimationFrame(() => viewer.resize());
+
+    try {
+      let parsed = gcodeCache.get(filename);
+      if (!parsed) {
+        const res = await fetch(`/api/printer/gcodes/raw?filename=${encodeURIComponent(filename)}`);
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        const gcodeText = await res.text();
+        parsed = parseGcodeToLayers(gcodeText);
+        if (gcodeCache.size > 3) {
+          const firstKey = gcodeCache.keys().next().value;
+          gcodeCache.delete(firstKey);
+        }
+        gcodeCache.set(filename, parsed);
+      }
+      if (!modal.classList.contains('open') || activeFile !== filename) return;
+      layerMeshes = parsed.meshes;
+      viewer.clear();
+      viewer.fitObject(parsed.group);
+      if (statusEl) statusEl.style.display = 'none';
+      applyVisualPct(actualPct);
+      startAnim();
+    } catch (err) {
+      if (statusEl) {
+        statusEl.textContent = tr('progress3d_no_gcode', 'Nie udało się wczytać G-code dla tego wydruku.');
+        statusEl.style.display = 'flex';
+      }
+    }
+  };
 })();
