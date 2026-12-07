@@ -1,3 +1,4 @@
+import unicodedata
 import datetime
 import fcntl
 import hashlib
@@ -122,11 +123,17 @@ def save_project_recipe(name: str, settings: dict[str, Any], items: list[dict[st
     return pid
 
 
+def _ascii_filename(name: str) -> str:
+    norm = unicodedata.normalize("NFKD", name)
+    return norm.encode("ascii", "ignore").decode("ascii")
+
+
 def link_gcode_project(gcode_name: str, project_id: str) -> None:
     clean = os.path.basename((gcode_name or "").strip())
     pid = (project_id or "").strip()
     if not clean or not re.fullmatch(r"[0-9a-f]{12}", pid):
         return
+    ascii_clean = _ascii_filename(clean)
     data_dir = resolve_data_dir()
     links_path = data_dir / "gcode_links.json"
 
@@ -135,6 +142,8 @@ def link_gcode_project(gcode_name: str, project_id: str) -> None:
         if not isinstance(links, dict):
             links = {}
         links[clean] = pid
+        if ascii_clean and ascii_clean != clean:
+            links[ascii_clean] = pid
         if len(links) > 500:
             for k in list(links.keys())[:-500]:
                 links.pop(k, None)

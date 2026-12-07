@@ -16,7 +16,7 @@ from .config import JOBS_DIR, MACHINE_PROFILE, ORCA_CONFIG_DIR, ORCA_SLICER_BIN,
 from .jobs import cleanup_old_jobs, _nat_key, parse_gcode_stats
 from .model_utils import compile_scad_to_stl, convert_3mf_to_stl_bytes, transform_stl_file
 from .profiles import _resolve_filament_path, fetch_slots_info
-from .projects_queue import save_project_recipe, store_blob
+from .projects_queue import link_gcode_project, save_project_recipe, store_blob
 
 router = APIRouter()
 
@@ -515,6 +515,10 @@ async def slice_model(
                         },
                         items=recipe_items,
                     )
+                    if project_id:
+                        for _pl in plates:
+                            if _pl.get("file"):
+                                link_gcode_project(_pl["file"], project_id)
                 except Exception as _pe:
                     print(f"[PROJECT_SAVE_WARN] {_pe}", flush=True)
 

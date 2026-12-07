@@ -1726,6 +1726,7 @@ sliceForm.addEventListener('submit', async (e) => {
     activeArtifact = {
       source: 'sliced',
       job_id: data.job_id,
+      project_id: data.project_id || null,
       file: data.file,
       plates: data.plates,
       activePlateIndex: 1,
