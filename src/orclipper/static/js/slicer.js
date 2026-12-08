@@ -2647,8 +2647,15 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
     const origDesc = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value');
     if (origDesc && origDesc.set) {
       Object.defineProperty(ta, 'value', {
+        configurable: true,
         get() { return origDesc.get.call(this); },
-        set(v) { origDesc.set.call(this, v); syncEditor(); },
+        set(v) {
+          origDesc.set.call(this, v);
+          syncEditor();
+          if (!ta._orclipperCmSync) {
+            ta.dispatchEvent(new CustomEvent('orclipper:scad-external-set', { detail: { value: String(v ?? '') } }));
+          }
+        },
       });
     }
     syncEditor();

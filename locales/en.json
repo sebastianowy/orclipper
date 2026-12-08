@@ -385,5 +385,12 @@
   "status_gcode_loaded": "Loaded ready G-code: {name}",
   "status_gcode_no_plate": "Ready .gcode files cannot be added to a working project — clear the project or upload a 3D model.",
   "gcode_printer_warn_title": "Warning — different printer profile",
-  "meta_printer": "Printer"
+  "meta_printer": "Printer",
+  "scad_params_title": "Parameters (Customizer)",
+  "scad_params_empty": "Define numeric, string, or boolean variables at the top of the code (e.g. thickness = 2.0; // [1:0.2:5]) to edit them here.",
+  "scad_params_refresh": "Refresh 3D preview",
+  "scad_params_reset": "Reset values",
+  "scad_params_dirty_hint": "Parameters changed — click \"Refresh 3D preview\" to rebuild the model.",
+  "scad_shortcuts_hint": "Shortcuts: Ctrl+Space autocomplete · Alt+Shift+↓ duplicate line · Ctrl+/ comment · Ctrl+F find · Ctrl+Enter 3D preview",
+  "scad_params_general": "General"
 }

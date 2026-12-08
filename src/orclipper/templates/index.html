@@ -9,7 +9,14 @@
   {
     "imports": {
       "three": "https://esm.sh/three@0.169.0",
-      "three/addons/": "https://esm.sh/three@0.169.0/examples/jsm/"
+      "three/addons/": "https://esm.sh/three@0.169.0/examples/jsm/",
+      "@codemirror/state": "https://esm.sh/@codemirror/state@6",
+      "@lezer/highlight": "https://esm.sh/@lezer/highlight@1",
+      "@codemirror/view": "https://esm.sh/@codemirror/view@6?external=@codemirror/state",
+      "@codemirror/language": "https://esm.sh/@codemirror/language@6?external=@codemirror/state,@codemirror/view,@lezer/highlight",
+      "@codemirror/commands": "https://esm.sh/@codemirror/commands@6?external=@codemirror/state,@codemirror/view,@codemirror/language",
+      "@codemirror/autocomplete": "https://esm.sh/@codemirror/autocomplete@6?external=@codemirror/state,@codemirror/view,@codemirror/language",
+      "@codemirror/search": "https://esm.sh/@codemirror/search@6?external=@codemirror/state,@codemirror/view"
     }
   }
   </script>
@@ -146,8 +153,22 @@
             <pre id="scadHighlight" class="scad-highlight" aria-hidden="true"><code></code></pre>
             <textarea id="scadCode" name="scad_code" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder="cube([20, 20, 10]);"></textarea>
           </div>
+          <div id="scadCmHost" class="scad-cm-host"></div>
         </div>
+        <div class="scad-shortcuts-hint" data-i18n="scad_shortcuts_hint">Skróty: Ctrl+Space podpowiedzi · Alt+Shift+↓ duplikuj linię · Ctrl+/ komentarz · Ctrl+F szukaj · Ctrl+Enter podgląd 3D</div>
         </div>
+        <details id="scadParamsDetails" class="scad-params-box">
+          <summary>
+            <span data-i18n="scad_params_title">Parametry (Customizer)</span>
+            <span id="scadParamsBadge" class="strength-badge">0</span>
+          </summary>
+          <div id="scadParamsBody" class="scad-params-body"></div>
+          <div id="scadParamsDirtyHint" class="scad-params-dirty" style="display:none;" data-i18n="scad_params_dirty_hint">Parametry zmienione — kliknij „Odśwież podgląd 3D”, aby przeliczyć model.</div>
+          <div class="scad-params-actions" id="scadParamsActions" style="display:none;">
+            <button type="button" id="scadParamsRefreshBtn" class="btn-secondary" data-i18n="scad_params_refresh">Odśwież podgląd 3D</button>
+            <button type="button" id="scadParamsResetBtn" class="btn-secondary" disabled data-i18n="scad_params_reset">Przywróć wartości</button>
+          </div>
+        </details>
         <label data-i18n="label_project_name">Nazwa projektu (pliku .gcode)</label>
         <div class="scad-row">
           <input type="text" id="scadName" name="scad_name" value="" placeholder="np. uchwyt_kabel" data-i18n-placeholder="placeholder_scad_name">
@@ -633,5 +654,6 @@
   <script src="/static/js/push.js?v=__ASSET_V__"></script>
   <script src="/static/js/printer_panel.js?v=__ASSET_V__"></script>
   <script type="module" src="/static/js/slicer.js?v=__ASSET_V__"></script>
+  <script type="module" src="/static/js/scad_editor.js?v=__ASSET_V__"></script>
 </body>
 </html>

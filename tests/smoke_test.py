@@ -475,6 +475,18 @@ class OrclipperSmokeTests(unittest.TestCase):
         self.assertEqual(g_res.status_code, 200)
         self.assertIn("PRINT_START EXTRUDER=2", g_res.text)
 
+    def test_11_scad_codemirror_and_params_assets(self):
+        idx = self.client.get("/")
+        self.assertEqual(idx.status_code, 200)
+        self.assertIn("@codemirror/state", idx.text)
+        self.assertIn('id="scadCmHost"', idx.text)
+        self.assertIn('id="scadParamsDetails"', idx.text)
+
+        js = self.client.get("/static/js/scad_editor.js")
+        self.assertEqual(js.status_code, 200)
+        self.assertIn("parseScadParams", js.text)
+        self.assertIn("openscadCompletions", js.text)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

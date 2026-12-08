@@ -385,5 +385,12 @@
   "status_gcode_loaded": "Wczytano gotowy G-code: {name}",
   "status_gcode_no_plate": "Gotowego pliku .gcode nie można dodać do projektu roboczego — wyczyść projekt lub wgraj model 3D.",
   "gcode_printer_warn_title": "Uwaga — inny profil drukarki",
-  "meta_printer": "Drukarka"
+  "meta_printer": "Drukarka",
+  "scad_params_title": "Parametry (Customizer)",
+  "scad_params_empty": "Dodaj zmienne liczbowe, tekstowe lub bool na górze kodu (np. grubosc = 2.0; // [1:0.2:5]), aby edytować je tutaj.",
+  "scad_params_refresh": "Odśwież podgląd 3D",
+  "scad_params_reset": "Przywróć wartości",
+  "scad_params_dirty_hint": "Parametry zmienione — kliknij „Odśwież podgląd 3D”, aby przeliczyć model.",
+  "scad_shortcuts_hint": "Skróty: Ctrl+Space podpowiedzi · Alt+Shift+↓ duplikuj linię · Ctrl+/ komentarz · Ctrl+F szukaj · Ctrl+Enter podgląd 3D",
+  "scad_params_general": "Ogólne"
 }
