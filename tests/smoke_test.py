@@ -556,6 +556,82 @@ class OrclipperSmokeTests(unittest.TestCase):
                 _notif._ensure_vapid_keys = orig_vapid
                 _notif.resolve_data_dir = orig_resolve
 
+    def test_13_push_progress_in_place_updates(self):
+        import tempfile
+        from orclipper import config as _cfg, notifications as _notif
+
+        self.assertEqual(_notif._render_progress_bar(50), "[█████░░░░░]")
+        self.assertEqual(_notif._render_progress_bar(0), "[░░░░░░░░░░]")
+        self.assertEqual(_notif._render_progress_bar(100), "[██████████]")
+        self.assertIn("~10m", _notif._format_eta(0.5, 600))
+        self.assertEqual(_notif._format_eta(0.01, 600), "")
+
+        # Milestone & min-interval throttling
+        ok1, b1 = _notif._next_progress_bucket(24, 0, 0.0, 500.0, 25, 120)
+        self.assertFalse(ok1)
+        ok2, b2 = _notif._next_progress_bucket(26, b1, 0.0, 500.0, 25, 120)
+        self.assertTrue(ok2)
+        self.assertEqual(b2, 25)
+        # Too soon for 50% -> deferred
+        ok3, b3 = _notif._next_progress_bucket(52, b2, 500.0, 560.0, 25, 120)
+        self.assertFalse(ok3)
+        self.assertEqual(b3, 25)
+        # After interval -> fires 50%
+        ok4, b4 = _notif._next_progress_bucket(52, b3, 500.0, 625.0, 25, 120)
+        self.assertTrue(ok4)
+        self.assertEqual(b4, 50)
+        # 100% is handled by complete event, never progress
+        ok5, _ = _notif._next_progress_bucket(100, b4, 625.0, 900.0, 25, 120)
+        self.assertFalse(ok5)
+
+        # Delivery honors silent/renotify flags and print_progress pref
+        orig_enabled = _cfg.PUSH_ENABLED
+        orig_deps = _notif._PUSH_DEPS_OK
+        orig_webpush = _notif.webpush
+        orig_vapid = _notif._ensure_vapid_keys
+        orig_resolve = _notif.resolve_data_dir
+        delivered = []
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            try:
+                _cfg.PUSH_ENABLED = True
+                _notif._PUSH_DEPS_OK = True
+                _notif.resolve_data_dir = lambda: td_path
+                _notif._ensure_vapid_keys = lambda: (str(td_path / "k.pem"), "PUBKEY", "https://example.com")
+                _notif.webpush = lambda **kw: delivered.append(json.loads(kw["data"]))
+
+                ep = "https://push.example.com/sub-prog-1"
+                self.client.post(
+                    "/api/push/subscribe",
+                    json={"subscription": {"endpoint": ep, "keys": {"p256dh": "k", "auth": "a"}}, "lang": "pl"},
+                )
+                _notif.send_push_event(
+                    "progress",
+                    tag="orclipper-print",
+                    renotify=False,
+                    silent=True,
+                    file="klips.gcode",
+                    pct=50,
+                    bar=_notif._render_progress_bar(50),
+                    eta=" · ~12m",
+                )
+                self.assertEqual(len(delivered), 1)
+                self.assertEqual(delivered[0]["tag"], "orclipper-print")
+                self.assertFalse(delivered[0]["renotify"])
+                self.assertTrue(delivered[0]["silent"])
+                self.assertIn("[█████░░░░░] 50% · ~12m", delivered[0]["body"])
+
+                # Disable print_progress -> no further progress pushes
+                self.client.post("/api/push/prefs", json={"endpoint": ep, "prefs": {"print_progress": False}})
+                _notif.send_push_event("progress", tag="orclipper-print", renotify=False, silent=True, file="klips.gcode", pct=75, bar="[████████░░]", eta="")
+                self.assertEqual(len(delivered), 1)
+            finally:
+                _cfg.PUSH_ENABLED = orig_enabled
+                _notif._PUSH_DEPS_OK = orig_deps
+                _notif.webpush = orig_webpush
+                _notif._ensure_vapid_keys = orig_vapid
+                _notif.resolve_data_dir = orig_resolve
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -403,5 +403,7 @@
   "push_pref_print_errors": "Błędy drukarki i startu wydruku",
   "push_pref_slicing": "Długie cięcie i błędy slicera",
   "push_pref_disk": "Krytycznie mało miejsca na dysku",
-  "push_prefs_save_err": "Nie udało się zapisać ustawień powiadomień."
+  "push_prefs_save_err": "Nie udało się zapisać ustawień powiadomień.",
+  "scad_shortcuts_hint_mac": "Skróty: Ctrl+Space podpowiedzi · ⌥⇧↓ duplikuj linię · ⌘/ komentarz · ⌘F szukaj · ⌘Enter podgląd 3D",
+  "push_pref_print_progress": "Postęp wydruku (aktualizacja w miejscu)"
 }

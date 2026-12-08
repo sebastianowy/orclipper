@@ -7,6 +7,7 @@
   const prefsBox = document.getElementById("pushPrefsBox");
   const prefEls = {
     print_status: document.getElementById("pushPrefPrintStatus"),
+    print_progress: document.getElementById("pushPrefPrintProgress"),
     print_errors: document.getElementById("pushPrefPrintErrors"),
     slicing: document.getElementById("pushPrefSlicing"),
     disk: document.getElementById("pushPrefDisk"),
@@ -23,6 +24,7 @@
   let swReg = null;
   let currentPrefs = {
     print_status: true,
+    print_progress: true,
     print_errors: true,
     slicing: true,
     disk: true,

@@ -627,12 +627,29 @@
     if (cmView) cmView.focus();
   });
 
+  const shortcutsHintEl = document.querySelector(".scad-shortcuts-hint");
+  const isApplePlatform = /Mac|iPhone|iPad|iPod/i.test(
+    navigator.userAgentData?.platform || navigator.platform || navigator.userAgent || ""
+  );
+
+  function syncShortcutsHint() {
+    if (!shortcutsHintEl) return;
+    const key = isApplePlatform ? "scad_shortcuts_hint_mac" : "scad_shortcuts_hint";
+    shortcutsHintEl.dataset.i18n = key;
+    const fallback = isApplePlatform
+      ? "Skróty: Ctrl+Space podpowiedzi · ⌥⇧↓ duplikuj linię · ⌘/ komentarz · ⌘F szukaj · ⌘Enter podgląd 3D"
+      : "Skróty: Ctrl+Space podpowiedzi · Alt+Shift+↓ duplikuj linię · Ctrl+/ komentarz · Ctrl+F szukaj · Ctrl+Enter podgląd 3D";
+    shortcutsHintEl.textContent = tr(key, fallback);
+  }
+
   document.addEventListener("orclipper:i18n-changed", () => {
+    syncShortcutsHint();
     lastStructureKey = "";
     renderParamsPanel(false);
   });
 
-  // Initial parameter render works immediately (even before CM6 finishes loading)
+  // Initial parameter render & platform-aware shortcut hint
+  syncShortcutsHint();
   renderParamsPanel(true);
 
   // -------------------------------------------------------------------------

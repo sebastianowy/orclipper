@@ -403,5 +403,7 @@
   "push_pref_print_errors": "Printer & print start errors",
   "push_pref_slicing": "Long slicing & slicer errors",
   "push_pref_disk": "Critically low disk space",
-  "push_prefs_save_err": "Failed to save notification preferences."
+  "push_prefs_save_err": "Failed to save notification preferences.",
+  "scad_shortcuts_hint_mac": "Shortcuts: Ctrl+Space autocomplete · ⌥⇧↓ duplicate line · ⌘/ comment · ⌘F find · ⌘Enter 3D preview",
+  "push_pref_print_progress": "Print progress (in-place updates)"
 }
