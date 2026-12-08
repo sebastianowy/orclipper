@@ -31,6 +31,24 @@
   <link rel="apple-touch-icon" href="/static/img/icon-192.png">
 </head>
 <body>
+  <div id="appBootLoader" style="position:fixed;inset:0;z-index:99999;background:#141417;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;transition:opacity .22s ease;">
+    <img src="/static/img/icon-192.png" alt="Orclipper" width="64" height="64" style="border-radius:16px;box-shadow:0 8px 28px rgba(10,132,255,.25);">
+    <div style="width:26px;height:26px;border:3px solid #2c2c34;border-top-color:#0a84ff;border-radius:50%;animation:orclipperBootSpin .75s linear infinite;"></div>
+    <style>@keyframes orclipperBootSpin{to{transform:rotate(360deg)}}</style>
+  </div>
+  <script>
+    (function(){
+      var hide=function(){
+        var el=document.getElementById('appBootLoader');
+        if(!el||el.dataset.h)return;
+        el.dataset.h='1';
+        el.style.opacity='0';
+        setTimeout(function(){el.remove();},240);
+      };
+      if(document.readyState==='loading'){document.addEventListener('DOMContentLoaded',hide);}else{hide();}
+      setTimeout(hide,2500);
+    })();
+  </script>
   <div class="topbar">
     <div class="header-bar">
       <h1>orclipper</h1>
@@ -556,7 +574,10 @@
             <span data-i18n="push_pref_disk">Krytycznie mało miejsca na dysku</span>
           </label>
         </div>
-        <button type="button" id="pushPruneBtn" class="btn-secondary" style="display:none;margin-top:8px;min-height:36px;font-size:12px;" data-i18n="push_prune_others_short">Wyczyść inne urządzenia</button>
+        <div id="pushDevicesBox" class="push-devices-box" style="display:none;">
+          <div class="push-prefs-title" data-i18n="push_devices_title">Zarejestrowane urządzenia</div>
+          <div id="pushDevicesList" class="push-devices-list"></div>
+        </div>
       </div>
       <button type="button" id="toolsCloseBtn" class="btn-secondary" style="margin-top:14px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
     </div>
