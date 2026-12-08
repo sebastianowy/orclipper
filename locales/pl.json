@@ -407,5 +407,10 @@
   "scad_shortcuts_hint_mac": "Skróty: Ctrl+Space podpowiedzi · ⌥⇧↓ duplikuj linię · ⌘/ komentarz · ⌘F szukaj · ⌘Enter podgląd 3D",
   "push_pref_print_progress": "Postęp wydruku (aktualizacja w miejscu)",
   "files_printing_now": "Trwa druk",
-  "files_delete_locked_active": "Nie można usunąć pliku podczas jego drukowania"
+  "files_delete_locked_active": "Nie można usunąć pliku podczas jego drukowania",
+  "push_prune_others_short": "Wyczyść inne urządzenia",
+  "push_prune_others": "Wyczyść inne urządzenia ({count})",
+  "push_prune_confirm": "Usunąć {count} pozostałych subskrypcji push i zostawić tylko to urządzenie?",
+  "push_pruned_ok": "Usunięto stare subskrypcje: {removed}",
+  "push_prune_failed": "Nie udało się wyczyścić starych subskrypcji."
 }

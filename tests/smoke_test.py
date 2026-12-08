@@ -629,6 +629,10 @@ class OrclipperSmokeTests(unittest.TestCase):
                 self.assertFalse(delivered[0]["renotify"])
                 self.assertTrue(delivered[0]["silent"])
                 self.assertIn("[█████░░░░░] 50% · ~12m", delivered[0]["body"])
+                sw = self.client.get("/sw.js")
+                self.assertEqual(sw.status_code, 200)
+                self.assertIn("getNotifications", sw.text)
+                self.assertIn("n.close()", sw.text)
 
                 # Disable print_progress -> no further progress pushes
                 self.client.post("/api/push/prefs", json={"endpoint": ep, "prefs": {"print_progress": False}})
@@ -639,6 +643,75 @@ class OrclipperSmokeTests(unittest.TestCase):
                 _notif._PUSH_DEPS_OK = orig_deps
                 _notif.webpush = orig_webpush
                 _notif._ensure_vapid_keys = orig_vapid
+                _notif.resolve_data_dir = orig_resolve
+
+    def test_14_delete_active_gcode_returns_409(self):
+        from orclipper import printer as _pr
+
+        orig_url = _pr.MOONRAKER_URL
+        orig_get = _pr.requests.get
+        orig_del = _pr.requests.delete
+        deleted_urls = []
+
+        class _FakeResp:
+            def __init__(self, ok=True, payload=None):
+                self.ok = ok
+                self._payload = payload or {}
+            def json(self):
+                return self._payload
+            def raise_for_status(self):
+                if not self.ok:
+                    raise RuntimeError("HTTP error")
+
+        try:
+            _pr.MOONRAKER_URL = "http://moonraker.local"
+            _pr.requests.get = lambda url, **kw: _FakeResp(
+                True,
+                {"result": {"status": {"print_stats": {"state": "printing", "filename": "active_job.gcode"}}}},
+            )
+            _pr.requests.delete = lambda url, **kw: (deleted_urls.append(url) or _FakeResp(True))
+
+            # Active file -> 409 Conflict, Moonraker DELETE not called
+            r_busy = self.client.delete("/api/printer/gcodes?filename=active_job.gcode")
+            self.assertEqual(r_busy.status_code, 409)
+            self.assertEqual(len(deleted_urls), 0)
+
+            # Different file -> 200 OK, Moonraker DELETE called
+            r_ok = self.client.delete("/api/printer/gcodes?filename=other_job.gcode")
+            self.assertEqual(r_ok.status_code, 200)
+            self.assertEqual(len(deleted_urls), 1)
+            self.assertIn("other_job.gcode", deleted_urls[0])
+        finally:
+            _pr.MOONRAKER_URL = orig_url
+            _pr.requests.get = orig_get
+            _pr.requests.delete = orig_del
+
+    def test_15_push_prune_other_subscriptions(self):
+        import tempfile
+        from orclipper import config as _cfg, notifications as _notif
+
+        orig_enabled = _cfg.PUSH_ENABLED
+        orig_resolve = _notif.resolve_data_dir
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            try:
+                _cfg.PUSH_ENABLED = True
+                _notif.resolve_data_dir = lambda: td_path
+                for i in range(1, 4):
+                    r = self.client.post(
+                        "/api/push/subscribe",
+                        json={"subscription": {"endpoint": f"https://push.example.com/dev-{i}", "keys": {"p256dh": f"k{i}", "auth": f"a{i}"}}},
+                    )
+                    self.assertEqual(r.status_code, 200)
+
+                rp = self.client.post("/api/push/prune", json={"keep_endpoint": "https://push.example.com/dev-2"})
+                self.assertEqual(rp.status_code, 200)
+                self.assertEqual(rp.json()["removed"], 2)
+                self.assertEqual(rp.json()["subscriptions_count"], 1)
+                subs = _notif._load_subscriptions()
+                self.assertEqual([s["endpoint"] for s in subs], ["https://push.example.com/dev-2"])
+            finally:
+                _cfg.PUSH_ENABLED = orig_enabled
                 _notif.resolve_data_dir = orig_resolve
 
 

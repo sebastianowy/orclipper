@@ -2,6 +2,7 @@
   const pushBox = document.getElementById("pushSettingsBox");
   const toggleBtn = document.getElementById("pushToggleBtn");
   const testBtn = document.getElementById("pushTestBtn");
+  const pruneBtn = document.getElementById("pushPruneBtn");
   const statusEl = document.getElementById("pushStatusText");
   const hintEl = document.getElementById("pushHintBox");
   const prefsBox = document.getElementById("pushPrefsBox");
@@ -77,10 +78,23 @@
     return out;
   }
 
+  function updatePruneBtn(visible) {
+    if (!pruneBtn) return;
+    const total = Number(serverStatus?.subscriptions_count || 0);
+    const others = Math.max(0, total - 1);
+    if (!visible || others <= 0) {
+      pruneBtn.style.display = "none";
+      return;
+    }
+    pruneBtn.textContent = tr("push_prune_others", `Wyczyść inne urządzenia (${others})`, { count: others });
+    pruneBtn.style.display = "inline-flex";
+  }
+
   function setPrefsVisibility(visible) {
     if (!prefsBox) return;
     prefsBox.style.display = visible ? "flex" : "none";
     if (visible) applyPrefsToUI();
+    updatePruneBtn(visible);
   }
 
   function renderUI() {
@@ -171,6 +185,9 @@
     const data = await res.json().catch(() => ({}));
     if (data && typeof data.prefs === "object") {
       currentPrefs = { ...currentPrefs, ...data.prefs };
+    }
+    if (data && typeof data.subscriptions_count === "number" && serverStatus) {
+      serverStatus.subscriptions_count = data.subscriptions_count;
     }
     return data;
   }
@@ -342,6 +359,38 @@
       setHint(tr("push_test_failed", "Failed to deliver test notification."), true);
     } finally {
       testBtn.disabled = false;
+    }
+  });
+
+  pruneBtn?.addEventListener("click", async () => {
+    if (!currentSub) return;
+    const total = Number(serverStatus?.subscriptions_count || 0);
+    const others = Math.max(0, total - 1);
+    const msg = tr(
+      "push_prune_confirm",
+      `Usunąć ${others} pozostałych subskrypcji push i zostawić tylko to urządzenie?`,
+      { count: others }
+    );
+    if (window.uiConfirm && !(await window.uiConfirm(msg, { danger: true, okText: tr("btn_delete", "Usuń") }))) {
+      return;
+    }
+    pruneBtn.disabled = true;
+    setHint("", false);
+    try {
+      const r = await fetch("/api/push/prune", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keep_endpoint: currentSub.endpoint }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+      if (serverStatus) serverStatus.subscriptions_count = Number(d.subscriptions_count ?? 1);
+      renderUI();
+      setHint(tr("push_pruned_ok", `Usunięto stare subskrypcje: ${d.removed ?? 0}`, { removed: d.removed ?? 0 }), false);
+    } catch {
+      setHint(tr("push_prune_failed", "Nie udało się wyczyścić starych subskrypcji."), true);
+    } finally {
+      pruneBtn.disabled = false;
     }
   });
 

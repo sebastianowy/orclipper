@@ -43,16 +43,30 @@ self.addEventListener('push', (event) => {
     payload = { body: event.data ? event.data.text() : '' };
   }
   const title = payload.title || 'Orclipper';
+  const tag = payload.tag || 'orclipper-event';
   const options = {
     body: payload.body || '',
     icon: payload.icon || '/static/img/icon-192.png',
     badge: payload.badge || '/static/img/icon-192.png',
-    tag: payload.tag || 'orclipper-event',
+    tag,
     renotify: Boolean(payload.renotify),
     silent: Boolean(payload.silent),
     data: { url: payload.url || '/' },
   };
-  event.waitUntil(self.registration.showNotification(title, options));
+  const show = async () => {
+    if (payload.replace !== false && self.registration.getNotifications) {
+      try {
+        const active = await self.registration.getNotifications();
+        for (const n of active) {
+          if (n.tag === tag) {
+            try { n.close(); } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
+    await self.registration.showNotification(title, options);
+  };
+  event.waitUntil(show());
 });
 
 self.addEventListener('notificationclick', (event) => {
@@ -325,21 +339,26 @@ def send_push_event(
                 "title": title,
                 "body": body,
                 "tag": tag,
+                "replace": True,
                 "renotify": bool(renotify),
                 "silent": bool(silent),
                 "url": "/",
             },
             ensure_ascii=False,
         )
+        topic = "".join(ch for ch in str(tag or "") if ch.isalnum() or ch in "-_")[:32]
+        wp_kwargs: dict[str, Any] = {
+            "subscription_info": {"endpoint": endpoint, "keys": keys},
+            "data": payload,
+            "vapid_private_key": priv_path,
+            "vapid_claims": {"sub": _resolve_vapid_subject(subject, sub)},
+            "ttl": 300,
+            "timeout": 10,
+        }
+        if topic:
+            wp_kwargs["headers"] = {"Topic": topic}
         try:
-            webpush(
-                subscription_info={"endpoint": endpoint, "keys": keys},
-                data=payload,
-                vapid_private_key=priv_path,
-                vapid_claims={"sub": _resolve_vapid_subject(subject, sub)},
-                ttl=300,
-                timeout=10,
-            )
+            webpush(**wp_kwargs)
             sent += 1
         except WebPushException as exc:
             status_code = getattr(getattr(exc, "response", None), "status_code", None)
@@ -495,6 +514,28 @@ def api_push_unsubscribe(payload: dict[str, Any] = Body(...)):
     return {"status": "ok", "subscriptions_count": count}
 
 
+@router.post("/api/push/prune")
+def api_push_prune(payload: dict[str, Any] = Body(default={})):
+    if not _is_push_enabled():
+        return JSONResponse({"status": "push_disabled"}, status_code=403)
+    keep_endpoint = str((payload or {}).get("keep_endpoint") or "").strip()
+    if not keep_endpoint:
+        return JSONResponse({"status": "invalid_endpoint"}, status_code=400)
+
+    data_dir = resolve_data_dir()
+
+    def _prune_others():
+        subs = _load_subscriptions()
+        kept = [s for s in subs if s.get("endpoint") == keep_endpoint]
+        removed = len(subs) - len(kept)
+        if removed > 0:
+            _save_subscriptions(kept)
+        return removed, len(kept)
+
+    removed, remaining = _with_lock(data_dir / "push.lock", _prune_others)
+    return {"status": "ok", "removed": removed, "subscriptions_count": remaining}
+
+
 @router.post("/api/push/prefs")
 def api_push_prefs(payload: dict[str, Any] = Body(...)):
     if not _is_push_enabled():
@@ -633,7 +674,22 @@ def _next_progress_bucket(
     return True, bucket
 
 
+def _acquire_watcher_lock():
+    lock_path = resolve_data_dir() / "push_watcher.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lf = open(lock_path, "a+", encoding="utf-8")
+    try:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return lf
+    except BlockingIOError:
+        lf.close()
+        return None
+
+
 def _watcher_loop() -> None:
+    watcher_lock = _acquire_watcher_lock()
+    if watcher_lock is None:
+        return
     last_state: str | None = None
     last_webhook_state: str | None = None
     last_file = ""
@@ -700,8 +756,8 @@ def _watcher_loop() -> None:
                         else:
                             if (
                                 last_state not in ("printing", "paused")
-                                or (fname and fname != last_progress_file)
-                                or cur_bucket < last_progress_bucket
+                                or (fname and last_progress_file and fname != last_progress_file)
+                                or (last_progress_bucket >= 20 and pct <= 5)
                             ):
                                 last_progress_file = fname
                                 last_progress_bucket = 0

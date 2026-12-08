@@ -407,5 +407,10 @@
   "scad_shortcuts_hint_mac": "Shortcuts: Ctrl+Space autocomplete · ⌥⇧↓ duplicate line · ⌘/ comment · ⌘F find · ⌘Enter 3D preview",
   "push_pref_print_progress": "Print progress (in-place updates)",
   "files_printing_now": "Printing now",
-  "files_delete_locked_active": "Cannot delete a file while it is being printed"
+  "files_delete_locked_active": "Cannot delete a file while it is being printed",
+  "push_prune_others_short": "Clear other devices",
+  "push_prune_others": "Clear other devices ({count})",
+  "push_prune_confirm": "Remove {count} other push subscriptions and keep only this device?",
+  "push_pruned_ok": "Removed old subscriptions: {removed}",
+  "push_prune_failed": "Failed to clear old subscriptions."
 }
