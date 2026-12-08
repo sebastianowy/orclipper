@@ -1,7 +1,7 @@
 {
   "tab_file": "Plik z modelem",
   "tab_scad": "Kod OpenSCAD",
-  "label_model": "Model (.stl / .3mf / .scad)",
+  "label_model": "Model lub G-code (.stl / .3mf / .scad / .gcode)",
   "preview_file": "Podgląd pliku (przeciągnij, aby obrócić)",
   "label_project_name": "Nazwa projektu (pliku .gcode)",
   "placeholder_scad_name": "np. uchwyt_kabel",
@@ -309,7 +309,7 @@
   "project_settings_section": "Ustawienia projektu i cięcia",
   "meta_cost_filament": "Filament",
   "meta_cost_power": "Prąd",
-  "project_queue_empty_hint": "Brak dodatkowych modeli — pocięty zostanie domyślnie bieżący model powyżej (z aktualną skalą, obrotem i liczbą kopii).",
+  "project_queue_empty_hint": "Brak dodatkowych modeli — pocięty zostanie bieżący model powyżej (z aktualną skalą i obrotem). Dodaj go tutaj, aby ustawić liczbę kopii lub połączyć kilka modeli.",
   "weight_warn_short": "⛔ Za mało filamentu w wybranym slocie: potrzeba ~{need} g, na szpuli zostało {rem} g (brakuje ~{diff} g).",
   "weight_warn_tight": "⚠ Filament na styk: potrzeba ~{need} g, na szpuli zostało {rem} g (zostanie tylko ~{margin} g zapasu).",
   "weight_warn_multiplate": "⚠ Bieżący stół się zmieści (~{need} g z {rem} g), ale na wszystkie stoły projektu (~{total} g) zabraknie filamentu na tej szpuli.",
@@ -336,7 +336,7 @@
   "disk_crit_printer": "Krytycznie mało miejsca w pamięci drukarki: wolne {free} ({pct}% z {total}) — usuń stare pliki G-code!",
   "status_print_started": "Wydruk uruchomiony!",
   "file_drop_title": "Kliknij lub przeciągnij plik tutaj",
-  "file_drop_hint": "Obsługiwane formaty: .stl, .3mf, .scad",
+  "file_drop_hint": "Obsługiwane formaty: .stl, .3mf, .scad, .gcode",
   "btn_fullscreen": "⛶ Pełny ekran",
   "btn_exit_fullscreen": "✕ Zamknij pełny ekran",
   "confirm_delete_project": "Usunąć projekt „{name}”?",
@@ -379,5 +379,11 @@
   "state_uploading": "Wysyłanie G-code…",
   "state_starting": "Uruchamianie druku…",
   "state_preparing": "Przygotowywanie…",
-  "state_box_busy": "Operacja Qidi Box…"
+  "state_box_busy": "Operacja Qidi Box…",
+  "source_uploaded_gcode": "Wgrany G-code",
+  "status_gcode_loading": "Wczytywanie pliku G-code…",
+  "status_gcode_loaded": "Wczytano gotowy G-code: {name}",
+  "status_gcode_no_plate": "Gotowego pliku .gcode nie można dodać do projektu roboczego — wyczyść projekt lub wgraj model 3D.",
+  "gcode_printer_warn_title": "Uwaga — inny profil drukarki",
+  "meta_printer": "Drukarka"
 }

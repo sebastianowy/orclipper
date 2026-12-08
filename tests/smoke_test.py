@@ -426,6 +426,55 @@ class OrclipperSmokeTests(unittest.TestCase):
                 _printer._PRINT_TASK.clear()
                 _printer._PRINT_TASK.update(orig_task)
 
+    def test_10_gcode_upload_and_gcode_3mf_strip(self):
+        import tempfile
+        import zipfile
+        from orclipper.slicing import _strip_gcode_3mf_to_clean_3mf
+
+        with tempfile.TemporaryDirectory() as td:
+            src_ok = Path(td) / "model.gcode.3mf"
+            dst_ok = Path(td) / "model.3mf"
+            with zipfile.ZipFile(src_ok, "w") as z:
+                z.writestr("3D/3dmodel.model", "<model><resources><object id='1'><mesh></mesh></object></resources></model>")
+                z.writestr("Metadata/plate_1.gcode", "G28\nM104 S220\n")
+            ok, err = _strip_gcode_3mf_to_clean_3mf(str(src_ok), str(dst_ok))
+            self.assertTrue(ok, err)
+            with zipfile.ZipFile(dst_ok, "r") as z:
+                names = z.namelist()
+                self.assertIn("3D/3dmodel.model", names)
+                self.assertFalse(any(n.startswith("Metadata/") or n.endswith(".gcode") for n in names))
+
+            src_empty = Path(td) / "only_gcode.gcode.3mf"
+            dst_empty = Path(td) / "only_gcode.3mf"
+            with zipfile.ZipFile(src_empty, "w") as z:
+                z.writestr("Metadata/plate_1.gcode", "G28\n")
+            ok_empty, _ = _strip_gcode_3mf_to_clean_3mf(str(src_empty), str(dst_empty))
+            self.assertFalse(ok_empty)
+
+        sample_gcode = (
+            "; printer_model = Qidi Q2 0.4 nozzle\n"
+            "; filament_settings_id = SUNLU PETG @User\n"
+            "; print_settings_id = 0.20mm Standard @Qidi Q2\n"
+            "; estimated printing time (normal mode) = 1h 12m 5s\n"
+            "; total filament used [g] = 42.5\n"
+            "M104 S250\nM140 S80\nPRINT_START EXTRUDER=2\nG1 X10 Y10 E1\n"
+        ).encode("utf-8")
+        res = self.client.post(
+            "/upload-gcode",
+            files={"file": ("ready_part.gcode", sample_gcode, "text/plain")},
+            data={"slot": "0"},
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body.get("status"), "ok")
+        self.assertTrue(body.get("uploaded_gcode"))
+        self.assertEqual(body.get("detected_slot"), 2)
+        self.assertEqual(body.get("filament_label"), "SUNLU PETG @User")
+        self.assertEqual(body.get("printer_warning"), "")
+        g_res = self.client.get(body["gcode_url"])
+        self.assertEqual(g_res.status_code, 200)
+        self.assertIn("PRINT_START EXTRUDER=2", g_res.text)
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

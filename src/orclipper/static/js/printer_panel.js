@@ -65,7 +65,9 @@
           window.setStatus("ok", "status_print_started");
         }
       }
-      const _isBusyPrint = st === "printing" || st === "paused";
+      const bgTask = d.bg_task && typeof d.bg_task === "object" ? d.bg_task : null;
+      const hasBgTask = Boolean(bgTask && (bgTask.kind === "print" || bgTask.kind === "box"));
+      const _isBusyPrint = st === "printing" || st === "paused" || hasBgTask;
       const _busyReason = _isBusyPrint
         ? (window.t ? window.t("printer_busy_disabled") : "Niedostępne podczas aktywnego wydruku / rozgrzewania")
         : "";
@@ -75,18 +77,29 @@
         ...document.querySelectorAll(".p-row-temps button, #toolsModal button"),
       ];
       _busyControls.forEach((el) => {
-        if (!el || el.id === "toolsCloseBtn") return;
+        if (!el || el.id === "toolsCloseBtn" || el.id === "pushToggleBtn" || el.id === "pushTestBtn") return;
         el.disabled = _isBusyPrint;
         el.title = _busyReason;
       });
       if (!boxActionBusy && wasActive !== nowActive && document.getElementById("inventoryModal")?.classList.contains("open")) {
         if (typeof loadInventory === "function") loadInventory();
       }
-      badge.dataset.state = st;
-      const stKey = "state_" + st;
-      const stTr = window.t ? window.t(stKey) : st;
-      badge.textContent = (stTr && stTr !== stKey) ? stTr : st;
-      badge.className = "state-badge state-" + st;
+      let badgeState = st;
+      let badgeCss = "state-" + st;
+      if (hasBgTask && !nowActive && st !== "error" && st !== "shutdown") {
+        if (bgTask.kind === "box") {
+          badgeState = "box_busy";
+        } else {
+          const validPhases = new Set(["switching_filament", "remapping", "uploading", "starting"]);
+          badgeState = validPhases.has(bgTask.phase) ? bgTask.phase : "preparing";
+        }
+        badgeCss = "state-preparing";
+      }
+      badge.dataset.state = badgeState;
+      const stKey = "state_" + badgeState;
+      const stTr = window.t ? window.t(stKey) : badgeState;
+      badge.textContent = (stTr && stTr !== stKey) ? stTr : badgeState;
+      badge.className = "state-badge " + badgeCss;
       if (d.extruder && extBtn) {
         lastExtTarget = d.extruder.target || 0;
         extBtn.textContent = `🔥 ${d.extruder.temp}° / ${d.extruder.target}°`;

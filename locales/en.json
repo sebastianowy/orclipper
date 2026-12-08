@@ -1,7 +1,7 @@
 {
   "tab_file": "Model file",
   "tab_scad": "OpenSCAD Code",
-  "label_model": "Model (.stl / .3mf / .scad)",
+  "label_model": "Model or G-code (.stl / .3mf / .scad / .gcode)",
   "preview_file": "File preview (drag to rotate)",
   "label_project_name": "Project name (.gcode file)",
   "placeholder_scad_name": "e.g. cable_holder",
@@ -309,7 +309,7 @@
   "project_settings_section": "Project & slicing settings",
   "meta_cost_filament": "Filament",
   "meta_cost_power": "Power",
-  "project_queue_empty_hint": "No extra models added — the current model above will be sliced by default (with its current scale, rotation, and copies).",
+  "project_queue_empty_hint": "No extra models — the current model above will be sliced (with its scale and rotation). Add it here to set copies or combine multiple models.",
   "weight_warn_short": "⛔ Not enough filament in selected slot: needs ~{need} g, only {rem} g left on spool (short by ~{diff} g).",
   "weight_warn_tight": "⚠ Tight filament margin: needs ~{need} g, {rem} g left on spool (only ~{margin} g spare).",
   "weight_warn_multiplate": "⚠ Current plate fits (~{need} g of {rem} g), but all plates combined (~{total} g) exceed the remaining spool weight.",
@@ -336,7 +336,7 @@
   "disk_crit_printer": "Critically low storage space on printer: {free} free ({pct}% of {total}) — delete old G-code files!",
   "status_print_started": "Print started!",
   "file_drop_title": "Click or drop a model file here",
-  "file_drop_hint": "Supported formats: .stl, .3mf, .scad",
+  "file_drop_hint": "Supported formats: .stl, .3mf, .scad, .gcode",
   "btn_fullscreen": "⛶ Fullscreen",
   "btn_exit_fullscreen": "✕ Exit fullscreen",
   "confirm_delete_project": "Delete project \"{name}\"?",
@@ -379,5 +379,11 @@
   "state_uploading": "Uploading G-code…",
   "state_starting": "Starting print…",
   "state_preparing": "Preparing…",
-  "state_box_busy": "Qidi Box busy…"
+  "state_box_busy": "Qidi Box busy…",
+  "source_uploaded_gcode": "Uploaded G-code",
+  "status_gcode_loading": "Loading G-code file…",
+  "status_gcode_loaded": "Loaded ready G-code: {name}",
+  "status_gcode_no_plate": "Ready .gcode files cannot be added to a working project — clear the project or upload a 3D model.",
+  "gcode_printer_warn_title": "Warning — different printer profile",
+  "meta_printer": "Printer"
 }

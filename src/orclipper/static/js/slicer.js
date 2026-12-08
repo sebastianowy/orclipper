@@ -325,6 +325,37 @@ for (const rx of [0, 90, 180, 270]) {
   }
 }
 
+function updateScaleBadge() {
+  const b = document.getElementById('scaleBadge');
+  if (!b) return;
+  const sx = Math.round((scaleFactors.x || 1) * 100);
+  const sy = Math.round((scaleFactors.y || 1) * 100);
+  const sz = Math.round((scaleFactors.z || 1) * 100);
+  const scaleChanged = sx !== 100 || sy !== 100 || sz !== 100;
+  const hasRot = Boolean(rotAngles.x || rotAngles.y || rotAngles.z);
+  const parts = [];
+  if (scaleChanged) {
+    parts.push((sx === sy && sy === sz) ? `${sx}%` : `${sx}/${sy}/${sz}%`);
+  }
+  if (hasRot) {
+    const r = [];
+    if (rotAngles.x) r.push(`X ${rotAngles.x}°`);
+    if (rotAngles.y) r.push(`Y ${rotAngles.y}°`);
+    if (rotAngles.z) r.push(`Z ${rotAngles.z}°`);
+    parts.push(r.join(' '));
+  }
+  if (parts.length) {
+    b.textContent = parts.join(' · ');
+    b.classList.add('active');
+  } else if (origDims) {
+    b.textContent = `${origDims.x.toFixed(0)}×${origDims.y.toFixed(0)}×${origDims.z.toFixed(0)} mm`;
+    b.classList.remove('active');
+  } else {
+    b.textContent = '100%';
+    b.classList.remove('active');
+  }
+}
+
 function updateRotationUI() {
   const badge = document.getElementById('rotBadge');
   const resetBtn = document.getElementById('rotResetBtn');
@@ -338,6 +369,7 @@ function updateRotationUI() {
     badge.textContent = hasRot ? parts.join(' · ') : '0°';
     badge.classList.toggle('active', hasRot);
   }
+  updateScaleBadge();
   if (resetBtn) resetBtn.disabled = !hasRot;
   if (hint) {
     const ao = document.querySelector('input[name="auto_orient"]');
@@ -425,6 +457,7 @@ document.querySelector('input[name="auto_orient"]')?.addEventListener('change', 
 function applyPreviewScale() {
   const v = activeTab === 'scad' ? scadViewer : modelViewer;
   if (v) v.setScale(scaleFactors.x, scaleFactors.y, scaleFactors.z);
+  updateScaleBadge();
 }
 
 function initDims(dims) {
@@ -1286,6 +1319,7 @@ async function loadSlicedPlate(plateIdx, forcePreview = false) {
     [tr('meta_temps', 'Temperatury'), tempsStr],
     [tr('summary_filament', 'Filament'), activeArtifact.filamentLabel],
     [tr('summary_process', 'Proces'), activeArtifact.processLabel],
+    ...(activeArtifact.printerModel ? [[tr('meta_printer', 'Drukarka'), activeArtifact.printerModel]] : []),
     [tr('meta_size', 'Rozmiar'), `${pl.size_mb} MB`],
   ]);
   renderPlateTabs();
@@ -1298,6 +1332,74 @@ function fmtDur(sec) {
   const h = Math.floor(s / 3600);
   const m = Math.floor((s % 3600) / 60);
   return h > 0 ? `${h}h ${m}m` : (m > 0 ? `${m}m` : `${s}s`);
+}
+
+async function openUploadedGcodeInStep2(file) {
+  const tr = (k, fb) => (window.t ? window.t(k) : fb);
+  setStatus('info', 'status_gcode_loading');
+  if (sliceBtn) sliceBtn.disabled = true;
+  try {
+    const fd = new FormData();
+    fd.append('file', file, file.name);
+    fd.append('slot', String(slotSelect?.value || 0));
+    const res = await fetch('/upload-gcode', { method: 'POST', body: fd });
+    const data = await res.json();
+    if (!res.ok) {
+      setStatus('err', 'status_slice_error', { error: data.stderr || data.status || res.statusText });
+      return;
+    }
+
+    const filLabel = data.filament_label || '';
+    const procLabel = data.process_label || '';
+    const matMatch = filLabel.match(/\b(PLA\+?|PETG|ABS|ASA|TPU|PA12?-CF|PA|PC)\b/i);
+    let chosenSlot = Number(slotSelect?.value || 0);
+    if (
+      data.detected_slot !== null &&
+      data.detected_slot !== undefined &&
+      [...(step2SlotSelect?.options || [])].some((o) => o.value === String(data.detected_slot))
+    ) {
+      chosenSlot = Number(data.detected_slot);
+    }
+
+    activeArtifact = {
+      source: 'sliced',
+      uploadedGcode: true,
+      job_id: data.job_id,
+      project_id: null,
+      file: data.file,
+      plates: data.plates,
+      activePlateIndex: 1,
+      slot: chosenSlot,
+      detectedSlot: data.detected_slot ?? null,
+      filamentLabel: filLabel,
+      processLabel: procLabel,
+      printerModel: data.printer_model || '',
+      materialType: matMatch ? matMatch[1].toUpperCase() : '',
+      est_time: data.est_time || '',
+      est_weight: data.est_weight || '',
+      sentPlates: new Set(),
+      plateCache: new Map(),
+      platePromises: new Map(),
+    };
+
+    step2SourceBadge.textContent = tr('source_uploaded_gcode', 'Wgrany G-code');
+    step2SourceBadge.className = 'source-pill printer';
+    step2ThumbWrap.style.display = 'none';
+    step2ReadonlyNote.style.display = 'block';
+    populateStep2Slots();
+    setStatus('ok', 'status_gcode_loaded', { name: data.file });
+    goToStep(2);
+    await loadSlicedPlate(1);
+    if (data.printer_warning && window.uiAlert) {
+      window.uiAlert(data.printer_warning, {
+        title: tr('gcode_printer_warn_title', 'Uwaga — inny profil drukarki'),
+      });
+    }
+  } catch (err) {
+    setStatus('err', 'status_connection_error', { error: err.message });
+  } finally {
+    if (sliceBtn) sliceBtn.disabled = false;
+  }
 }
 
 window.openPrinterGcodeInStep2 = async (path, sizeMb) => {
@@ -1631,6 +1733,14 @@ fileInput.addEventListener('change', async () => {
   const file = fileInput.files[0];
   if (!file) return;
   const ext = file.name.toLowerCase().split('.').pop();
+  if (ext === 'gcode') {
+    if (plateQueue.length === 0) {
+      await openUploadedGcodeInStep2(file);
+    } else {
+      setStatus('err', 'status_gcode_no_plate');
+    }
+    return;
+  }
   if (ext === 'scad') {
     setStatus('info', 'status_scad_selected');
     return;
@@ -1849,7 +1959,7 @@ function renderPlateQueue() {
 }
 
 addToPlateBtn?.addEventListener('click', () => {
-  const copies = Math.max(1, Math.min(100, parseInt(document.getElementById('copiesInput').value, 10) || 1));
+  const copies = 1;
   const fmtDim = (id) => {
     const v = parseFloat(document.getElementById(id)?.value);
     return Number.isFinite(v) && v > 0 ? String(Math.round(v * 10) / 10) : null;
@@ -1862,6 +1972,10 @@ addToPlateBtn?.addEventListener('click', () => {
       return;
     }
     const f = fileInput.files[0];
+    if (f.name.toLowerCase().endsWith('.gcode')) {
+      setStatus('err', 'status_gcode_no_plate');
+      return;
+    }
     plateQueue.push({ type: 'file', name: f.name, file: f, copies, dims, scale_x: scaleFactors.x, scale_y: scaleFactors.y, scale_z: scaleFactors.z, rot_x: rotAngles.x, rot_y: rotAngles.y, rot_z: rotAngles.z });
   } else {
     if (!scadCode.value.trim() || !scadName.value.trim()) {
@@ -1880,6 +1994,10 @@ sliceForm.addEventListener('submit', async (e) => {
   if (plateQueue.length === 0) {
     if (activeTab === 'file' && !fileInput.files.length) {
       setStatus('err', 'status_select_model');
+      return;
+    }
+    if (activeTab === 'file' && fileInput.files[0]?.name.toLowerCase().endsWith('.gcode')) {
+      await openUploadedGcodeInStep2(fileInput.files[0]);
       return;
     }
     if (activeTab === 'scad' && (!scadCode.value.trim() || !scadName.value.trim())) {
@@ -1913,6 +2031,7 @@ sliceForm.addEventListener('submit', async (e) => {
       fd.append('scale_x', String(scaleFactors.x));
       fd.append('scale_y', String(scaleFactors.y));
       fd.append('scale_z', String(scaleFactors.z));
+      fd.set('copies', '1');
     }
     const _lh = document.getElementById('layerHeightInput')?.value?.trim() || '';
     const _wl = document.getElementById('wallLoopsInput')?.value?.trim() || '';
@@ -2256,8 +2375,6 @@ function setEditPlateMode(idx) {
 
 async function loadPlateItemIntoEditor(item) {
   if (!item) return;
-  const copiesEl = document.getElementById('copiesInput');
-  if (copiesEl) copiesEl.value = String(item.copies || 1);
 
   if (item.type === 'scad') {
     document.getElementById('tabScadBtn')?.click();
@@ -2323,7 +2440,7 @@ addToPlateBtn?.addEventListener('click', (e) => {
   if (editingPlateIdx === null || !plateQueue[editingPlateIdx]) return;
   e.preventDefault();
   e.stopImmediatePropagation();
-  const copies = Math.max(1, Math.min(100, parseInt(document.getElementById('copiesInput')?.value, 10) || 1));
+  const copies = Math.max(1, Math.min(100, Number(plateQueue[editingPlateIdx]?.copies) || 1));
   const dims = origDims
     ? `${(origDims.x * scaleFactors.x).toFixed(0)}×${(origDims.y * scaleFactors.y).toFixed(0)}×${(origDims.z * scaleFactors.z).toFixed(0)} mm`
     : (plateQueue[editingPlateIdx].dims || '');
