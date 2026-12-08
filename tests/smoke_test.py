@@ -714,6 +714,60 @@ class OrclipperSmokeTests(unittest.TestCase):
                 _cfg.PUSH_ENABLED = orig_enabled
                 _notif.resolve_data_dir = orig_resolve
 
+    def test_16_push_device_dedup_and_single_delete(self):
+        import tempfile
+        from orclipper import config as _cfg, notifications as _notif
+
+        orig_enabled = _cfg.PUSH_ENABLED
+        orig_resolve = _notif.resolve_data_dir
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            try:
+                _cfg.PUSH_ENABLED = True
+                _notif.resolve_data_dir = lambda: td_path
+                # Same device_id rotates endpoint -> old endpoint replaced, prefs preserved
+                self.client.post(
+                    "/api/push/subscribe",
+                    json={
+                        "subscription": {"endpoint": "https://push.example.com/ios-old", "keys": {"p256dh": "k1", "auth": "a1"}},
+                        "device_id": "iphone-a",
+                        "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)",
+                        "prefs": {"slicing": False},
+                    },
+                )
+                self.client.post(
+                    "/api/push/subscribe",
+                    json={
+                        "subscription": {"endpoint": "https://push.example.com/ios-new", "keys": {"p256dh": "k2", "auth": "a2"}},
+                        "device_id": "iphone-a",
+                        "ua": "Mozilla/5.0 (iPhone; CPU iPhone OS 18_7 like Mac OS X)",
+                    },
+                )
+                self.client.post(
+                    "/api/push/subscribe",
+                    json={
+                        "subscription": {"endpoint": "https://push.example.com/mac-1", "keys": {"p256dh": "k3", "auth": "a3"}},
+                        "device_id": "mac-a",
+                        "ua": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) Chrome/130",
+                    },
+                )
+                r_list = self.client.post("/api/push/devices", json={"current_endpoint": "https://push.example.com/ios-new"})
+                self.assertEqual(r_list.status_code, 200)
+                devs = r_list.json()["devices"]
+                self.assertEqual(len(devs), 2)
+                cur = next(d for d in devs if d["is_current"])
+                other = next(d for d in devs if not d["is_current"])
+                self.assertIn("iPhone", cur["label"])
+
+                # Delete only the other device
+                r_del = self.client.post("/api/push/devices/delete", json={"id": other["id"]})
+                self.assertEqual(r_del.status_code, 200)
+                self.assertEqual(r_del.json()["removed"], 1)
+                self.assertEqual(r_del.json()["subscriptions_count"], 1)
+            finally:
+                _cfg.PUSH_ENABLED = orig_enabled
+                _notif.resolve_data_dir = orig_resolve
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

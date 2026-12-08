@@ -1,5 +1,7 @@
 import base64
 import fcntl
+import hashlib
+import re
 import json
 import os
 import sys
@@ -170,6 +172,35 @@ def _sub_accepts_event(sub: dict[str, Any], event_key: str) -> bool:
     if not pref_key:
         return True
     return _normalize_prefs(sub.get("prefs")).get(pref_key, True)
+
+
+def _sub_id(endpoint: str) -> str:
+    return hashlib.sha256(str(endpoint or "").encode("utf-8")).hexdigest()[:12]
+
+
+def _parse_ua_label(ua: str) -> str:
+    s = str(ua or "")
+    if not s:
+        return "Unknown device"
+    if "iPhone" in s:
+        m = re.search(r"iPhone OS (\d+)[_.](\d+)", s)
+        ver = f" · iOS {m.group(1)}.{m.group(2)}" if m else " · iOS"
+        return f"iPhone{ver}"
+    if "iPad" in s:
+        return "iPad · iPadOS"
+    if "Android" in s:
+        m = re.search(r"Android (\d+(?:\.\d+)?)", s)
+        return f"Android {m.group(1)}" if m else "Android"
+    if "Macintosh" in s or "Mac OS X" in s:
+        browser = "Chrome" if "Chrome" in s else ("Firefox" if "Firefox" in s else "Safari")
+        return f"macOS · {browser}"
+    if "Windows" in s:
+        browser = "Edge" if "Edg/" in s else ("Chrome" if "Chrome" in s else ("Firefox" if "Firefox" in s else "Browser"))
+        return f"Windows · {browser}"
+    if "Linux" in s:
+        browser = "Chrome" if "Chrome" in s else ("Firefox" if "Firefox" in s else "Browser")
+        return f"Linux · {browser}"
+    return s[:36]
 
 
 def _is_push_enabled() -> bool:
@@ -459,6 +490,7 @@ def api_push_subscribe(request: Request, payload: dict[str, Any] = Body(...)):
 
     lang = str(payload.get("lang") or "pl").strip()[:10] or "pl"
     ua = str(payload.get("ua") or "").strip()[:160]
+    device_id = str(payload.get("device_id") or "").strip()[:64]
     raw_origin = str(request.headers.get("origin") or "").strip()
     origin = raw_origin if _is_valid_vapid_subject(raw_origin) else ""
     raw_prefs = payload.get("prefs") if isinstance(payload.get("prefs"), dict) else None
@@ -466,29 +498,35 @@ def api_push_subscribe(request: Request, payload: dict[str, Any] = Body(...)):
 
     def _upsert():
         subs = _load_subscriptions()
-        existing = next((c for c in subs if c.get("endpoint") == endpoint), None)
+        existing = next(
+            (
+                c for c in subs
+                if c.get("endpoint") == endpoint
+                or (device_id and c.get("device_id") == device_id)
+            ),
+            None,
+        )
         merged_prefs = _normalize_prefs(raw_prefs, base=existing.get("prefs") if existing else None)
         entry = {
             "endpoint": endpoint,
             "keys": {"p256dh": p256dh, "auth": auth},
             "lang": lang,
             "ua": ua,
+            "device_id": device_id or (existing.get("device_id") if existing else ""),
             "origin": origin,
             "prefs": merged_prefs,
             "updated_at": int(time.time()),
         }
-        replaced = False
-        for idx, cur in enumerate(subs):
-            if cur.get("endpoint") == endpoint:
-                subs[idx] = entry
-                replaced = True
-                break
-        if not replaced:
-            subs.append(entry)
-        if len(subs) > 25:
-            subs = subs[-25:]
-        _save_subscriptions(subs)
-        return len(subs), merged_prefs
+        kept = [
+            c for c in subs
+            if c.get("endpoint") != endpoint
+            and not (device_id and c.get("device_id") == device_id)
+        ]
+        kept.append(entry)
+        if len(kept) > 25:
+            kept = kept[-25:]
+        _save_subscriptions(kept)
+        return len(kept), merged_prefs
 
     count, saved_prefs = _with_lock(data_dir / "push.lock", _upsert)
     return {"status": "ok", "subscriptions_count": count, "prefs": saved_prefs}
@@ -512,6 +550,47 @@ def api_push_unsubscribe(payload: dict[str, Any] = Body(...)):
 
     count = _with_lock(data_dir / "push.lock", _remove)
     return {"status": "ok", "subscriptions_count": count}
+
+
+@router.post("/api/push/devices")
+def api_push_devices(payload: dict[str, Any] = Body(default={})):
+    if not _is_push_enabled():
+        return JSONResponse({"status": "push_disabled"}, status_code=403)
+    cur_ep = str((payload or {}).get("current_endpoint") or "").strip()
+    subs = _load_subscriptions()
+    devices = []
+    for s in sorted(subs, key=lambda x: int(x.get("updated_at") or 0), reverse=True):
+        ep = str(s.get("endpoint") or "")
+        devices.append({
+            "id": _sub_id(ep),
+            "label": _parse_ua_label(str(s.get("ua") or "")),
+            "updated_at": int(s.get("updated_at") or 0),
+            "is_current": bool(cur_ep and ep == cur_ep),
+            "lang": str(s.get("lang") or "pl"),
+        })
+    return {"status": "ok", "devices": devices, "subscriptions_count": len(devices)}
+
+
+@router.post("/api/push/devices/delete")
+def api_push_device_delete(payload: dict[str, Any] = Body(...)):
+    if not _is_push_enabled():
+        return JSONResponse({"status": "push_disabled"}, status_code=403)
+    target_id = str((payload or {}).get("id") or "").strip()
+    if not target_id:
+        return JSONResponse({"status": "invalid_id"}, status_code=400)
+
+    data_dir = resolve_data_dir()
+
+    def _del():
+        subs = _load_subscriptions()
+        kept = [s for s in subs if _sub_id(str(s.get("endpoint") or "")) != target_id]
+        removed = len(subs) - len(kept)
+        if removed > 0:
+            _save_subscriptions(kept)
+        return removed, len(kept)
+
+    removed, remaining = _with_lock(data_dir / "push.lock", _del)
+    return {"status": "ok", "removed": removed, "subscriptions_count": remaining}
 
 
 @router.post("/api/push/prune")
@@ -701,7 +780,7 @@ def _watcher_loop() -> None:
     last_err_log = 0.0
 
     while True:
-        time.sleep(15)
+        time.sleep(10)
         if not _PUSH_DEPS_OK or "unittest" in sys.modules:
             continue
         subs = _load_subscriptions()
@@ -737,13 +816,18 @@ def _watcher_loop() -> None:
                     progress_ratio = _extract_progress_ratio(st_obj)
                     pct = int(round(progress_ratio * 100))
 
+                    if last_state is not None and state and state != last_state:
+                        print(f"[PUSH_STATE] {last_state} -> {state} file={fname or '-'}", flush=True)
                     if last_state is not None:
                         if state == "complete" and last_state in ("printing", "paused"):
-                            send_push_event("complete", tag="orclipper-print", file=fname or "G-code", dur=dur)
+                            res_ev = send_push_event("complete", tag="orclipper-print", file=fname or "G-code", dur=dur)
+                            print(f"[PUSH_EVENT] complete file={fname or 'G-code'} res={res_ev}", flush=True)
                         elif state == "paused" and last_state == "printing":
-                            send_push_event("paused", tag="orclipper-print", file=fname or "G-code", detail=detail)
+                            res_ev = send_push_event("paused", tag="orclipper-print", file=fname or "G-code", detail=detail)
+                            print(f"[PUSH_EVENT] paused file={fname or 'G-code'} res={res_ev}", flush=True)
                         elif state == "error" and last_state != "error":
-                            send_push_event("error", tag="orclipper-error", file=fname or "Printer", detail=detail)
+                            res_ev = send_push_event("error", tag="orclipper-error", file=fname or "Printer", detail=detail)
+                            print(f"[PUSH_EVENT] error file={fname or 'Printer'} res={res_ev}", flush=True)
 
                     if state == "printing":
                         step = _get_progress_step()

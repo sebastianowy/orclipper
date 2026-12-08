@@ -1085,3 +1085,56 @@ details.scad-params-box > summary > span:first-child {
   color: inherit;
   border-color: inherit;
 }
+
+/* push_devices_list */
+.push-devices-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #2b2b33;
+}
+.push-devices-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  max-height: 160px;
+  overflow-y: auto;
+}
+.push-device-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  border: 1px solid #2c2c34;
+  background: #141417;
+}
+.push-device-info {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.push-device-label {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e5e5ea;
+}
+.push-device-badge {
+  font-size: 10px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(10, 132, 255, 0.2);
+  color: #64d2ff;
+}
+.push-device-meta {
+  font-size: 11px;
+  color: #8e8e93;
+  margin-top: 2px;
+}

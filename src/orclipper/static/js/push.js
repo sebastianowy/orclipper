@@ -2,7 +2,8 @@
   const pushBox = document.getElementById("pushSettingsBox");
   const toggleBtn = document.getElementById("pushToggleBtn");
   const testBtn = document.getElementById("pushTestBtn");
-  const pruneBtn = document.getElementById("pushPruneBtn");
+  const devicesBox = document.getElementById("pushDevicesBox");
+  const devicesList = document.getElementById("pushDevicesList");
   const statusEl = document.getElementById("pushStatusText");
   const hintEl = document.getElementById("pushHintBox");
   const prefsBox = document.getElementById("pushPrefsBox");
@@ -30,6 +31,20 @@
     slicing: true,
     disk: true,
   };
+
+  function getDeviceId() {
+    const key = "orclipper_push_device_id";
+    try {
+      let id = localStorage.getItem(key);
+      if (!id) {
+        id = (crypto?.randomUUID ? crypto.randomUUID() : `dev-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`);
+        localStorage.setItem(key, id);
+      }
+      return id;
+    } catch {
+      return "";
+    }
+  }
 
   function urlBase64ToUint8Array(base64String) {
     const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -78,23 +93,102 @@
     return out;
   }
 
-  function updatePruneBtn(visible) {
-    if (!pruneBtn) return;
-    const total = Number(serverStatus?.subscriptions_count || 0);
-    const others = Math.max(0, total - 1);
-    if (!visible || others <= 0) {
-      pruneBtn.style.display = "none";
+  function fmtDevDate(ts) {
+    if (!ts) return "";
+    try {
+      return new Date(ts * 1000).toLocaleDateString(undefined, { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    } catch {
+      return "";
+    }
+  }
+
+  async function loadDevicesList() {
+    if (!devicesBox || !devicesList) return;
+    if (!currentSub) {
+      devicesBox.style.display = "none";
+      devicesList.innerHTML = "";
       return;
     }
-    pruneBtn.textContent = tr("push_prune_others", `Wyczyść inne urządzenia (${others})`, { count: others });
-    pruneBtn.style.display = "inline-flex";
+    try {
+      const r = await fetch("/api/push/devices", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ current_endpoint: currentSub.endpoint }),
+      });
+      if (!r.ok) return;
+      const d = await r.json();
+      const devs = Array.isArray(d.devices) ? d.devices : [];
+      if (!devs.length) {
+        devicesBox.style.display = "none";
+        return;
+      }
+      devicesList.innerHTML = "";
+      devs.forEach((dev) => {
+        const row = document.createElement("div");
+        row.className = "push-device-row";
+
+        const info = document.createElement("div");
+        info.className = "push-device-info";
+        const title = document.createElement("div");
+        title.className = "push-device-label";
+        title.textContent = dev.label || "Device";
+        if (dev.is_current) {
+          const badge = document.createElement("span");
+          badge.className = "push-device-badge";
+          badge.textContent = tr("push_device_current", "To urządzenie");
+          title.appendChild(badge);
+        }
+        const meta = document.createElement("div");
+        meta.className = "push-device-meta";
+        meta.textContent = `${fmtDevDate(dev.updated_at)} · #${dev.id.slice(0, 6)}`;
+        info.append(title, meta);
+        row.appendChild(info);
+
+        if (!dev.is_current) {
+          const delBtn = document.createElement("button");
+          delBtn.type = "button";
+          delBtn.className = "queue-del";
+          delBtn.style.cssText = "width:26px;height:26px;flex-shrink:0;";
+          delBtn.textContent = "✕";
+          delBtn.title = tr("push_device_remove", "Usuń urządzenie");
+          delBtn.addEventListener("click", async () => {
+            const msg = tr("push_device_remove_confirm", `Usunąć subskrypcję „${dev.label}”?`, { label: dev.label });
+            if (window.uiConfirm && !(await window.uiConfirm(msg, { danger: true, okText: tr("btn_delete", "Usuń") }))) {
+              return;
+            }
+            delBtn.disabled = true;
+            try {
+              const dr = await fetch("/api/push/devices/delete", {
+                method: "POST",
+                headers: { "Content-Type": "application/json" },
+                body: JSON.stringify({ id: dev.id }),
+              });
+              if (dr.ok) {
+                row.remove();
+              }
+            } finally {
+              delBtn.disabled = false;
+            }
+          });
+          row.appendChild(delBtn);
+        }
+        devicesList.appendChild(row);
+      });
+      devicesBox.style.display = "flex";
+    } catch {
+      // Ignore transient network errors
+    }
   }
 
   function setPrefsVisibility(visible) {
     if (!prefsBox) return;
     prefsBox.style.display = visible ? "flex" : "none";
-    if (visible) applyPrefsToUI();
-    updatePruneBtn(visible);
+    if (visible) {
+      applyPrefsToUI();
+      loadDevicesList();
+    } else if (devicesBox) {
+      devicesBox.style.display = "none";
+    }
   }
 
   function renderUI() {
@@ -174,6 +268,7 @@
       subscription: currentSub.toJSON(),
       lang: window.currentLang || document.documentElement.lang || "pl",
       ua: navigator.userAgent,
+      device_id: getDeviceId(),
     };
     if (explicitPrefs) body.prefs = explicitPrefs;
     const res = await fetch("/api/push/subscribe", {
@@ -359,38 +454,6 @@
       setHint(tr("push_test_failed", "Failed to deliver test notification."), true);
     } finally {
       testBtn.disabled = false;
-    }
-  });
-
-  pruneBtn?.addEventListener("click", async () => {
-    if (!currentSub) return;
-    const total = Number(serverStatus?.subscriptions_count || 0);
-    const others = Math.max(0, total - 1);
-    const msg = tr(
-      "push_prune_confirm",
-      `Usunąć ${others} pozostałych subskrypcji push i zostawić tylko to urządzenie?`,
-      { count: others }
-    );
-    if (window.uiConfirm && !(await window.uiConfirm(msg, { danger: true, okText: tr("btn_delete", "Usuń") }))) {
-      return;
-    }
-    pruneBtn.disabled = true;
-    setHint("", false);
-    try {
-      const r = await fetch("/api/push/prune", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ keep_endpoint: currentSub.endpoint }),
-      });
-      const d = await r.json().catch(() => ({}));
-      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
-      if (serverStatus) serverStatus.subscriptions_count = Number(d.subscriptions_count ?? 1);
-      renderUI();
-      setHint(tr("push_pruned_ok", `Usunięto stare subskrypcje: ${d.removed ?? 0}`, { removed: d.removed ?? 0 }), false);
-    } catch {
-      setHint(tr("push_prune_failed", "Nie udało się wyczyścić starych subskrypcji."), true);
-    } finally {
-      pruneBtn.disabled = false;
     }
   });
 

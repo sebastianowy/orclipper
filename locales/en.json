@@ -412,5 +412,9 @@
   "push_prune_others": "Clear other devices ({count})",
   "push_prune_confirm": "Remove {count} other push subscriptions and keep only this device?",
   "push_pruned_ok": "Removed old subscriptions: {removed}",
-  "push_prune_failed": "Failed to clear old subscriptions."
+  "push_prune_failed": "Failed to clear old subscriptions.",
+  "push_devices_title": "Registered devices",
+  "push_device_current": "This device",
+  "push_device_remove": "Remove device",
+  "push_device_remove_confirm": "Remove subscription \"{label}\"?"
 }
