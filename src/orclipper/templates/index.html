@@ -147,6 +147,7 @@
           <label style="margin:0;" data-i18n="tab_scad">Kod OpenSCAD</label>
           <button type="button" id="scadFullscreenBtn" class="scad-fs-btn" data-i18n="btn_fullscreen">⛶ Pełny ekran</button>
         </div>
+        <div id="scadToolbar" class="scad-toolbar"></div>
         <div id="scadEditorWrap" class="scad-editor-wrap">
           <div id="scadGutter" class="scad-gutter" aria-hidden="true">1</div>
           <div class="scad-code-stage">
@@ -531,6 +532,25 @@
         <div class="actions" style="margin-top:8px;">
           <button type="button" id="pushToggleBtn" class="btn-primary" style="margin:0;min-height:38px;font-size:13px;" data-i18n="push_enable">Włącz powiadomienia</button>
           <button type="button" id="pushTestBtn" class="btn-secondary" style="display:none;margin:0;min-height:38px;font-size:13px;align-items:center;justify-content:center;" data-i18n="push_test">Wyślij test</button>
+        </div>
+        <div id="pushPrefsBox" class="push-prefs-box" style="display:none;">
+          <div class="push-prefs-title" data-i18n="push_prefs_title">Typy powiadomień (to urządzenie)</div>
+          <label class="push-pref-item">
+            <input type="checkbox" id="pushPrefPrintStatus" checked>
+            <span data-i18n="push_pref_print_status">Zakończenie wydruku i pauza</span>
+          </label>
+          <label class="push-pref-item">
+            <input type="checkbox" id="pushPrefPrintErrors" checked>
+            <span data-i18n="push_pref_print_errors">Błędy drukarki i startu wydruku</span>
+          </label>
+          <label class="push-pref-item">
+            <input type="checkbox" id="pushPrefSlicing" checked>
+            <span data-i18n="push_pref_slicing">Długie cięcie i błędy slicera</span>
+          </label>
+          <label class="push-pref-item">
+            <input type="checkbox" id="pushPrefDisk" checked>
+            <span data-i18n="push_pref_disk">Krytycznie mało miejsca na dysku</span>
+          </label>
         </div>
       </div>
       <button type="button" id="toolsCloseBtn" class="btn-secondary" style="margin-top:14px;min-height:42px;" data-i18n="btn_close">Zamknij</button>

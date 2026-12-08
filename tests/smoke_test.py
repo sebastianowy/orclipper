@@ -487,6 +487,75 @@ class OrclipperSmokeTests(unittest.TestCase):
         self.assertIn("parseScadParams", js.text)
         self.assertIn("openscadCompletions", js.text)
 
+        tools_js = self.client.get("/static/js/scad_tools.js")
+        self.assertEqual(tools_js.status_code, 200)
+        self.assertIn("scadToolbar", tools_js.text)
+        self.assertIn("copyTextToClipboard", tools_js.text)
+
+    def test_12_push_subscription_category_prefs(self):
+        import tempfile
+        from orclipper import config as _cfg, notifications as _notif
+
+        orig_enabled = _cfg.PUSH_ENABLED
+        orig_deps = _notif._PUSH_DEPS_OK
+        orig_webpush = _notif.webpush
+        orig_vapid = _notif._ensure_vapid_keys
+        orig_resolve = _notif.resolve_data_dir
+
+        delivered = []
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            try:
+                _cfg.PUSH_ENABLED = True
+                _notif._PUSH_DEPS_OK = True
+                _notif.resolve_data_dir = lambda: td_path
+                _notif._ensure_vapid_keys = lambda: (str(td_path / "k.pem"), "PUBKEY", "https://example.com")
+                _notif.webpush = lambda **kw: delivered.append((kw["subscription_info"]["endpoint"], json.loads(kw["data"])))
+
+                ep = "https://push.example.com/sub-pref-1"
+                sub_payload = {
+                    "subscription": {"endpoint": ep, "keys": {"p256dh": "k1", "auth": "a1"}},
+                    "lang": "pl",
+                }
+                r1 = self.client.post("/api/push/subscribe", json=sub_payload)
+                self.assertEqual(r1.status_code, 200)
+                self.assertTrue(all(r1.json()["prefs"].values()))
+
+                # Disable slicing & disk for this device
+                r2 = self.client.post("/api/push/prefs", json={"endpoint": ep, "prefs": {"slicing": False, "disk": False}})
+                self.assertEqual(r2.status_code, 200)
+                self.assertFalse(r2.json()["prefs"]["slicing"])
+                self.assertFalse(r2.json()["prefs"]["disk"])
+                self.assertTrue(r2.json()["prefs"]["print_status"])
+
+                # Language sync (subscribe without prefs) must preserve saved prefs
+                r3 = self.client.post("/api/push/subscribe", json={**sub_payload, "lang": "en"})
+                self.assertEqual(r3.status_code, 200)
+                self.assertFalse(r3.json()["prefs"]["slicing"])
+                self.assertFalse(r3.json()["prefs"]["disk"])
+
+                # Read endpoint returns persisted prefs
+                r4 = self.client.post("/api/push/prefs", json={"endpoint": ep})
+                self.assertEqual(r4.status_code, 200)
+                self.assertTrue(r4.json()["found"])
+                self.assertFalse(r4.json()["prefs"]["slicing"])
+
+                # Disabled events are skipped, enabled events & test are delivered
+                _notif.send_push_event("slice_done", file="a.gcode", dur=" (30s)")
+                _notif.send_push_event("disk_printer", free="100 MB", pct=2)
+                self.assertEqual(len(delivered), 0)
+
+                _notif.send_push_event("complete", file="a.gcode", dur=" (10m)")
+                _notif.send_push_event("test", target_endpoint=ep)
+                self.assertEqual(len(delivered), 2)
+                self.assertIn("Print finished", delivered[0][1]["title"])
+            finally:
+                _cfg.PUSH_ENABLED = orig_enabled
+                _notif._PUSH_DEPS_OK = orig_deps
+                _notif.webpush = orig_webpush
+                _notif._ensure_vapid_keys = orig_vapid
+                _notif.resolve_data_dir = orig_resolve
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

@@ -114,6 +114,45 @@ _MESSAGES: dict[str, dict[str, tuple[str, str]]] = {
 }
 
 
+_DEFAULT_PUSH_PREFS: dict[str, bool] = {
+    "print_status": True,
+    "print_errors": True,
+    "slicing": True,
+    "disk": True,
+}
+
+_EVENT_TO_PREF: dict[str, str] = {
+    "complete": "print_status",
+    "paused": "print_status",
+    "error": "print_errors",
+    "print_start_error": "print_errors",
+    "slice_done": "slicing",
+    "slice_error": "slicing",
+    "disk_orclipper": "disk",
+    "disk_printer": "disk",
+}
+
+
+def _normalize_prefs(raw: Any, base: dict[str, Any] | None = None) -> dict[str, bool]:
+    out = dict(_DEFAULT_PUSH_PREFS)
+    if isinstance(base, dict):
+        for k in _DEFAULT_PUSH_PREFS:
+            if k in base:
+                out[k] = bool(base[k])
+    if isinstance(raw, dict):
+        for k in _DEFAULT_PUSH_PREFS:
+            if k in raw:
+                out[k] = bool(raw[k])
+    return out
+
+
+def _sub_accepts_event(sub: dict[str, Any], event_key: str) -> bool:
+    pref_key = _EVENT_TO_PREF.get(event_key)
+    if not pref_key:
+        return True
+    return _normalize_prefs(sub.get("prefs")).get(pref_key, True)
+
+
 def _is_push_enabled() -> bool:
     return bool(getattr(_cfg, "PUSH_ENABLED", False))
 
@@ -258,6 +297,7 @@ def send_push_event(
         targets = [s for s in subs if s.get("endpoint") == target_endpoint]
     else:
         targets = subs
+    targets = [s for s in targets if _sub_accepts_event(s, event_key)]
 
     if not targets:
         return {"sent": 0, "failed": 0, "pruned": 0}
@@ -394,16 +434,20 @@ def api_push_subscribe(request: Request, payload: dict[str, Any] = Body(...)):
     ua = str(payload.get("ua") or "").strip()[:160]
     raw_origin = str(request.headers.get("origin") or "").strip()
     origin = raw_origin if _is_valid_vapid_subject(raw_origin) else ""
+    raw_prefs = payload.get("prefs") if isinstance(payload.get("prefs"), dict) else None
     data_dir = resolve_data_dir()
 
     def _upsert():
         subs = _load_subscriptions()
+        existing = next((c for c in subs if c.get("endpoint") == endpoint), None)
+        merged_prefs = _normalize_prefs(raw_prefs, base=existing.get("prefs") if existing else None)
         entry = {
             "endpoint": endpoint,
             "keys": {"p256dh": p256dh, "auth": auth},
             "lang": lang,
             "ua": ua,
             "origin": origin,
+            "prefs": merged_prefs,
             "updated_at": int(time.time()),
         }
         replaced = False
@@ -417,10 +461,10 @@ def api_push_subscribe(request: Request, payload: dict[str, Any] = Body(...)):
         if len(subs) > 25:
             subs = subs[-25:]
         _save_subscriptions(subs)
-        return len(subs)
+        return len(subs), merged_prefs
 
-    count = _with_lock(data_dir / "push.lock", _upsert)
-    return {"status": "ok", "subscriptions_count": count}
+    count, saved_prefs = _with_lock(data_dir / "push.lock", _upsert)
+    return {"status": "ok", "subscriptions_count": count, "prefs": saved_prefs}
 
 
 @router.post("/api/push/unsubscribe")
@@ -441,6 +485,46 @@ def api_push_unsubscribe(payload: dict[str, Any] = Body(...)):
 
     count = _with_lock(data_dir / "push.lock", _remove)
     return {"status": "ok", "subscriptions_count": count}
+
+
+@router.post("/api/push/prefs")
+def api_push_prefs(payload: dict[str, Any] = Body(...)):
+    if not _is_push_enabled():
+        return JSONResponse({"status": "push_disabled"}, status_code=403)
+    endpoint = str((payload or {}).get("endpoint") or "").strip()
+    if not endpoint:
+        return JSONResponse({"status": "invalid_endpoint"}, status_code=400)
+
+    raw_prefs = payload.get("prefs") if isinstance(payload, dict) else None
+    if raw_prefs is None:
+        subs = _load_subscriptions()
+        found = next((s for s in subs if s.get("endpoint") == endpoint), None)
+        return {
+            "status": "ok",
+            "found": bool(found),
+            "prefs": _normalize_prefs(found.get("prefs") if found else None),
+        }
+
+    if not isinstance(raw_prefs, dict):
+        return JSONResponse({"status": "invalid_prefs"}, status_code=400)
+
+    data_dir = resolve_data_dir()
+
+    def _update():
+        subs = _load_subscriptions()
+        for cur in subs:
+            if cur.get("endpoint") == endpoint:
+                updated = _normalize_prefs(raw_prefs, base=cur.get("prefs"))
+                cur["prefs"] = updated
+                cur["updated_at"] = int(time.time())
+                _save_subscriptions(subs)
+                return True, updated
+        return False, _normalize_prefs(raw_prefs)
+
+    found, updated_prefs = _with_lock(data_dir / "push.lock", _update)
+    if not found:
+        return JSONResponse({"status": "not_found", "found": False, "prefs": updated_prefs}, status_code=404)
+    return {"status": "ok", "found": True, "prefs": updated_prefs}
 
 
 @router.post("/api/push/test")

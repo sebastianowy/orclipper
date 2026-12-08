@@ -938,3 +938,79 @@ details.scad-params-box > summary > span:first-child {
   opacity: 0.62;
   cursor: not-allowed;
 }
+
+/* scad_toolbar_styles */
+.scad-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 6px 0;
+  flex-shrink: 0;
+}
+.scad-toolbar .scad-tool-btn {
+  width: auto !important;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 5px 10px;
+  min-height: 32px;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.scad-toolbar .scad-history-select {
+  flex: 1 1 180px;
+  min-width: 0;
+  width: auto;
+  margin: 0;
+  height: 32px;
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+@media (max-width: 768px) {
+  .scad-toolbar .scad-history-select {
+    flex: 1 1 100%;
+    height: 36px;
+    min-height: 36px;
+  }
+}
+
+/* push_category_prefs */
+.push-prefs-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #2b2b33;
+}
+.push-prefs-title {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #8e8e93;
+  margin-bottom: 2px;
+}
+.push-pref-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #2c2c34;
+  background: #141417;
+  font-size: 13px;
+  font-weight: 500;
+  color: #e5e5ea;
+  cursor: pointer;
+}
+.push-pref-item input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  accent-color: #0a84ff;
+  transform: scale(1.1);
+  flex-shrink: 0;
+}

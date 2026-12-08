@@ -73,15 +73,23 @@
         : "";
       const _busyControls = [
         document.getElementById("pPreheatBtn"),
-        document.getElementById("pToolsBtn"),
-        ...document.querySelectorAll(".p-row-temps button, #toolsModal button"),
+        document.getElementById("toolHomeBtn"),
+        ...document.querySelectorAll(".p-row-temps button"),
       ];
       _busyControls.forEach((el) => {
-        if (!el || el.id === "toolsCloseBtn" || el.id === "pushToggleBtn" || el.id === "pushTestBtn") return;
+        if (!el) return;
         el.disabled = _isBusyPrint;
         el.title = _isBusyPrint
           ? _busyReason
           : (el.dataset.i18nTitle && window.t ? window.t(el.dataset.i18nTitle) : "");
+      });
+      const _zBusyReason = hasBgTask
+        ? (window.t ? window.t("tools_z_busy_bg") : "Niedostępne podczas wymiany filamentu / operacji Qidi Box")
+        : "";
+      [document.getElementById("toolZDownBtn"), document.getElementById("toolZUpBtn")].forEach((el) => {
+        if (!el) return;
+        el.disabled = hasBgTask;
+        el.title = _zBusyReason;
       });
       if (!boxActionBusy && wasActive !== nowActive && document.getElementById("inventoryModal")?.classList.contains("open")) {
         if (typeof loadInventory === "function") loadInventory();

@@ -392,5 +392,16 @@
   "scad_params_reset": "Reset values",
   "scad_params_dirty_hint": "Parameters changed — click \"Refresh 3D preview\" to rebuild the model.",
   "scad_shortcuts_hint": "Shortcuts: Ctrl+Space autocomplete · Alt+Shift+↓ duplicate line · Ctrl+/ comment · Ctrl+F find · Ctrl+Enter 3D preview",
-  "scad_params_general": "General"
+  "scad_params_general": "General",
+  "scad_copy": "Copy",
+  "scad_copied": "Copied",
+  "scad_copy_empty": "No code",
+  "scad_history_label": "SCAD code history",
+  "tools_z_busy_bg": "Unavailable during filament switch / Qidi Box operation",
+  "push_prefs_title": "Notification categories (this device)",
+  "push_pref_print_status": "Print finished & paused",
+  "push_pref_print_errors": "Printer & print start errors",
+  "push_pref_slicing": "Long slicing & slicer errors",
+  "push_pref_disk": "Critically low disk space",
+  "push_prefs_save_err": "Failed to save notification preferences."
 }
