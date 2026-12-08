@@ -5,6 +5,18 @@
   const qList = document.getElementById("printQueueList");
   const qMsg = document.getElementById("queueModalMsg");
   const qStartBtn = document.getElementById("queueStartNextBtn");
+  let lastQueueItemsCount = 0;
+  let qStartRunning = false;
+
+  function syncQueueStartBtnState() {
+    if (!qStartBtn) return;
+    const isBusy = Boolean(window.orclipperPrinterBusy) || document.getElementById("pJobRow")?.style.display === "block";
+    qStartBtn.disabled = qStartRunning || lastQueueItemsCount === 0 || isBusy;
+    qStartBtn.title = isBusy
+      ? (window.orclipperPrinterBusyReason || tr("queue_printer_busy", "Poczekaj na zakończenie bieżącego wydruku i wyjęcie modelu"))
+      : "";
+  }
+  document.addEventListener("orclipper:printer-busy-changed", syncQueueStartBtnState);
   const qCloseBtn = document.getElementById("queueCloseBtn");
 
   const tr = (k, fb, vars) => (window.t ? window.t(k, vars) : fb);
@@ -76,11 +88,8 @@
         "disk_usage_queue",
         "Disk usage (queued G-code)",
       );
-      const isPrinting = document.getElementById("pJobRow")?.style.display === "block";
-      if (qStartBtn) {
-        qStartBtn.disabled = items.length === 0 || isPrinting;
-        qStartBtn.title = isPrinting ? tr("queue_printer_busy", "Poczekaj na zakończenie bieżącego wydruku i wyjęcie modelu") : "";
-      }
+      lastQueueItemsCount = items.length;
+      syncQueueStartBtnState();
       if (!renderList) {
         if (qList) {
           if (!items.length) {
@@ -195,9 +204,10 @@
   }
 
   qStartBtn?.addEventListener("click", async () => {
-    if (qStartBtn.disabled) return;
+    if (qStartBtn.disabled || qStartRunning || window.orclipperPrinterBusy) return;
+    qStartRunning = true;
     showQMsg("info", tr("queue_starting", "Uruchamianie następnego wydruku (wymiana filamentu jeśli potrzebna)…"));
-    qStartBtn.disabled = true;
+    syncQueueStartBtnState();
     try {
       const fetchFn = window._orclipperFetchPrint || fetch;
       const res = await fetchFn("/api/queue/start-next", { method: "POST" });
@@ -208,7 +218,8 @@
     } catch (e) {
       showQMsg("err", e.message || "Error");
     } finally {
-      qStartBtn.disabled = false;
+      qStartRunning = false;
+      syncQueueStartBtnState();
     }
   });
 
@@ -272,7 +283,7 @@
         loadBtn.type = "button";
         loadBtn.className = "pq-btn pq-btn-edit";
         loadBtn.style.flex = "1 1 auto";
-        loadBtn.textContent = tr("btn_load_project", "📂 Wczytaj do Kroku 1");
+        loadBtn.textContent = tr("btn_load_project", "📂 Wczytaj");
         loadBtn.addEventListener("click", () => {
           pModal?.classList.remove("open");
           window.orclipperLoadProject?.(it.id, null);

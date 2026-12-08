@@ -426,6 +426,294 @@ class OrclipperSmokeTests(unittest.TestCase):
                 _printer._PRINT_TASK.clear()
                 _printer._PRINT_TASK.update(orig_task)
 
+    def test_10_gcode_upload_and_gcode_3mf_strip(self):
+        import tempfile
+        import zipfile
+        from orclipper.slicing import _strip_gcode_3mf_to_clean_3mf
+
+        with tempfile.TemporaryDirectory() as td:
+            src_ok = Path(td) / "model.gcode.3mf"
+            dst_ok = Path(td) / "model.3mf"
+            with zipfile.ZipFile(src_ok, "w") as z:
+                z.writestr("3D/3dmodel.model", "<model><resources><object id='1'><mesh></mesh></object></resources></model>")
+                z.writestr("Metadata/plate_1.gcode", "G28\nM104 S220\n")
+            ok, err = _strip_gcode_3mf_to_clean_3mf(str(src_ok), str(dst_ok))
+            self.assertTrue(ok, err)
+            with zipfile.ZipFile(dst_ok, "r") as z:
+                names = z.namelist()
+                self.assertIn("3D/3dmodel.model", names)
+                self.assertFalse(any(n.startswith("Metadata/") or n.endswith(".gcode") for n in names))
+
+            src_empty = Path(td) / "only_gcode.gcode.3mf"
+            dst_empty = Path(td) / "only_gcode.3mf"
+            with zipfile.ZipFile(src_empty, "w") as z:
+                z.writestr("Metadata/plate_1.gcode", "G28\n")
+            ok_empty, _ = _strip_gcode_3mf_to_clean_3mf(str(src_empty), str(dst_empty))
+            self.assertFalse(ok_empty)
+
+        sample_gcode = (
+            "; printer_model = Qidi Q2 0.4 nozzle\n"
+            "; filament_settings_id = SUNLU PETG @User\n"
+            "; print_settings_id = 0.20mm Standard @Qidi Q2\n"
+            "; estimated printing time (normal mode) = 1h 12m 5s\n"
+            "; total filament used [g] = 42.5\n"
+            "M104 S250\nM140 S80\nPRINT_START EXTRUDER=2\nG1 X10 Y10 E1\n"
+        ).encode("utf-8")
+        res = self.client.post(
+            "/upload-gcode",
+            files={"file": ("ready_part.gcode", sample_gcode, "text/plain")},
+            data={"slot": "0"},
+        )
+        self.assertEqual(res.status_code, 200)
+        body = res.json()
+        self.assertEqual(body.get("status"), "ok")
+        self.assertTrue(body.get("uploaded_gcode"))
+        self.assertEqual(body.get("detected_slot"), 2)
+        self.assertEqual(body.get("filament_label"), "SUNLU PETG @User")
+        self.assertEqual(body.get("printer_warning"), "")
+        g_res = self.client.get(body["gcode_url"])
+        self.assertEqual(g_res.status_code, 200)
+        self.assertIn("PRINT_START EXTRUDER=2", g_res.text)
+
+    def test_11_scad_codemirror_and_params_assets(self):
+        idx = self.client.get("/")
+        self.assertEqual(idx.status_code, 200)
+        self.assertIn("@codemirror/state", idx.text)
+        self.assertIn('id="scadCmHost"', idx.text)
+        self.assertIn('id="scadParamsDetails"', idx.text)
+
+        js = self.client.get("/static/js/scad_editor.js")
+        self.assertEqual(js.status_code, 200)
+        self.assertIn("parseScadParams", js.text)
+        self.assertIn("openscadCompletions", js.text)
+
+        tools_js = self.client.get("/static/js/scad_tools.js")
+        self.assertEqual(tools_js.status_code, 200)
+        self.assertIn("scadToolbar", tools_js.text)
+        self.assertIn("copyTextToClipboard", tools_js.text)
+
+    def test_12_push_subscription_category_prefs(self):
+        import tempfile
+        from orclipper import config as _cfg, notifications as _notif
+
+        orig_enabled = _cfg.PUSH_ENABLED
+        orig_deps = _notif._PUSH_DEPS_OK
+        orig_webpush = _notif.webpush
+        orig_vapid = _notif._ensure_vapid_keys
+        orig_resolve = _notif.resolve_data_dir
+
+        delivered = []
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            try:
+                _cfg.PUSH_ENABLED = True
+                _notif._PUSH_DEPS_OK = True
+                _notif.resolve_data_dir = lambda: td_path
+                _notif._ensure_vapid_keys = lambda: (str(td_path / "k.pem"), "PUBKEY", "https://example.com")
+                _notif.webpush = lambda **kw: delivered.append((kw["subscription_info"]["endpoint"], json.loads(kw["data"])))
+
+                ep = "https://push.example.com/sub-pref-1"
+                sub_payload = {
+                    "subscription": {"endpoint": ep, "keys": {"p256dh": "k1", "auth": "a1"}},
+                    "lang": "pl",
+                }
+                r1 = self.client.post("/api/push/subscribe", json=sub_payload)
+                self.assertEqual(r1.status_code, 200)
+                self.assertTrue(all(r1.json()["prefs"].values()))
+
+                # Disable slicing & disk for this device
+                r2 = self.client.post("/api/push/prefs", json={"endpoint": ep, "prefs": {"slicing": False, "disk": False}})
+                self.assertEqual(r2.status_code, 200)
+                self.assertFalse(r2.json()["prefs"]["slicing"])
+                self.assertFalse(r2.json()["prefs"]["disk"])
+                self.assertTrue(r2.json()["prefs"]["print_status"])
+
+                # Language sync (subscribe without prefs) must preserve saved prefs
+                r3 = self.client.post("/api/push/subscribe", json={**sub_payload, "lang": "en"})
+                self.assertEqual(r3.status_code, 200)
+                self.assertFalse(r3.json()["prefs"]["slicing"])
+                self.assertFalse(r3.json()["prefs"]["disk"])
+
+                # Read endpoint returns persisted prefs
+                r4 = self.client.post("/api/push/prefs", json={"endpoint": ep})
+                self.assertEqual(r4.status_code, 200)
+                self.assertTrue(r4.json()["found"])
+                self.assertFalse(r4.json()["prefs"]["slicing"])
+
+                # Disabled events are skipped, enabled events & test are delivered
+                _notif.send_push_event("slice_done", file="a.gcode", dur=" (30s)")
+                _notif.send_push_event("disk_printer", free="100 MB", pct=2)
+                self.assertEqual(len(delivered), 0)
+
+                _notif.send_push_event("complete", file="a.gcode", dur=" (10m)")
+                _notif.send_push_event("test", target_endpoint=ep)
+                self.assertEqual(len(delivered), 2)
+                self.assertIn("Print finished", delivered[0][1]["title"])
+            finally:
+                _cfg.PUSH_ENABLED = orig_enabled
+                _notif._PUSH_DEPS_OK = orig_deps
+                _notif.webpush = orig_webpush
+                _notif._ensure_vapid_keys = orig_vapid
+                _notif.resolve_data_dir = orig_resolve
+
+    def test_13_push_progress_in_place_updates(self):
+        import tempfile
+        from orclipper import config as _cfg, notifications as _notif
+
+        self.assertEqual(_notif._render_progress_bar(50), "[█████░░░░░]")
+        self.assertEqual(_notif._render_progress_bar(0), "[░░░░░░░░░░]")
+        self.assertEqual(_notif._render_progress_bar(100), "[██████████]")
+        self.assertIn("~10m", _notif._format_eta(0.5, 600))
+        self.assertEqual(_notif._format_eta(0.01, 600), "")
+
+        # Progress ratio falls back to virtual_sdcard when display_status is 0
+        self.assertAlmostEqual(_notif._extract_progress_ratio({"display_status": {"progress": 0}, "virtual_sdcard": {"progress": 0.42}}), 0.42)
+        self.assertAlmostEqual(_notif._extract_progress_ratio({"display_status": {"progress": 0.65}, "virtual_sdcard": {"progress": 0.60}}), 0.65)
+        self.assertEqual(_notif._get_progress_step(), 10)
+
+        # Initial push at >=1%, then milestone & min-interval throttling
+        ok0, b0 = _notif._next_progress_bucket(0, 0, 0.0, 500.0, 10, 120)
+        self.assertFalse(ok0)
+        ok1, b1 = _notif._next_progress_bucket(2, b0, 0.0, 500.0, 10, 120)
+        self.assertTrue(ok1)
+        self.assertEqual(b1, 1)
+        # Too soon for 10% -> deferred
+        ok2, b2 = _notif._next_progress_bucket(12, b1, 500.0, 560.0, 10, 120)
+        self.assertFalse(ok2)
+        self.assertEqual(b2, 1)
+        # After interval -> fires 10%
+        ok3, b3 = _notif._next_progress_bucket(12, b2, 500.0, 625.0, 10, 120)
+        self.assertTrue(ok3)
+        self.assertEqual(b3, 10)
+        # Same bucket -> skipped
+        ok4, b4 = _notif._next_progress_bucket(19, b3, 625.0, 900.0, 10, 120)
+        self.assertFalse(ok4)
+        self.assertEqual(b4, 10)
+        # 100% is handled by complete event, never progress
+        ok5, _ = _notif._next_progress_bucket(100, b4, 625.0, 900.0, 10, 120)
+        self.assertFalse(ok5)
+
+        # Delivery honors silent/renotify flags and print_progress pref
+        orig_enabled = _cfg.PUSH_ENABLED
+        orig_deps = _notif._PUSH_DEPS_OK
+        orig_webpush = _notif.webpush
+        orig_vapid = _notif._ensure_vapid_keys
+        orig_resolve = _notif.resolve_data_dir
+        delivered = []
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            try:
+                _cfg.PUSH_ENABLED = True
+                _notif._PUSH_DEPS_OK = True
+                _notif.resolve_data_dir = lambda: td_path
+                _notif._ensure_vapid_keys = lambda: (str(td_path / "k.pem"), "PUBKEY", "https://example.com")
+                _notif.webpush = lambda **kw: delivered.append(json.loads(kw["data"]))
+
+                ep = "https://push.example.com/sub-prog-1"
+                self.client.post(
+                    "/api/push/subscribe",
+                    json={"subscription": {"endpoint": ep, "keys": {"p256dh": "k", "auth": "a"}}, "lang": "pl"},
+                )
+                _notif.send_push_event(
+                    "progress",
+                    tag="orclipper-print",
+                    renotify=False,
+                    silent=True,
+                    file="klips.gcode",
+                    pct=50,
+                    bar=_notif._render_progress_bar(50),
+                    eta=" · ~12m",
+                )
+                self.assertEqual(len(delivered), 1)
+                self.assertEqual(delivered[0]["tag"], "orclipper-print")
+                self.assertFalse(delivered[0]["renotify"])
+                self.assertTrue(delivered[0]["silent"])
+                self.assertIn("[█████░░░░░] 50% · ~12m", delivered[0]["body"])
+                sw = self.client.get("/sw.js")
+                self.assertEqual(sw.status_code, 200)
+                self.assertIn("getNotifications", sw.text)
+                self.assertIn("n.close()", sw.text)
+
+                # Disable print_progress -> no further progress pushes
+                self.client.post("/api/push/prefs", json={"endpoint": ep, "prefs": {"print_progress": False}})
+                _notif.send_push_event("progress", tag="orclipper-print", renotify=False, silent=True, file="klips.gcode", pct=75, bar="[████████░░]", eta="")
+                self.assertEqual(len(delivered), 1)
+            finally:
+                _cfg.PUSH_ENABLED = orig_enabled
+                _notif._PUSH_DEPS_OK = orig_deps
+                _notif.webpush = orig_webpush
+                _notif._ensure_vapid_keys = orig_vapid
+                _notif.resolve_data_dir = orig_resolve
+
+    def test_14_delete_active_gcode_returns_409(self):
+        from orclipper import printer as _pr
+
+        orig_url = _pr.MOONRAKER_URL
+        orig_get = _pr.requests.get
+        orig_del = _pr.requests.delete
+        deleted_urls = []
+
+        class _FakeResp:
+            def __init__(self, ok=True, payload=None):
+                self.ok = ok
+                self._payload = payload or {}
+            def json(self):
+                return self._payload
+            def raise_for_status(self):
+                if not self.ok:
+                    raise RuntimeError("HTTP error")
+
+        try:
+            _pr.MOONRAKER_URL = "http://moonraker.local"
+            _pr.requests.get = lambda url, **kw: _FakeResp(
+                True,
+                {"result": {"status": {"print_stats": {"state": "printing", "filename": "active_job.gcode"}}}},
+            )
+            _pr.requests.delete = lambda url, **kw: (deleted_urls.append(url) or _FakeResp(True))
+
+            # Active file -> 409 Conflict, Moonraker DELETE not called
+            r_busy = self.client.delete("/api/printer/gcodes?filename=active_job.gcode")
+            self.assertEqual(r_busy.status_code, 409)
+            self.assertEqual(len(deleted_urls), 0)
+
+            # Different file -> 200 OK, Moonraker DELETE called
+            r_ok = self.client.delete("/api/printer/gcodes?filename=other_job.gcode")
+            self.assertEqual(r_ok.status_code, 200)
+            self.assertEqual(len(deleted_urls), 1)
+            self.assertIn("other_job.gcode", deleted_urls[0])
+        finally:
+            _pr.MOONRAKER_URL = orig_url
+            _pr.requests.get = orig_get
+            _pr.requests.delete = orig_del
+
+    def test_15_push_prune_other_subscriptions(self):
+        import tempfile
+        from orclipper import config as _cfg, notifications as _notif
+
+        orig_enabled = _cfg.PUSH_ENABLED
+        orig_resolve = _notif.resolve_data_dir
+        with tempfile.TemporaryDirectory() as td:
+            td_path = Path(td)
+            try:
+                _cfg.PUSH_ENABLED = True
+                _notif.resolve_data_dir = lambda: td_path
+                for i in range(1, 4):
+                    r = self.client.post(
+                        "/api/push/subscribe",
+                        json={"subscription": {"endpoint": f"https://push.example.com/dev-{i}", "keys": {"p256dh": f"k{i}", "auth": f"a{i}"}}},
+                    )
+                    self.assertEqual(r.status_code, 200)
+
+                rp = self.client.post("/api/push/prune", json={"keep_endpoint": "https://push.example.com/dev-2"})
+                self.assertEqual(rp.status_code, 200)
+                self.assertEqual(rp.json()["removed"], 2)
+                self.assertEqual(rp.json()["subscriptions_count"], 1)
+                subs = _notif._load_subscriptions()
+                self.assertEqual([s["endpoint"] for s in subs], ["https://push.example.com/dev-2"])
+            finally:
+                _cfg.PUSH_ENABLED = orig_enabled
+                _notif.resolve_data_dir = orig_resolve
+
 
 if __name__ == "__main__":
     unittest.main(verbosity=2)

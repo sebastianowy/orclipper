@@ -43,15 +43,30 @@ self.addEventListener('push', (event) => {
     payload = { body: event.data ? event.data.text() : '' };
   }
   const title = payload.title || 'Orclipper';
+  const tag = payload.tag || 'orclipper-event';
   const options = {
     body: payload.body || '',
     icon: payload.icon || '/static/img/icon-192.png',
     badge: payload.badge || '/static/img/icon-192.png',
-    tag: payload.tag || 'orclipper-event',
+    tag,
     renotify: Boolean(payload.renotify),
+    silent: Boolean(payload.silent),
     data: { url: payload.url || '/' },
   };
-  event.waitUntil(self.registration.showNotification(title, options));
+  const show = async () => {
+    if (payload.replace !== false && self.registration.getNotifications) {
+      try {
+        const active = await self.registration.getNotifications();
+        for (const n of active) {
+          if (n.tag === tag) {
+            try { n.close(); } catch (_) {}
+          }
+        }
+      } catch (_) {}
+    }
+    await self.registration.showNotification(title, options);
+  };
+  event.waitUntil(show());
 });
 
 self.addEventListener('notificationclick', (event) => {
@@ -92,6 +107,7 @@ _MESSAGES: dict[str, dict[str, tuple[str, str]]] = {
     "pl": {
         "test": ("Orclipper — test powiadomień", "Powiadomienia Web Push działają poprawnie!"),
         "complete": ("Wydruk zakończony", "{file}{dur}"),
+        "progress": ("Drukowanie — {pct}%", "{file}\n{bar} {pct}%{eta}"),
         "paused": ("Wydruk wstrzymany", "{file}{detail}"),
         "error": ("Błąd drukarki", "{file}{detail}"),
         "disk_orclipper": ("Krytycznie mało miejsca (Orclipper)", "Wolne tylko {free} ({pct}%). Usuń stare projekty."),
@@ -103,6 +119,7 @@ _MESSAGES: dict[str, dict[str, tuple[str, str]]] = {
     "en": {
         "test": ("Orclipper — test notification", "Web Push notifications are working!"),
         "complete": ("Print finished", "{file}{dur}"),
+        "progress": ("Printing — {pct}%", "{file}\n{bar} {pct}%{eta}"),
         "paused": ("Print paused", "{file}{detail}"),
         "error": ("Printer error", "{file}{detail}"),
         "disk_orclipper": ("Critically low disk space (Orclipper)", "Only {free} free ({pct}%). Delete old projects."),
@@ -112,6 +129,47 @@ _MESSAGES: dict[str, dict[str, tuple[str, str]]] = {
         "print_start_error": ("Failed to start print", "{file}{detail}"),
     },
 }
+
+
+_DEFAULT_PUSH_PREFS: dict[str, bool] = {
+    "print_status": True,
+    "print_progress": True,
+    "print_errors": True,
+    "slicing": True,
+    "disk": True,
+}
+
+_EVENT_TO_PREF: dict[str, str] = {
+    "complete": "print_status",
+    "paused": "print_status",
+    "progress": "print_progress",
+    "error": "print_errors",
+    "print_start_error": "print_errors",
+    "slice_done": "slicing",
+    "slice_error": "slicing",
+    "disk_orclipper": "disk",
+    "disk_printer": "disk",
+}
+
+
+def _normalize_prefs(raw: Any, base: dict[str, Any] | None = None) -> dict[str, bool]:
+    out = dict(_DEFAULT_PUSH_PREFS)
+    if isinstance(base, dict):
+        for k in _DEFAULT_PUSH_PREFS:
+            if k in base:
+                out[k] = bool(base[k])
+    if isinstance(raw, dict):
+        for k in _DEFAULT_PUSH_PREFS:
+            if k in raw:
+                out[k] = bool(raw[k])
+    return out
+
+
+def _sub_accepts_event(sub: dict[str, Any], event_key: str) -> bool:
+    pref_key = _EVENT_TO_PREF.get(event_key)
+    if not pref_key:
+        return True
+    return _normalize_prefs(sub.get("prefs")).get(pref_key, True)
 
 
 def _is_push_enabled() -> bool:
@@ -244,6 +302,8 @@ def send_push_event(
     event_key: str,
     tag: str = "orclipper-event",
     target_endpoint: str | None = None,
+    renotify: bool = True,
+    silent: bool = False,
     **kwargs: Any,
 ) -> dict[str, int]:
     if not _is_push_enabled() or not _PUSH_DEPS_OK or webpush is None:
@@ -258,6 +318,7 @@ def send_push_event(
         targets = [s for s in subs if s.get("endpoint") == target_endpoint]
     else:
         targets = subs
+    targets = [s for s in targets if _sub_accepts_event(s, event_key)]
 
     if not targets:
         return {"sent": 0, "failed": 0, "pruned": 0}
@@ -278,20 +339,26 @@ def send_push_event(
                 "title": title,
                 "body": body,
                 "tag": tag,
-                "renotify": True,
+                "replace": True,
+                "renotify": bool(renotify),
+                "silent": bool(silent),
                 "url": "/",
             },
             ensure_ascii=False,
         )
+        topic = "".join(ch for ch in str(tag or "") if ch.isalnum() or ch in "-_")[:32]
+        wp_kwargs: dict[str, Any] = {
+            "subscription_info": {"endpoint": endpoint, "keys": keys},
+            "data": payload,
+            "vapid_private_key": priv_path,
+            "vapid_claims": {"sub": _resolve_vapid_subject(subject, sub)},
+            "ttl": 300,
+            "timeout": 10,
+        }
+        if topic:
+            wp_kwargs["headers"] = {"Topic": topic}
         try:
-            webpush(
-                subscription_info={"endpoint": endpoint, "keys": keys},
-                data=payload,
-                vapid_private_key=priv_path,
-                vapid_claims={"sub": _resolve_vapid_subject(subject, sub)},
-                ttl=300,
-                timeout=10,
-            )
+            webpush(**wp_kwargs)
             sent += 1
         except WebPushException as exc:
             status_code = getattr(getattr(exc, "response", None), "status_code", None)
@@ -394,16 +461,20 @@ def api_push_subscribe(request: Request, payload: dict[str, Any] = Body(...)):
     ua = str(payload.get("ua") or "").strip()[:160]
     raw_origin = str(request.headers.get("origin") or "").strip()
     origin = raw_origin if _is_valid_vapid_subject(raw_origin) else ""
+    raw_prefs = payload.get("prefs") if isinstance(payload.get("prefs"), dict) else None
     data_dir = resolve_data_dir()
 
     def _upsert():
         subs = _load_subscriptions()
+        existing = next((c for c in subs if c.get("endpoint") == endpoint), None)
+        merged_prefs = _normalize_prefs(raw_prefs, base=existing.get("prefs") if existing else None)
         entry = {
             "endpoint": endpoint,
             "keys": {"p256dh": p256dh, "auth": auth},
             "lang": lang,
             "ua": ua,
             "origin": origin,
+            "prefs": merged_prefs,
             "updated_at": int(time.time()),
         }
         replaced = False
@@ -417,10 +488,10 @@ def api_push_subscribe(request: Request, payload: dict[str, Any] = Body(...)):
         if len(subs) > 25:
             subs = subs[-25:]
         _save_subscriptions(subs)
-        return len(subs)
+        return len(subs), merged_prefs
 
-    count = _with_lock(data_dir / "push.lock", _upsert)
-    return {"status": "ok", "subscriptions_count": count}
+    count, saved_prefs = _with_lock(data_dir / "push.lock", _upsert)
+    return {"status": "ok", "subscriptions_count": count, "prefs": saved_prefs}
 
 
 @router.post("/api/push/unsubscribe")
@@ -441,6 +512,68 @@ def api_push_unsubscribe(payload: dict[str, Any] = Body(...)):
 
     count = _with_lock(data_dir / "push.lock", _remove)
     return {"status": "ok", "subscriptions_count": count}
+
+
+@router.post("/api/push/prune")
+def api_push_prune(payload: dict[str, Any] = Body(default={})):
+    if not _is_push_enabled():
+        return JSONResponse({"status": "push_disabled"}, status_code=403)
+    keep_endpoint = str((payload or {}).get("keep_endpoint") or "").strip()
+    if not keep_endpoint:
+        return JSONResponse({"status": "invalid_endpoint"}, status_code=400)
+
+    data_dir = resolve_data_dir()
+
+    def _prune_others():
+        subs = _load_subscriptions()
+        kept = [s for s in subs if s.get("endpoint") == keep_endpoint]
+        removed = len(subs) - len(kept)
+        if removed > 0:
+            _save_subscriptions(kept)
+        return removed, len(kept)
+
+    removed, remaining = _with_lock(data_dir / "push.lock", _prune_others)
+    return {"status": "ok", "removed": removed, "subscriptions_count": remaining}
+
+
+@router.post("/api/push/prefs")
+def api_push_prefs(payload: dict[str, Any] = Body(...)):
+    if not _is_push_enabled():
+        return JSONResponse({"status": "push_disabled"}, status_code=403)
+    endpoint = str((payload or {}).get("endpoint") or "").strip()
+    if not endpoint:
+        return JSONResponse({"status": "invalid_endpoint"}, status_code=400)
+
+    raw_prefs = payload.get("prefs") if isinstance(payload, dict) else None
+    if raw_prefs is None:
+        subs = _load_subscriptions()
+        found = next((s for s in subs if s.get("endpoint") == endpoint), None)
+        return {
+            "status": "ok",
+            "found": bool(found),
+            "prefs": _normalize_prefs(found.get("prefs") if found else None),
+        }
+
+    if not isinstance(raw_prefs, dict):
+        return JSONResponse({"status": "invalid_prefs"}, status_code=400)
+
+    data_dir = resolve_data_dir()
+
+    def _update():
+        subs = _load_subscriptions()
+        for cur in subs:
+            if cur.get("endpoint") == endpoint:
+                updated = _normalize_prefs(raw_prefs, base=cur.get("prefs"))
+                cur["prefs"] = updated
+                cur["updated_at"] = int(time.time())
+                _save_subscriptions(subs)
+                return True, updated
+        return False, _normalize_prefs(raw_prefs)
+
+    found, updated_prefs = _with_lock(data_dir / "push.lock", _update)
+    if not found:
+        return JSONResponse({"status": "not_found", "found": False, "prefs": updated_prefs}, status_code=404)
+    return {"status": "ok", "found": True, "prefs": updated_prefs}
 
 
 @router.post("/api/push/test")
@@ -469,12 +602,103 @@ def _fmt_duration(sec: float) -> str:
     return f" ({s}s)"
 
 
+def _get_progress_step() -> int:
+    raw = getattr(_cfg, "PUSH_PROGRESS_STEP", None)
+    if raw is None:
+        raw = os.getenv("PUSH_PROGRESS_STEP", "10")
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        val = 10
+    return max(5, min(50, val))
+
+
+def _get_progress_min_interval() -> int:
+    raw = getattr(_cfg, "PUSH_PROGRESS_MIN_INTERVAL_SEC", None)
+    if raw is None:
+        raw = os.getenv("PUSH_PROGRESS_MIN_INTERVAL_SEC", "120")
+    try:
+        val = int(raw)
+    except (TypeError, ValueError):
+        val = 120
+    return max(30, val)
+
+
+def _render_progress_bar(pct: int, width: int = 10) -> str:
+    clamped = max(0, min(100, int(pct)))
+    filled = round(clamped * width / 100)
+    return "[" + ("█" * filled) + ("░" * (width - filled)) + "]"
+
+
+def _format_eta(progress_ratio: float, print_duration: float) -> str:
+    if progress_ratio <= 0.02 or progress_ratio >= 0.995 or print_duration <= 0:
+        return ""
+    remaining = print_duration * (1.0 - progress_ratio) / progress_ratio
+    dur = _fmt_duration(remaining).strip(" ()")
+    return f" · ~{dur}" if dur else ""
+
+
+def _extract_progress_ratio(st_obj: dict[str, Any]) -> float:
+    ds = st_obj.get("display_status") or {}
+    vsd = st_obj.get("virtual_sdcard") or {}
+    vals = []
+    for raw in (ds.get("progress"), vsd.get("progress")):
+        try:
+            if raw is not None:
+                vals.append(float(raw))
+        except (TypeError, ValueError):
+            pass
+    best = max(vals) if vals else 0.0
+    return max(0.0, min(1.0, best))
+
+
+def _next_progress_bucket(
+    pct: int,
+    last_bucket: int,
+    last_sent_at: float,
+    now: float,
+    step: int,
+    min_interval: int,
+) -> tuple[bool, int]:
+    clamped = max(0, min(100, int(pct)))
+    if clamped >= 100:
+        return False, last_bucket
+    bucket = (clamped // step) * step
+    # Send initial progress notification as soon as print crosses 1%
+    if last_sent_at <= 0.0 and last_bucket == 0 and clamped >= 1:
+        return True, max(1, bucket)
+    if bucket <= 0 or bucket <= last_bucket:
+        return False, last_bucket
+    if last_sent_at > 0.0 and (now - last_sent_at) < min_interval:
+        return False, last_bucket
+    return True, bucket
+
+
+def _acquire_watcher_lock():
+    lock_path = resolve_data_dir() / "push_watcher.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lf = open(lock_path, "a+", encoding="utf-8")
+    try:
+        fcntl.flock(lf.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return lf
+    except BlockingIOError:
+        lf.close()
+        return None
+
+
 def _watcher_loop() -> None:
+    watcher_lock = _acquire_watcher_lock()
+    if watcher_lock is None:
+        return
     last_state: str | None = None
     last_webhook_state: str | None = None
     last_file = ""
+    last_progress_file = ""
+    last_progress_bucket = 0
+    last_progress_sent_at = 0.0
     last_disk_check = 0.0
     last_disk_alert: dict[str, float] = {}
+    last_err_log = 0.0
 
     while True:
         time.sleep(15)
@@ -484,14 +708,17 @@ def _watcher_loop() -> None:
         if not subs:
             last_state = None
             last_webhook_state = None
+            last_progress_file = ""
+            last_progress_bucket = 0
+            last_progress_sent_at = 0.0
             continue
 
+        now = time.monotonic()
         moonraker = getattr(_cfg, "MOONRAKER_URL", "")
         if moonraker:
             try:
                 r = requests.get(
-                    f"{moonraker}/printer/objects/query",
-                    params={"print_stats": "", "webhooks": ""},
+                    f"{moonraker}/printer/objects/query?print_stats&webhooks&display_status&virtual_sdcard",
                     timeout=4,
                 )
                 if r.ok:
@@ -503,9 +730,12 @@ def _watcher_loop() -> None:
                     fname = os.path.basename(str(ps.get("filename") or "")) or last_file
                     if fname:
                         last_file = fname
-                    dur = _fmt_duration(float(ps.get("print_duration") or 0))
+                    dur_sec = float(ps.get("print_duration") or 0)
+                    dur = _fmt_duration(dur_sec)
                     msg = str(ps.get("message") or wh.get("state_message") or "").strip()
                     detail = f" — {msg}" if msg else ""
+                    progress_ratio = _extract_progress_ratio(st_obj)
+                    pct = int(round(progress_ratio * 100))
 
                     if last_state is not None:
                         if state == "complete" and last_state in ("printing", "paused"):
@@ -515,15 +745,63 @@ def _watcher_loop() -> None:
                         elif state == "error" and last_state != "error":
                             send_push_event("error", tag="orclipper-error", file=fname or "Printer", detail=detail)
 
+                    if state == "printing":
+                        step = _get_progress_step()
+                        cur_bucket = (pct // step) * step
+                        if last_state is None:
+                            # Startup mid-print: record baseline without firing a stale notification
+                            last_progress_file = fname
+                            last_progress_bucket = cur_bucket
+                            last_progress_sent_at = now
+                        else:
+                            if (
+                                last_state not in ("printing", "paused")
+                                or (fname and last_progress_file and fname != last_progress_file)
+                                or (last_progress_bucket >= 20 and pct <= 5)
+                            ):
+                                last_progress_file = fname
+                                last_progress_bucket = 0
+                                last_progress_sent_at = 0.0
+                            should_send, next_bucket = _next_progress_bucket(
+                                pct,
+                                last_progress_bucket,
+                                last_progress_sent_at,
+                                now,
+                                step,
+                                _get_progress_min_interval(),
+                            )
+                            if should_send:
+                                is_initial = last_progress_sent_at <= 0.0
+                                res_prog = send_push_event(
+                                    "progress",
+                                    tag="orclipper-print",
+                                    renotify=is_initial,
+                                    silent=not is_initial,
+                                    file=fname or "G-code",
+                                    pct=pct,
+                                    bar=_render_progress_bar(pct),
+                                    eta=_format_eta(progress_ratio, dur_sec),
+                                )
+                                print(
+                                    f"[PUSH_PROGRESS] file={fname or 'G-code'} pct={pct}% bucket={next_bucket} res={res_prog}",
+                                    flush=True,
+                                )
+                                last_progress_bucket = next_bucket
+                                last_progress_sent_at = now
+                    elif state != "paused":
+                        last_progress_file = ""
+                        last_progress_bucket = 0
+                        last_progress_sent_at = 0.0
+
                     if last_webhook_state is not None and wh_state == "shutdown" and last_webhook_state != "shutdown":
                         send_push_event("error", tag="orclipper-error", file="Klipper shutdown", detail=detail)
 
                     last_state = state or last_state
                     last_webhook_state = wh_state or last_webhook_state
-            except Exception:
-                pass
-
-        now = time.monotonic()
+            except Exception as exc:
+                if now - last_err_log >= 300:
+                    last_err_log = now
+                    print(f"[PUSH_WATCHER_ERR] {exc}", flush=True)
         if now - last_disk_check >= 600:
             last_disk_check = now
             try:

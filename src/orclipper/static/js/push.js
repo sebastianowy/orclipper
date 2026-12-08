@@ -2,15 +2,34 @@
   const pushBox = document.getElementById("pushSettingsBox");
   const toggleBtn = document.getElementById("pushToggleBtn");
   const testBtn = document.getElementById("pushTestBtn");
+  const pruneBtn = document.getElementById("pushPruneBtn");
   const statusEl = document.getElementById("pushStatusText");
   const hintEl = document.getElementById("pushHintBox");
+  const prefsBox = document.getElementById("pushPrefsBox");
+  const prefEls = {
+    print_status: document.getElementById("pushPrefPrintStatus"),
+    print_progress: document.getElementById("pushPrefPrintProgress"),
+    print_errors: document.getElementById("pushPrefPrintErrors"),
+    slicing: document.getElementById("pushPrefSlicing"),
+    disk: document.getElementById("pushPrefDisk"),
+  };
   if (!toggleBtn || !statusEl) return;
 
-  const tr = (key, fallback, vars) => (window.t ? window.t(key, vars) : fallback);
+  const tr = (key, fallback, vars) => {
+    const val = window.t ? window.t(key, vars) : fallback;
+    return (val && val !== key) ? val : fallback;
+  };
 
   let serverStatus = null;
   let currentSub = null;
   let swReg = null;
+  let currentPrefs = {
+    print_status: true,
+    print_progress: true,
+    print_errors: true,
+    slicing: true,
+    disk: true,
+  };
 
   function urlBase64ToUint8Array(base64String) {
     const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
@@ -45,6 +64,39 @@
     hintEl.style.display = "block";
   }
 
+  function applyPrefsToUI() {
+    Object.entries(prefEls).forEach(([key, el]) => {
+      if (el) el.checked = currentPrefs[key] !== false;
+    });
+  }
+
+  function readPrefsFromUI() {
+    const out = {};
+    Object.entries(prefEls).forEach(([key, el]) => {
+      out[key] = el ? Boolean(el.checked) : true;
+    });
+    return out;
+  }
+
+  function updatePruneBtn(visible) {
+    if (!pruneBtn) return;
+    const total = Number(serverStatus?.subscriptions_count || 0);
+    const others = Math.max(0, total - 1);
+    if (!visible || others <= 0) {
+      pruneBtn.style.display = "none";
+      return;
+    }
+    pruneBtn.textContent = tr("push_prune_others", `Wyczyść inne urządzenia (${others})`, { count: others });
+    pruneBtn.style.display = "inline-flex";
+  }
+
+  function setPrefsVisibility(visible) {
+    if (!prefsBox) return;
+    prefsBox.style.display = visible ? "flex" : "none";
+    if (visible) applyPrefsToUI();
+    updatePruneBtn(visible);
+  }
+
   function renderUI() {
     const secure = window.isSecureContext;
     const supported = "serviceWorker" in navigator && "PushManager" in window && "Notification" in window;
@@ -54,6 +106,7 @@
       toggleBtn.disabled = true;
       toggleBtn.textContent = tr("push_enable", "Enable notifications");
       if (testBtn) testBtn.style.display = "none";
+      setPrefsVisibility(false);
       setHint(tr("push_hint_https", "Open Orclipper over HTTPS to enable Web Push notifications."), true);
       return;
     }
@@ -63,6 +116,7 @@
       toggleBtn.disabled = true;
       toggleBtn.textContent = tr("push_enable", "Enable notifications");
       if (testBtn) testBtn.style.display = "none";
+      setPrefsVisibility(false);
       setHint(tr("push_hint_ios_pwa", "On iOS: tap Share → Add to Home Screen, then open Orclipper from the Home Screen icon to enable push notifications."), true);
       return;
     }
@@ -71,6 +125,7 @@
       statusEl.textContent = tr("push_status_unsupported", "Not supported by this browser.");
       toggleBtn.disabled = true;
       if (testBtn) testBtn.style.display = "none";
+      setPrefsVisibility(false);
       setHint("", false);
       return;
     }
@@ -79,6 +134,7 @@
       statusEl.textContent = tr("push_status_server_missing", "Server push library not installed (rebuild Docker image).");
       toggleBtn.disabled = true;
       if (testBtn) testBtn.style.display = "none";
+      setPrefsVisibility(false);
       setHint("", false);
       return;
     }
@@ -87,6 +143,7 @@
       statusEl.textContent = tr("push_status_denied", "Blocked in browser settings.");
       toggleBtn.disabled = true;
       if (testBtn) testBtn.style.display = "none";
+      setPrefsVisibility(false);
       setHint("", false);
       return;
     }
@@ -100,31 +157,105 @@
       toggleBtn.classList.remove("btn-primary");
       toggleBtn.classList.add("btn-secondary");
       if (testBtn) testBtn.style.display = "inline-flex";
+      setPrefsVisibility(true);
     } else {
       statusEl.textContent = tr("push_status_disabled", "Disabled on this device.");
       toggleBtn.textContent = tr("push_enable", "Enable notifications");
       toggleBtn.classList.remove("btn-secondary");
       toggleBtn.classList.add("btn-primary");
       if (testBtn) testBtn.style.display = "none";
+      setPrefsVisibility(false);
     }
+  }
+
+  async function syncSubToServer(explicitPrefs = null) {
+    if (!currentSub) return null;
+    const body = {
+      subscription: currentSub.toJSON(),
+      lang: window.currentLang || document.documentElement.lang || "pl",
+      ua: navigator.userAgent,
+    };
+    if (explicitPrefs) body.prefs = explicitPrefs;
+    const res = await fetch("/api/push/subscribe", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(body),
+    });
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json().catch(() => ({}));
+    if (data && typeof data.prefs === "object") {
+      currentPrefs = { ...currentPrefs, ...data.prefs };
+    }
+    if (data && typeof data.subscriptions_count === "number" && serverStatus) {
+      serverStatus.subscriptions_count = data.subscriptions_count;
+    }
+    return data;
   }
 
   async function syncSubLang() {
     if (!currentSub) return;
     try {
-      await fetch("/api/push/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          subscription: currentSub.toJSON(),
-          lang: window.currentLang || document.documentElement.lang || "pl",
-          ua: navigator.userAgent,
-        }),
-      });
+      await syncSubToServer(null);
     } catch {
       // Ignore transient sync error
     }
   }
+
+  async function loadSubPrefs() {
+    if (!currentSub) return;
+    try {
+      const r = await fetch("/api/push/prefs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint: currentSub.endpoint }),
+      });
+      if (!r.ok) return;
+      const d = await r.json();
+      if (d && typeof d.prefs === "object") {
+        currentPrefs = { ...currentPrefs, ...d.prefs };
+      }
+      if (d && d.found === false) {
+        await syncSubToServer(currentPrefs).catch(() => {});
+      }
+      applyPrefsToUI();
+    } catch {
+      // Keep defaults on transient network error
+    }
+  }
+
+  async function saveSubPrefs() {
+    if (!currentSub) return;
+    const prev = { ...currentPrefs };
+    const next = readPrefsFromUI();
+    currentPrefs = next;
+    try {
+      const r = await fetch("/api/push/prefs", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ endpoint: currentSub.endpoint, prefs: next }),
+      });
+      if (r.status === 404) {
+        await syncSubToServer(next);
+        setHint("", false);
+        return;
+      }
+      if (!r.ok) throw new Error(`HTTP ${r.status}`);
+      const d = await r.json().catch(() => ({}));
+      if (d && typeof d.prefs === "object") {
+        currentPrefs = { ...currentPrefs, ...d.prefs };
+        applyPrefsToUI();
+      }
+      setHint("", false);
+    } catch {
+      currentPrefs = prev;
+      applyPrefsToUI();
+      setHint(tr("push_prefs_save_err", "Failed to save notification preferences."), true);
+    }
+  }
+
+  Object.values(prefEls).forEach((el) => {
+    el?.addEventListener("change", saveSubPrefs);
+  });
 
   async function refreshPushState() {
     try {
@@ -149,6 +280,9 @@
       } catch {
         currentSub = null;
       }
+    }
+    if (currentSub) {
+      await loadSubPrefs();
     }
     renderUI();
   }
@@ -189,19 +323,17 @@
         userVisibleOnly: true,
         applicationServerKey: urlBase64ToUint8Array(serverStatus.vapid_public_key),
       });
-      const res = await fetch("/api/push/subscribe", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          subscription: sub.toJSON(),
-          lang: window.currentLang || document.documentElement.lang || "pl",
-          ua: navigator.userAgent,
-        }),
-      });
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
       currentSub = sub;
+      currentPrefs = {
+        print_status: true,
+        print_errors: true,
+        slicing: true,
+        disk: true,
+      };
+      await syncSubToServer(currentPrefs);
       renderUI();
     } catch (err) {
+      currentSub = null;
       setHint(err?.message || "Push subscription failed.", true);
       toggleBtn.disabled = false;
     }
@@ -227,6 +359,38 @@
       setHint(tr("push_test_failed", "Failed to deliver test notification."), true);
     } finally {
       testBtn.disabled = false;
+    }
+  });
+
+  pruneBtn?.addEventListener("click", async () => {
+    if (!currentSub) return;
+    const total = Number(serverStatus?.subscriptions_count || 0);
+    const others = Math.max(0, total - 1);
+    const msg = tr(
+      "push_prune_confirm",
+      `Usunąć ${others} pozostałych subskrypcji push i zostawić tylko to urządzenie?`,
+      { count: others }
+    );
+    if (window.uiConfirm && !(await window.uiConfirm(msg, { danger: true, okText: tr("btn_delete", "Usuń") }))) {
+      return;
+    }
+    pruneBtn.disabled = true;
+    setHint("", false);
+    try {
+      const r = await fetch("/api/push/prune", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ keep_endpoint: currentSub.endpoint }),
+      });
+      const d = await r.json().catch(() => ({}));
+      if (!r.ok) throw new Error(d.detail || `HTTP ${r.status}`);
+      if (serverStatus) serverStatus.subscriptions_count = Number(d.subscriptions_count ?? 1);
+      renderUI();
+      setHint(tr("push_pruned_ok", `Usunięto stare subskrypcje: ${d.removed ?? 0}`, { removed: d.removed ?? 0 }), false);
+    } catch {
+      setHint(tr("push_prune_failed", "Nie udało się wyczyścić starych subskrypcji."), true);
+    } finally {
+      pruneBtn.disabled = false;
     }
   });
 

@@ -366,6 +366,102 @@ def _notify_slice_outcome(
         pass
 
 
+def _strip_gcode_3mf_to_clean_3mf(src_path: str, dst_path: str) -> tuple[bool, str]:
+    """Strip foreign Metadata/ and embedded G-code from a .gcode.3mf, keeping 3D geometry."""
+    try:
+        with zipfile.ZipFile(src_path, "r") as zin:
+            entries = zin.infolist()
+            has_mesh = False
+            for info in entries:
+                low = info.filename.lower()
+                if low.startswith("metadata/") or low.endswith(".gcode"):
+                    continue
+                if low.endswith(".model"):
+                    raw_xml = zin.read(info.filename)
+                    if b"<mesh" in raw_xml or b"<triangle" in raw_xml or b"<vertex" in raw_xml:
+                        has_mesh = True
+                        break
+            if not has_mesh:
+                return (
+                    False,
+                    "Ten plik .gcode.3mf nie zawiera siatki 3D (tylko gotowy G-code innej drukarki). Pobierz czysty .3mf lub .stl.",
+                )
+            with zipfile.ZipFile(dst_path, "w", zipfile.ZIP_DEFLATED) as zout:
+                for info in entries:
+                    low = info.filename.lower()
+                    if low.startswith("metadata/") or low.endswith(".gcode"):
+                        continue
+                    zout.writestr(info, zin.read(info.filename))
+        return True, ""
+    except zipfile.BadZipFile:
+        return False, "Uszkodzone archiwum .gcode.3mf."
+    except Exception as exc:
+        return False, f"Nie udało się wyodrębnić modelu 3D z .gcode.3mf: {exc}"
+
+
+def _parse_gcode_header_meta(gcode: str) -> dict:
+    """Extract printer/filament/process hints and tool slot from an uploaded G-code file."""
+    lines = gcode.splitlines()
+    sample = lines[:300] + (lines[-300:] if len(lines) > 300 else [])
+
+    meta: dict[str, str] = {}
+    patterns = {
+        "printer_model": re.compile(r"^;\s*(?:printer_model|printer_settings_id)\s*=\s*(.+)$", re.I),
+        "filament_settings": re.compile(r"^;\s*filament_settings_id\s*=\s*(.+)$", re.I),
+        "filament_type": re.compile(r"^;\s*filament_type\s*=\s*(.+)$", re.I),
+        "process_label": re.compile(r"^;\s*print_settings_id\s*=\s*(.+)$", re.I),
+    }
+    for ln in sample:
+        s = ln.strip()
+        if not s.startswith(";"):
+            continue
+        for key, pat in patterns.items():
+            if key in meta:
+                continue
+            m = pat.match(s)
+            if m:
+                val = m.group(1).strip().strip('"')
+                if ";" in val:
+                    val = val.split(";", 1)[0].strip().strip('"')
+                if val:
+                    meta[key] = val
+
+    detected_slot = None
+    m_ext = re.search(r"EXTRUDER=([0-3])\b", gcode[:50000])
+    if m_ext:
+        detected_slot = int(m_ext.group(1))
+    else:
+        m_tool = re.search(r"(?m)^T([0-3])(?=\s*(?:;.*)?$)", gcode[:50000])
+        if m_tool:
+            detected_slot = int(m_tool.group(1))
+
+    filament_label = meta.get("filament_settings") or meta.get("filament_type") or ""
+    printer_model = meta.get("printer_model") or ""
+    process_label = meta.get("process_label") or ""
+
+    printer_warning = ""
+    try:
+        from . import config as _cfg
+
+        cfg_machine = str(getattr(_cfg, "MACHINE_PROFILE", "") or "").lower()
+        pm_low = printer_model.lower()
+        if pm_low and "qidi" in cfg_machine and "qidi" not in pm_low:
+            printer_warning = (
+                f"Plik G-code wygląda na pocięty pod inną drukarkę ({printer_model}). "
+                "Upewnij się przed uruchomieniem, że jest zgodny z Twoją drukarką."
+            )
+    except Exception:
+        pass
+
+    return {
+        "printer_model": printer_model,
+        "filament_label": filament_label,
+        "process_label": process_label,
+        "detected_slot": detected_slot,
+        "printer_warning": printer_warning,
+    }
+
+
 def _build_slice_hints(
     rc: int,
     full_out: str,
@@ -478,13 +574,19 @@ async def slice_model(
                 if itype == "file":
                     fobj = files[int(item["file_index"])]
                     orig_name = os.path.basename(fobj.filename or f"model_{idx}.stl")
-                    if orig_name.lower().endswith(".gcode.3mf"):
-                        return JSONResponse({"status": "gcode_3mf_not_supported", "stderr": "Plik .gcode.3mf zawiera już gotowy G-code bez modelu 3D. Pobierz czysty .3mf lub .stl."}, status_code=400)
-                    if idx == 0:
-                        first_stem = pathlib.Path(orig_name).stem
                     in_path = os.path.join(workdir, f"p{idx}_{orig_name}")
                     with open(in_path, "wb") as f:
                         shutil.copyfileobj(fobj.file, f)
+                    if orig_name.lower().endswith(".gcode.3mf"):
+                        clean_name = orig_name[:-10] + ".3mf"
+                        clean_path = os.path.join(workdir, f"p{idx}_{clean_name}")
+                        ok_3mf, err_3mf = _strip_gcode_3mf_to_clean_3mf(in_path, clean_path)
+                        if not ok_3mf:
+                            return JSONResponse({"status": "gcode_3mf_not_supported", "stderr": err_3mf}, status_code=400)
+                        orig_name = clean_name
+                        in_path = clean_path
+                    if idx == 0:
+                        first_stem = pathlib.Path(orig_name).stem
                     if orig_name.lower().endswith(".scad"):
                         stl_path = os.path.join(workdir, f"p{idx}_{pathlib.Path(orig_name).stem}.stl")
                         scad_res = compile_scad_to_stl(in_path, stl_path)
@@ -541,11 +643,17 @@ async def slice_model(
             has_file = file is not None and bool(file.filename)
             if has_file:
                 safe_name = os.path.basename(file.filename)
-                if safe_name.lower().endswith(".gcode.3mf"):
-                    return JSONResponse({"status": "gcode_3mf_not_supported", "stderr": "Plik .gcode.3mf zawiera już gotowy G-code bez modelu 3D. Pobierz czysty .3mf lub .stl."}, status_code=400)
                 input_path = os.path.join(workdir, safe_name)
                 with open(input_path, "wb") as f:
                     shutil.copyfileobj(file.file, f)
+                if safe_name.lower().endswith(".gcode.3mf"):
+                    clean_name = safe_name[:-10] + ".3mf"
+                    clean_path = os.path.join(workdir, clean_name)
+                    ok_3mf, err_3mf = _strip_gcode_3mf_to_clean_3mf(input_path, clean_path)
+                    if not ok_3mf:
+                        return JSONResponse({"status": "gcode_3mf_not_supported", "stderr": err_3mf}, status_code=400)
+                    safe_name = clean_name
+                    input_path = clean_path
                 if safe_name.lower().endswith(".scad"):
                     stl_path = os.path.join(workdir, pathlib.Path(safe_name).stem + ".stl")
                     scad_res = compile_scad_to_stl(input_path, stl_path)
@@ -859,3 +967,62 @@ def get_gcode(job_id: str, plate: int = 1):
         return JSONResponse({"status": "not_found"}, status_code=404)
     idx = max(0, min(plate - 1, len(files) - 1))
     return FileResponse(files[idx], media_type="text/plain; charset=utf-8")
+
+@router.post("/upload-gcode")
+async def upload_gcode_direct(
+    file: UploadFile = File(...),
+    slot: int = Form(0),
+):
+    cleanup_old_jobs()
+    orig_name = os.path.basename((file.filename or "").strip())
+    if not orig_name or not orig_name.lower().endswith(".gcode"):
+        return JSONResponse(
+            {"status": "invalid_gcode", "stderr": "Wymagany jest plik z rozszerzeniem .gcode."},
+            status_code=400,
+        )
+
+    raw_bytes = await file.read()
+    if not raw_bytes:
+        return JSONResponse({"status": "empty_gcode", "stderr": "Plik .gcode jest pusty."}, status_code=400)
+
+    job_id = uuid.uuid4().hex[:12]
+    job_dir = JOBS_DIR / job_id
+    job_dir.mkdir(parents=True, exist_ok=True)
+    safe_stem = re.sub(r"[^a-zA-Z0-9._-]+", "_", pathlib.Path(orig_name).stem).strip("._") or "uploaded"
+    upload_name = f"{safe_stem}.gcode"
+    saved_gcode = job_dir / upload_name
+    saved_gcode.write_bytes(raw_bytes)
+
+    gcode_text = raw_bytes.decode("utf-8", errors="ignore")
+    hdr = _parse_gcode_header_meta(gcode_text)
+    eff_slot = hdr["detected_slot"] if hdr["detected_slot"] is not None else slot
+    est_time, est_weight = parse_gcode_stats(saved_gcode)
+    temps = _parse_gcode_temps(gcode_text, slot=eff_slot)
+    size_mb = round(saved_gcode.stat().st_size / (1024 * 1024), 1)
+
+    plate = {
+        "index": 1,
+        "file": upload_name,
+        "est_time": est_time,
+        "est_weight": est_weight,
+        "temps": temps,
+        "size_mb": size_mb,
+        "gcode_url": f"/gcode/{job_id}?plate=1",
+    }
+    return {
+        "status": "ok",
+        "uploaded_gcode": True,
+        "job_id": job_id,
+        "project_id": None,
+        "file": upload_name,
+        "size_mb": size_mb,
+        "est_time": est_time,
+        "est_weight": est_weight,
+        "gcode_url": plate["gcode_url"],
+        "filament_label": hdr["filament_label"],
+        "process_label": hdr["process_label"],
+        "printer_model": hdr["printer_model"],
+        "printer_warning": hdr["printer_warning"],
+        "detected_slot": hdr["detected_slot"],
+        "plates": [plate],
+    }

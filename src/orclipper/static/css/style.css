@@ -14,6 +14,8 @@ body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; max-width: 68
 .state-badge.state-standby { background: rgba(48, 209, 88, 0.14); border-color: rgba(48, 209, 88, 0.45); color: #7ef2a6; }
 .state-badge.state-printing { background: rgba(10, 132, 255, 0.18); border-color: rgba(10, 132, 255, 0.55); color: #7cc4ff; }
 .state-badge.state-printing::before { animation: pulseDot 1.4s ease-in-out infinite; }
+.state-badge.state-preparing { background: rgba(255, 159, 10, 0.16); border-color: rgba(255, 159, 10, 0.55); color: #ffd60a; }
+.state-badge.state-preparing::before { animation: pulseDot 1.1s ease-in-out infinite; }
 .state-badge.state-paused { background: rgba(255, 159, 10, 0.16); border-color: rgba(255, 159, 10, 0.5); color: #ffd60a; }
 .state-badge.state-complete { background: rgba(52, 199, 89, 0.18); border-color: rgba(52, 199, 89, 0.55); color: #6ee7b7; }
 .state-badge.state-cancelled { background: rgba(255, 159, 10, 0.12); border-color: rgba(255, 159, 10, 0.35); color: #f6ad55; }
@@ -572,3 +574,514 @@ select, input, textarea {
 
 /* Unified UI dialog modal (confirm / alert / prompt) */
 .ui-dialog-msg { font-size: 14px; line-height: 1.45; color: #e5e5ea; white-space: pre-line; word-break: break-word; }
+
+/* step1_collapsible_scale_and_equal_checks */
+details.scale-box {
+  margin-top: 14px;
+  padding: 12px 14px;
+  border-radius: 10px;
+  border: 1px solid #333;
+  background: #18181b;
+}
+details.scale-box > summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e5e5ea;
+  list-style: none;
+  user-select: none;
+}
+details.scale-box > summary::-webkit-details-marker {
+  display: none;
+}
+details.scale-box > summary::before {
+  content: "▸";
+  font-size: 11px;
+  color: #8e8e93;
+  margin-right: 6px;
+  transition: transform 0.15s ease;
+}
+details.scale-box[open] > summary::before {
+  transform: rotate(90deg);
+}
+details.scale-box > summary > span:first-child {
+  margin-right: auto;
+}
+.scale-body {
+  margin-top: 10px;
+}
+
+/* Uniform 44px height & matching styling across all option rows including Brim */
+.checks {
+  display: grid !important;
+  grid-template-columns: 1fr !important;
+  gap: 8px !important;
+  margin-top: 14px;
+}
+.checks > .check-item,
+.checks > .brim-box {
+  min-height: 44px;
+  padding: 6px 12px;
+  margin: 0;
+  border-radius: 10px;
+  border: 1px solid #333;
+  background: #1d1d1f;
+  font-weight: 500;
+  font-size: 14px;
+  color: #ddd;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  box-sizing: border-box;
+  width: 100%;
+}
+.checks > .brim-box {
+  flex-wrap: wrap;
+}
+.checks > .brim-box input[type="checkbox"] {
+  width: auto;
+  height: auto;
+  margin: 0;
+  accent-color: #0a84ff;
+  transform: scale(1.15);
+  flex-shrink: 0;
+}
+.checks > .brim-box select {
+  width: auto;
+  min-width: 0;
+  height: 30px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 8px;
+  font-size: 13px;
+  line-height: 28px;
+  flex-shrink: 0;
+}
+.checks > .brim-box .brim-width-wrap {
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #aeaeb2;
+}
+.checks > .brim-box .brim-width-wrap input {
+  width: 58px;
+  height: 30px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 6px;
+  font-size: 13px;
+  line-height: 28px;
+  text-align: center;
+}
+@media (max-width: 768px) {
+  .checks > .brim-box select,
+  .checks > .brim-box .brim-width-wrap input {
+    font-size: 16px !important;
+    height: 30px;
+    min-height: 30px;
+    line-height: 28px;
+    padding: 0 6px;
+  }
+}
+
+/* codemirror6_and_scad_params */
+.scad-cm-host {
+  display: none;
+  width: 100%;
+  height: 100%;
+  min-height: 240px;
+}
+.scad-editor-wrap.cm-active {
+  display: block;
+  padding: 0;
+  overflow: hidden;
+}
+.scad-editor-wrap.cm-active .scad-gutter,
+.scad-editor-wrap.cm-active .scad-highlight {
+  display: none !important;
+}
+.scad-editor-wrap.cm-active .scad-code-stage {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+}
+.scad-editor-wrap.cm-active .scad-cm-host {
+  display: block;
+}
+.scad-cm-host .cm-editor {
+  height: 280px;
+  font-size: 13px;
+}
+.scad-editor-shell.fullscreen .scad-cm-host {
+  height: 100%;
+}
+.scad-editor-shell.fullscreen .scad-cm-host .cm-editor {
+  height: 100%;
+}
+.scad-shortcuts-hint {
+  margin-top: 6px;
+  font-size: 11px;
+  color: #8e8e93;
+  line-height: 1.4;
+}
+.scad-editor-shell.fullscreen .scad-shortcuts-hint {
+  margin-top: 6px;
+  flex-shrink: 0;
+}
+
+/* OpenSCAD Customizer collapsible parameters panel */
+details.scad-params-box {
+  margin-top: 10px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  border: 1px solid #333;
+  background: #18181b;
+}
+details.scad-params-box > summary {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 13px;
+  font-weight: 600;
+  color: #e5e5ea;
+  list-style: none;
+  user-select: none;
+}
+details.scad-params-box > summary::-webkit-details-marker {
+  display: none;
+}
+details.scad-params-box > summary::before {
+  content: "▸";
+  font-size: 11px;
+  color: #8e8e93;
+  margin-right: 6px;
+  transition: transform 0.15s ease;
+}
+details.scad-params-box[open] > summary::before {
+  transform: rotate(90deg);
+}
+details.scad-params-box > summary > span:first-child {
+  margin-right: auto;
+}
+.scad-params-body {
+  margin-top: 10px;
+}
+.scad-params-empty {
+  font-size: 12px;
+  color: #8e8e93;
+  line-height: 1.45;
+}
+.scad-param-group {
+  font-size: 11px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #9cd0ff;
+  margin: 10px 0 6px;
+}
+.scad-param-group:first-child {
+  margin-top: 0;
+}
+.scad-params-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+}
+.scad-param-field {
+  background: #141417;
+  border: 1px solid #2b2b33;
+  border-radius: 8px;
+  padding: 8px 10px;
+  min-width: 0;
+}
+.scad-param-field.scad-param-wide {
+  grid-column: 1 / -1;
+}
+.scad-param-label-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 5px;
+}
+.scad-param-name {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  font-size: 12px;
+  font-weight: 600;
+  color: #e5e5ea;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.scad-param-field input[type="number"],
+.scad-param-field input[type="text"],
+.scad-param-field select {
+  width: 100%;
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 13px;
+}
+.scad-param-bool {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  margin: 2px 0 0;
+  font-size: 13px;
+  color: #d1d1d6;
+  cursor: pointer;
+}
+.scad-param-bool input {
+  width: auto;
+  margin: 0;
+  accent-color: #0a84ff;
+  transform: scale(1.15);
+}
+.scad-param-range-row {
+  display: grid;
+  grid-template-columns: 1fr 84px;
+  align-items: center;
+  gap: 8px;
+}
+.scad-param-range-row input[type="range"] {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  accent-color: #0a84ff;
+  background: transparent;
+  border: none;
+}
+.scad-param-vec-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(72px, 1fr));
+  gap: 6px;
+}
+.scad-param-vec-cell {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  margin: 0;
+  font-size: 11px;
+  color: #8e8e93;
+}
+.scad-param-desc {
+  display: block;
+  margin-top: 4px;
+  font-size: 11px;
+  color: #8e8e93;
+  line-height: 1.35;
+}
+.scad-params-dirty {
+  margin-top: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  font-size: 11px;
+  color: #ffe58f;
+  background: rgba(255, 214, 10, 0.1);
+  border: 1px solid rgba(255, 214, 10, 0.35);
+}
+.scad-params-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 10px;
+}
+.scad-params-actions button {
+  margin: 0;
+  min-height: 36px;
+  font-size: 13px;
+  padding: 6px 10px;
+}
+
+@media (max-width: 600px) {
+  .scad-params-grid {
+    grid-template-columns: 1fr;
+  }
+  .scad-shortcuts-hint {
+    display: none;
+  }
+}
+@media (max-width: 768px) {
+  .scad-cm-host .cm-editor {
+    font-size: 16px;
+  }
+}
+
+/* scad_tools_cm6_and_disabled_pills */
+.scad-editor-shell.fullscreen .scad-editor-wrap.cm-active {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.p-temp-pill:disabled {
+  opacity: 1 !important;
+  color: #f2f2f7 !important;
+  background: #1b1b20;
+  border-color: #2f2f38;
+  cursor: not-allowed !important;
+}
+.p-temp-pill:disabled:hover {
+  background: #1b1b20;
+  border-color: #2f2f38;
+  transform: none;
+}
+#pPreheatBtn:disabled,
+#pToolsBtn:disabled,
+#toolsModal button:disabled,
+#preheatModal button:disabled,
+#tempModal button:disabled,
+#step3PrintBtn:disabled,
+#queueStartNextBtn:disabled,
+#inventoryModal button:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+}
+
+/* scad_toolbar_styles */
+.scad-toolbar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin: 0 0 6px 0;
+  flex-shrink: 0;
+}
+.scad-toolbar .scad-tool-btn {
+  width: auto !important;
+  flex: 0 0 auto;
+  margin: 0;
+  padding: 5px 10px;
+  min-height: 32px;
+  font-size: 12px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+.scad-toolbar .scad-history-select {
+  flex: 1 1 180px;
+  min-width: 0;
+  width: auto;
+  margin: 0;
+  height: 32px;
+  min-height: 32px;
+  padding: 4px 8px;
+  font-size: 12px;
+}
+@media (max-width: 768px) {
+  .scad-toolbar .scad-history-select {
+    flex: 1 1 100%;
+    height: 36px;
+    min-height: 36px;
+  }
+}
+
+/* push_category_prefs */
+.push-prefs-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 10px;
+  border-top: 1px solid #2b2b33;
+}
+.push-prefs-title {
+  font-size: 11px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: #8e8e93;
+  margin-bottom: 2px;
+}
+.push-pref-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 7px 10px;
+  border-radius: 8px;
+  border: 1px solid #2c2c34;
+  background: #141417;
+  font-size: 13px;
+  font-weight: 500;
+  color: #e5e5ea;
+  cursor: pointer;
+}
+.push-pref-item input[type="checkbox"] {
+  width: auto;
+  margin: 0;
+  accent-color: #0a84ff;
+  transform: scale(1.1);
+  flex-shrink: 0;
+}
+
+/* stable_single_row_temp_pills */
+.p-row-temps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap !important;
+  gap: 6px;
+}
+.p-temps-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap !important;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.p-temp-pill {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+#pPreheatBtn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .p-row-temps {
+    gap: 4px;
+  }
+  .p-temps-group {
+    gap: 4px;
+  }
+  .p-temp-pill {
+    font-size: 11px !important;
+    padding: 5px 6px !important;
+    letter-spacing: -0.01em;
+  }
+  #pPreheatBtn {
+    font-size: 11px !important;
+    padding: 5px 8px !important;
+  }
+}
+@media (max-width: 400px) {
+  .p-temp-pill {
+    font-size: 10.5px !important;
+    padding: 5px 5px !important;
+  }
+  #pPreheatBtn {
+    font-size: 10.5px !important;
+    padding: 5px 7px !important;
+  }
+}
+
+/* locked_active_file_delete */
+.queue-del:disabled {
+  opacity: 0.35;
+  cursor: not-allowed !important;
+  pointer-events: auto;
+}
+.queue-del:disabled:hover {
+  background: inherit;
+  color: inherit;
+  border-color: inherit;
+}

@@ -3,31 +3,96 @@
   let maxItems = 200;
   let historyItems = [];
 
-  const ta = document.querySelector('textarea[name*="scad" i], textarea[id*="scad" i], textarea');
+  const ta = document.getElementById("scadCode") || document.querySelector('textarea[name*="scad" i], textarea[id*="scad" i], textarea');
   if (!ta) return;
   const nameInput = document.getElementById("scadName") || document.querySelector('input[name="scad_name"]');
   const previewBtn = document.getElementById("previewScadBtn");
+  const editorWrap = document.getElementById("scadEditorWrap");
 
-  const bar = document.createElement("div");
-  bar.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 6px 0;";
+  const tr = (key, fallback, vars) => {
+    const val = window.t ? window.t(key, vars) : fallback;
+    return (val && val !== key) ? val : fallback;
+  };
 
-  const btnStyle = "width:auto;flex:0 0 auto;white-space:nowrap;padding:4px 8px;font-size:12px;cursor:pointer;";
+  function getCode() {
+    if (window.orclipperScadEditor && typeof window.orclipperScadEditor.getValue === "function") {
+      return window.orclipperScadEditor.getValue();
+    }
+    return ta.value || "";
+  }
+
+  function setCode(val) {
+    const next = String(val ?? "");
+    if (window.orclipperScadEditor && typeof window.orclipperScadEditor.setValue === "function") {
+      window.orclipperScadEditor.setValue(next);
+    } else {
+      ta.value = next;
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }
+
+  function focusEditor() {
+    if (window.orclipperScadEditor && typeof window.orclipperScadEditor.focus === "function") {
+      window.orclipperScadEditor.focus();
+    } else {
+      ta.focus();
+    }
+  }
+
+  async function copyTextToClipboard(text) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      await navigator.clipboard.writeText(text);
+      return true;
+    }
+    const tmp = document.createElement("textarea");
+    tmp.value = text;
+    tmp.setAttribute("readonly", "");
+    tmp.style.cssText = "position:fixed;top:-9999px;left:-9999px;opacity:0;";
+    document.body.appendChild(tmp);
+    tmp.select();
+    let ok = false;
+    try {
+      ok = document.execCommand("copy");
+    } finally {
+      tmp.remove();
+    }
+    return ok;
+  }
+
+  let bar = document.getElementById("scadToolbar");
+  if (!bar) {
+    bar = document.createElement("div");
+    bar.id = "scadToolbar";
+    bar.className = "scad-toolbar";
+    if (editorWrap && editorWrap.parentElement) {
+      editorWrap.parentElement.insertBefore(bar, editorWrap);
+    } else {
+      ta.parentElement.insertBefore(bar, ta);
+    }
+  } else {
+    bar.innerHTML = "";
+  }
 
   const pasteBtn = document.createElement("button");
   pasteBtn.type = "button";
-  pasteBtn.textContent = window.t ? window.t("scad_paste") : "Wklej";
-  pasteBtn.style.cssText = btnStyle;
+  pasteBtn.className = "btn-secondary scad-tool-btn";
+  pasteBtn.textContent = tr("scad_paste", "Wklej");
+
+  const copyBtn = document.createElement("button");
+  copyBtn.type = "button";
+  copyBtn.className = "btn-secondary scad-tool-btn";
+  copyBtn.textContent = tr("scad_copy", "Kopiuj");
 
   const clearBtn = document.createElement("button");
   clearBtn.type = "button";
-  clearBtn.textContent = window.t ? window.t("scad_clear") : "Wyczyść";
-  clearBtn.style.cssText = btnStyle;
+  clearBtn.className = "btn-secondary scad-tool-btn";
+  clearBtn.textContent = tr("scad_clear", "Wyczyść");
 
   const histSel = document.createElement("select");
-  histSel.style.cssText = "flex:1 1 200px;min-width:0;padding:4px 6px;font-size:12px;";
+  histSel.className = "scad-history-select";
+  histSel.setAttribute("aria-label", tr("scad_history_label", "Historia kodów SCAD"));
 
-  bar.append(pasteBtn, clearBtn, histSel);
-  ta.parentElement.insertBefore(bar, ta);
+  bar.append(pasteBtn, copyBtn, clearBtn, histSel);
 
   function renderHistory() {
     const prevVal = histSel.value;
@@ -35,8 +100,8 @@
     const def = document.createElement("option");
     def.value = "";
     def.textContent = historyItems.length
-      ? (window.t ? window.t("scad_history_count", { count: historyItems.length, max: maxItems }) : `Historia kodów SCAD (${historyItems.length}/${maxItems})`)
-      : (window.t ? window.t("scad_history_empty") : "Historia kodów SCAD (pusta)");
+      ? tr("scad_history_count", `Historia kodów SCAD (${historyItems.length}/${maxItems})`, { count: historyItems.length, max: maxItems })
+      : tr("scad_history_empty", "Historia kodów SCAD (pusta)");
     histSel.appendChild(def);
 
     historyItems.forEach((it, idx) => {
@@ -92,10 +157,20 @@
     }
   }
 
-  // Wymaganie nazwy przy kliknięciu "Podgląd 3D" (capture = odpala się przed slicer.js)
+  function flashButton(btn, tempText, ms = 1600) {
+    const orig = btn.dataset.origLabel || btn.textContent;
+    btn.dataset.origLabel = orig;
+    btn.textContent = tempText;
+    if (btn._flashTimer) clearTimeout(btn._flashTimer);
+    btn._flashTimer = setTimeout(() => {
+      btn.textContent = btn.dataset.origLabel || orig;
+    }, ms);
+  }
+
+  // Require project name before clicking "Preview 3D" (capture = runs before slicer.js)
   if (previewBtn) {
     previewBtn.addEventListener("click", (e) => {
-      const code = (ta.value || "").trim();
+      const code = getCode().trim();
       const name = (nameInput?.value || "").trim();
       if (!name) {
         e.preventDefault();
@@ -110,43 +185,51 @@
   }
 
   pasteBtn.addEventListener("click", async () => {
-    const orig = pasteBtn.textContent;
     if (!navigator.clipboard || !navigator.clipboard.readText) {
-      pasteBtn.textContent = window.t ? window.t("scad_paste_http") : "Ctrl+V";
-      ta.focus();
-      setTimeout(() => { pasteBtn.textContent = orig; }, 2200);
+      flashButton(pasteBtn, tr("scad_paste_http", "Ctrl+V"), 2200);
+      focusEditor();
       return;
     }
     try {
       const txt = await navigator.clipboard.readText();
       if (txt) {
-        ta.value = txt;
-        ta.dispatchEvent(new Event("input", { bubbles: true }));
-        pasteBtn.textContent = window.t ? window.t("scad_pasted") : "Wklejono";
+        setCode(txt);
+        focusEditor();
+        flashButton(pasteBtn, tr("scad_pasted", "Wklejono"));
       } else {
-        pasteBtn.textContent = window.t ? window.t("scad_clipboard_empty") : "Pusty schowek";
+        flashButton(pasteBtn, tr("scad_clipboard_empty", "Pusty schowek"));
       }
     } catch {
-      pasteBtn.textContent = window.t ? window.t("scad_clipboard_denied") : "Brak dostępu";
-      ta.focus();
-    } finally {
-      setTimeout(() => { pasteBtn.textContent = orig; }, 1600);
+      flashButton(pasteBtn, tr("scad_clipboard_denied", "Brak dostępu"));
+      focusEditor();
+    }
+  });
+
+  copyBtn.addEventListener("click", async () => {
+    const code = getCode();
+    if (!code.trim()) {
+      flashButton(copyBtn, tr("scad_copy_empty", "Brak kodu"));
+      return;
+    }
+    try {
+      const ok = await copyTextToClipboard(code);
+      flashButton(copyBtn, ok ? tr("scad_copied", "Skopiowano") : tr("scad_clipboard_denied", "Brak dostępu"));
+    } catch {
+      flashButton(copyBtn, tr("scad_clipboard_denied", "Brak dostępu"));
     }
   });
 
   clearBtn.addEventListener("click", () => {
-    ta.value = "";
-    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    setCode("");
     histSel.value = "";
-    ta.focus();
+    focusEditor();
   });
 
   histSel.addEventListener("change", () => {
     if (histSel.value === "") return;
     const picked = historyItems[Number(histSel.value)];
     if (picked) {
-      ta.value = picked.code;
-      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      setCode(picked.code);
       if (nameInput) {
         nameInput.value = picked.name || "";
         nameInput.dispatchEvent(new Event("input", { bubbles: true }));
@@ -159,22 +242,26 @@
     form.addEventListener("submit", () => {
       const paneScad = document.getElementById("paneScad");
       if (paneScad && paneScad.classList.contains("active")) {
-        recordCode(ta.value);
+        recordCode(getCode());
       }
     });
   }
   document.getElementById("addToPlateBtn")?.addEventListener("click", () => {
     const paneScad = document.getElementById("paneScad");
     if (paneScad && paneScad.classList.contains("active")) {
-      recordCode(ta.value);
+      recordCode(getCode());
     }
   });
 
   renderHistory();
   fetchHistory();
   document.addEventListener("orclipper:i18n-changed", () => {
-    pasteBtn.textContent = window.t ? window.t("scad_paste") : "Wklej";
-    clearBtn.textContent = window.t ? window.t("scad_clear") : "Wyczyść";
+    pasteBtn.dataset.origLabel = tr("scad_paste", "Wklej");
+    copyBtn.dataset.origLabel = tr("scad_copy", "Kopiuj");
+    clearBtn.dataset.origLabel = tr("scad_clear", "Wyczyść");
+    pasteBtn.textContent = pasteBtn.dataset.origLabel;
+    copyBtn.textContent = copyBtn.dataset.origLabel;
+    clearBtn.textContent = clearBtn.dataset.origLabel;
     renderHistory();
   });
 })();

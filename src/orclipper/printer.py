@@ -1112,14 +1112,47 @@ def api_printer_gcodes_print(filename: str = Form(...), slot: int | None = Form(
     return {"status": "started", "task_id": task_id, "filename": clean}
 
 
+def _is_gcode_currently_active(clean_path: str) -> bool:
+    target = clean_path.strip().lstrip("/")
+    if not target:
+        return False
+    with _PRINT_TASK_LOCK:
+        if _PRINT_TASK.get("running"):
+            tfile = str(_PRINT_TASK.get("file") or "").strip().lstrip("/")
+            if tfile and tfile == target:
+                return True
+    if not MOONRAKER_URL:
+        return False
+    try:
+        r = requests.get(f"{MOONRAKER_URL}/printer/objects/query?print_stats", timeout=3)
+        if not r.ok:
+            return False
+        ps = (r.json().get("result") or {}).get("status", {}).get("print_stats") or {}
+        state = str(ps.get("state") or "").lower()
+        active_file = str(ps.get("filename") or "").strip().lstrip("/")
+        if state in ("printing", "paused") and active_file == target:
+            return True
+    except Exception:
+        pass
+    return False
+
+
 @router.delete("/api/printer/gcodes")
 def api_printer_gcodes_delete(filename: str = Query(...)):
     if not MOONRAKER_URL:
         return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    clean = _safe_gcode_relpath(filename)
+    if not clean:
+        return JSONResponse({"status": "invalid_filename"}, status_code=400)
+    if _is_gcode_currently_active(clean):
+        return JSONResponse(
+            {"status": "busy", "detail": "Nie można usunąć pliku podczas jego drukowania."},
+            status_code=409,
+        )
     try:
-        enc = quote(filename, safe="/")
+        enc = quote(clean, safe="/")
         requests.delete(f"{MOONRAKER_URL}/server/files/gcodes/{enc}", timeout=10).raise_for_status()
-        return {"status": "ok", "filename": filename}
+        return {"status": "ok", "filename": clean}
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 

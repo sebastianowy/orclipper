@@ -20,6 +20,8 @@
   const camToggle = document.getElementById("pCamToggleBtn");
   let camTimer = null;
   let currentPrinterState = "offline";
+  let currentHasBgTask = false;
+  let currentPrinterBusy = false;
   let boxActionBusy = false;
   let jobTransition = null;
   let lastExtTarget = 0;
@@ -65,44 +67,75 @@
           window.setStatus("ok", "status_print_started");
         }
       }
-      const _isBusyPrint = st === "printing" || st === "paused";
+      const bgTask = d.bg_task && typeof d.bg_task === "object" ? d.bg_task : null;
+      const hasBgTask = Boolean(bgTask && (bgTask.kind === "print" || bgTask.kind === "box"));
+      const _isBusyPrint = st === "printing" || st === "paused" || hasBgTask;
       const _busyReason = _isBusyPrint
         ? (window.t ? window.t("printer_busy_disabled") : "Niedostępne podczas aktywnego wydruku / rozgrzewania")
         : "";
       const _busyControls = [
         document.getElementById("pPreheatBtn"),
-        document.getElementById("pToolsBtn"),
-        ...document.querySelectorAll(".p-row-temps button, #toolsModal button"),
+        document.getElementById("toolHomeBtn"),
+        document.getElementById("toolZDownBtn"),
+        document.getElementById("toolZUpBtn"),
+        document.getElementById("tempApplyBtn"),
+        ...document.querySelectorAll(".p-row-temps button, #preheatModal .preheat-opt"),
       ];
       _busyControls.forEach((el) => {
-        if (!el || el.id === "toolsCloseBtn") return;
+        if (!el) return;
         el.disabled = _isBusyPrint;
-        el.title = _busyReason;
+        el.title = _isBusyPrint
+          ? _busyReason
+          : (el.dataset.i18nTitle && window.t ? window.t(el.dataset.i18nTitle) : "");
       });
-      if (!boxActionBusy && wasActive !== nowActive && document.getElementById("inventoryModal")?.classList.contains("open")) {
+      const wasBusy = currentPrinterBusy;
+      currentHasBgTask = hasBgTask;
+      currentPrinterBusy = _isBusyPrint;
+      window.orclipperPrinterBusy = _isBusyPrint;
+      window.orclipperPrinterBusyReason = _busyReason;
+      if (wasBusy !== _isBusyPrint) {
+        document.dispatchEvent(new CustomEvent("orclipper:printer-busy-changed", {
+          detail: { busy: _isBusyPrint, state: st, hasBgTask, reason: _busyReason },
+        }));
+      }
+      if (!boxActionBusy && (wasActive !== nowActive || wasBusy !== _isBusyPrint) && document.getElementById("inventoryModal")?.classList.contains("open")) {
         if (typeof loadInventory === "function") loadInventory();
       }
-      badge.dataset.state = st;
-      const stKey = "state_" + st;
-      const stTr = window.t ? window.t(stKey) : st;
-      badge.textContent = (stTr && stTr !== stKey) ? stTr : st;
-      badge.className = "state-badge state-" + st;
+      if (wasActive !== nowActive && document.getElementById("filesModal")?.classList.contains("open")) {
+        if (typeof loadPrinterFiles === "function") loadPrinterFiles();
+      }
+      let badgeState = st;
+      let badgeCss = "state-" + st;
+      if (hasBgTask && !nowActive && st !== "error" && st !== "shutdown") {
+        if (bgTask.kind === "box") {
+          badgeState = "box_busy";
+        } else {
+          const validPhases = new Set(["switching_filament", "remapping", "uploading", "starting"]);
+          badgeState = validPhases.has(bgTask.phase) ? bgTask.phase : "preparing";
+        }
+        badgeCss = "state-preparing";
+      }
+      badge.dataset.state = badgeState;
+      const stKey = "state_" + badgeState;
+      const stTr = window.t ? window.t(stKey) : badgeState;
+      badge.textContent = (stTr && stTr !== stKey) ? stTr : badgeState;
+      badge.className = "state-badge " + badgeCss;
       if (d.extruder && extBtn) {
         lastExtTarget = d.extruder.target || 0;
-        extBtn.textContent = `🔥 ${d.extruder.temp}° / ${d.extruder.target}°`;
+        extBtn.textContent = `🔥 ${d.extruder.temp}/${d.extruder.target}°`;
       }
       if (d.bed && bedBtn) {
         lastBedTarget = d.bed.target || 0;
-        bedBtn.textContent = `🛏 ${d.bed.temp}° / ${d.bed.target}°`;
+        bedBtn.textContent = `🛏 ${d.bed.temp}/${d.bed.target}°`;
       }
       if (d.chamber && chBtn) {
         chBtn.style.display = "";
         chamberHeaterName = d.chamber.heater || null;
         lastChamberTarget = d.chamber.target || 0;
         chBtn.textContent = d.chamber.target !== null && d.chamber.target !== undefined
-          ? `🌡 ${d.chamber.temp}° / ${d.chamber.target}°`
+          ? `🌡 ${d.chamber.temp}/${d.chamber.target}°`
           : `🌡 ${d.chamber.temp}°`;
-        chBtn.style.cursor = chamberHeaterName ? "pointer" : "default";
+        chBtn.style.cursor = _isBusyPrint ? "not-allowed" : (chamberHeaterName ? "pointer" : "default");
       } else if (chBtn) {
         chBtn.style.display = "none";
       }
@@ -548,14 +581,22 @@
         filesList.innerHTML = `<div style="color:#888;font-size:13px;">${window.t ? window.t("files_empty") : "Brak plików G-code"}</div>`;
         return;
       }
+      const normPath = (p) => String(p || "").trim().replace(/^\/+/, "");
+      const activeJobPath = (currentPrinterState === "printing" || currentPrinterState === "paused")
+        ? normPath(currentJobFile)
+        : "";
       for (const f of arr) {
+        const isActiveFile = Boolean(activeJobPath && normPath(f.path) === activeJobPath);
         const row = document.createElement("div");
         row.className = "queue-item";
         const info = document.createElement("div");
         info.className = "queue-item-info";
         info.style.cursor = "pointer";
         info.title = f.path;
-        info.innerHTML = `<strong>${f.path}</strong><span class="queue-item-meta">💾 ${fmtFileBytes(f.size_bytes, f.size_mb)}</span>`;
+        const activeTag = isActiveFile
+          ? ` · 🖨️ ${window.t ? window.t("files_printing_now") : "Trwa druk"}`
+          : "";
+        info.innerHTML = `<strong>${f.path}</strong><span class="queue-item-meta">💾 ${fmtFileBytes(f.size_bytes, f.size_mb)}${activeTag}</span>`;
         const openInStep2 = () => {
           filesModal?.classList.remove("open");
           window.openPrinterGcodeInStep2?.(f.path, f.size_mb);
@@ -577,7 +618,12 @@
         dBtn.className = "queue-del";
         dBtn.style.cssText = "width:28px;height:28px;";
         dBtn.textContent = "✕";
+        if (isActiveFile) {
+          dBtn.disabled = true;
+          dBtn.title = window.t ? window.t("files_delete_locked_active") : "Nie można usunąć pliku podczas jego drukowania";
+        }
         dBtn.addEventListener("click", async () => {
+          if (dBtn.disabled) return;
           const msg = window.t ? window.t("files_confirm_del", { file: f.path }) : `Usunąć plik ${f.path}?`;
           if (!(await uiConfirm(msg, true))) return;
           const dr = await fetch(`/api/printer/gcodes?filename=${encodeURIComponent(f.path)}`, { method: "DELETE" });
@@ -762,7 +808,7 @@
       const r = await fetch("/api/spoolman/spools");
       const d = await r.json();
       const spools = d.spools || [];
-      const isPrintActive = Boolean(d.printing) || currentPrinterState === "printing" || currentPrinterState === "paused";
+      const isPrintActive = Boolean(d.printing) || currentPrinterState === "printing" || currentPrinterState === "paused" || currentHasBgTask;
       const hasBox = Boolean(d.has_box);
       const moonrakerEnabled = d.moonraker_enabled !== false;
       invList.innerHTML = "";
