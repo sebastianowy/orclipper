@@ -1,142 +1,314 @@
-# orclipper
+# 🚀 Orclipper
 
-Lightweight, printer-agnostic, self-hosted web UI for slicing `.stl`, `.3mf`, and OpenSCAD (`.scad`) models with headless **OrcaSlicer CLI** and controlling any **Klipper / Moonraker** 3D printer — without needing to open Fluidd, Mainsail, or Spoolman for everyday prints.
+**Your complete bridge between OrcaSlicer, Klipper, and Spoolman.**
 
-## Features
+> **Languages:** **English** · [Polski](README.pl.md)
 
-- **3-Step Guided Print Workflow:**
-  - **Step 1 — Prepare & Slice:** Upload `.stl` / `.3mf` / `.scad` files or write OpenSCAD code in the browser with live 3D preview, local code history (with project names), XYZ rulers, overhang detection, per-axis/uniform scaling, 90° X/Y/Z rotation, multi-copy build plate queue, Tree supports, Auto/Manual brim, `.3mf` variable layer height preservation, and per-print overrides (layer height, wall loops, top/bottom shell layers, infill density & pattern with live SVG pattern preview and quick presets).
-  - **Step 2 — Preview & Slot:** Unified Three.js G-code viewer with a layer-by-layer slider, multi-plate tabs, print metadata (time, weight, temperatures, material, thumbnail, estimated cost), and slot assignment with material mismatch warnings — shared between fresh slices and existing on-printer G-code files.
-  - **Step 3 — Bed Check & Print:** Live camera snapshot check, complete print summary with color swatch and itemized cost breakdown, and one-tap upload or start.
-- **Print Cost Calculation:**
-  - Automatically estimates **filament cost** from actual spool/filament prices and weights in Spoolman (recalculated live when switching slots in Step 2), **electricity cost** from estimated print time and average wattage, and **total print cost**.
-  - Pulls currency directly from Spoolman settings (overridable via `CURRENCY`); set `ELECTRICITY_PRICE_KWH=0` to hide electricity estimates.
-- **Robust `.3mf` Handling:** Server-side `.3mf` to binary STL preview conversion and automatic `Metadata/` cleanup fallback on OrcaSlicer `rc=232` errors.
-- **Built-in Printer Control (Fluidd / Mainsail replacement):**
-  - Compact 4-zone status bar: color-coded Klipper state with isolated `E-Stop` / `FW Restart`, interactive nozzle/bed/chamber temperature pills with quick `Presets` (`PLA`, `PETG`, `ABS/ASA`, `Cooldown`), collapsible active-print progress with `Pause`/`Resume`/`Cancel`, and a 4-button toolbar (`Camera`, `Files`, `Tools`, `Spools`).
-  - Printer tools modal: Home All (`G28`), live Z-offset micro-stepping (`±0.02 mm`), and MMU/Box slot Load & Unload.
-  - Live camera modal proxied through Moonraker, on-printer G-code browser with automatic slot remapping, and `Esc` key support for closing active modals.
-- **Standalone Spoolman & MMU Management (outside the print wizard):**
-  - Open **Spools** directly from the top bar at any step (works even when Moonraker is disabled) with `Sync Box` and `+ Add` actions in the modal header.
-  - Edit **remaining weight**, **full spool weight**, and **price** inline (instantly updating print cost estimates), reassign or unassign MMU/Qidi Box slots, add spools from **SpoolmanDB**, and archive empty spools. Leave `SPOOLMAN_URL` empty to hide Spoolman features.
-- **Dynamic Profiles, i18n & CI Smoke Tests:** Drop flattened OrcaSlicer JSON profiles into `profiles/process/` or `profiles/filament/`, customize translations in `locales/*.json` (mounted as a Docker volume without rebuilds), and verify changes with `tests/smoke_test.py` and GitHub Actions CI.
+Orclipper is a fast, self-hosted web interface for preparing, monitoring, and printing 3D models. It brings everyday slicing and printer control into one streamlined workspace: load a model, slice it, inspect the layers, choose a spool, and print.
 
-## Screenshots
-
-| | |
-| --- | --- |
-| ![orclipper 1](docs/assets/readme/orclipper1.png) | ![orclipper 2](docs/assets/readme/orclipper2.png) |
-| ![orclipper 3](docs/assets/readme/orclipper3.png) | ![orclipper 4](docs/assets/readme/orclipper4.png) |
+[![Docker](https://img.shields.io/badge/Docker-ready-2496ED?logo=docker&logoColor=white)](docker-compose.yml)
+[![FastAPI](https://img.shields.io/badge/FastAPI-009688?logo=fastapi&logoColor=white)](https://fastapi.tiangolo.com/)
+[![OrcaSlicer](https://img.shields.io/badge/OrcaSlicer-CLI-4CAF50)](https://github.com/OrcaSlicer/OrcaSlicer)
+[![Klipper](https://img.shields.io/badge/Klipper-Moonraker-ED1C24)](https://www.klipper3d.org/)
+[![License](https://img.shields.io/badge/license-Apache_2.0-blue.svg)](LICENSE)
 
 ---
 
-## 1) Script installation
+## ✨ Features
 
-> **Note on `aarch64` / older Linux hosts (e.g. Klipper boards):** Official OrcaSlicer Linux AppImage builds target `x86_64`. On `aarch64` or older `glibc` systems, provide a compatible local `orca-slicer` binary path when prompted or run Orclipper on an `x86_64` host/container.
+### 🧭 One print workflow — 3 steps
 
-One interactive script handles installation, updates, `.3mf` profile import, and clean uninstallation (tracking only newly installed APT packages in `/opt/orclipper/.install-manifest` and running with `systemd` resource limits when available).
+#### 1. Prepare and slice
+
+- Import **STL**, **3MF**, and **OpenSCAD (.scad)** files.
+- Interactive 3D model preview with a grid, X/Y/Z rulers, and overhang detection.
+- Browser-based OpenSCAD editor with syntax highlighting, autocomplete, live preview, named code history, and server-side storage for the latest 200 scripts.
+- 90° rotation around X/Y/Z and uniform or per-axis scaling.
+- Multiple copies, multi-object build plate queues, and editing of already-added objects.
+- Dynamic OrcaSlicer machine, process, and filament profiles.
+- Per-print overrides for layer height, wall count, top/bottom shell layers, infill density and pattern, plus standard, strength, and speed presets.
+- SVG infill pattern preview.
+- Tree supports and automatic or manual brim support.
+- Variable layer-height preservation for `.3mf` projects.
+- Slice caching and live slice status/progress reporting.
+
+#### 2. Preview and assign a slot
+
+- Interactive Three.js G-code viewer with a layer slider and multi-plate tabs.
+- Thumbnail, estimated time, filament weight, temperature, process, and cost metadata.
+- Automatic detection of the slot stored in G-code.
+- Material and spool-weight mismatch warnings.
+- MMU/Qidi Box slot assignment before printing.
+- Works for newly sliced plates and G-code already stored on the printer.
+
+#### 3. Check and print
+
+- Live camera snapshot before starting.
+- Complete summary of file, process, filament, spool, slot, and cost.
+- One-tap G-code upload and print start.
+- Printer G-code can be reopened and edited as a project.
+
+### 💰 Print-cost estimation
+
+- Filament cost from actual spool price and remaining/initial weight from Spoolman.
+- Electricity cost from estimated print time and average printer wattage.
+- Currency read from Spoolman, with `CURRENCY` overriding it.
+- Live recalculation after slot changes.
+- Itemized cost breakdown in preview and the final confirmation step.
+- Hide electricity costs by setting `ELECTRICITY_PRICE_KWH=0`.
+
+### 🖨️ Printer control
+
+- Klipper/Moonraker status bar with clear state colors.
+- Isolated E-Stop and Firmware Restart actions.
+- Live nozzle, bed, and chamber temperatures.
+- PLA, PETG, ABS/ASA, and cooldown presets.
+- Active-print progress with Pause, Resume, and Cancel.
+- Home All, 0.02 mm Z-offset adjustments, and MMU/Box controls.
+- Live camera stream/snapshot through Moonraker.
+- On-printer G-code browser with metadata, thumbnails, slot remapping, delete, print, and project reopen actions.
+- Close modal dialogs with `Esc`.
+
+### 🧵 Spoolman and MMU/Box
+
+- Standalone spool inventory available from the top bar.
+- Automatic slot synchronization between Moonraker and Spoolman.
+- Inline editing of remaining weight, full spool weight, and price.
+- Instant cost recalculation after inventory edits.
+- Add spools manually or from SpoolmanDB.
+- Assign, reassign, or unassign spool slots.
+- Archive empty spools.
+- Spool inventory remains available when Moonraker is disabled.
+- Asynchronous Qidi Box Load, Unload, and Uninstall actions.
+
+### 📦 Print queue and project recipes
+
+- Persistent queue stored in `/data/print_queue.json`.
+- Reorder or delete queue entries and start the next print with one action.
+- Save complete project recipes with Step 1 settings, OpenSCAD source, and SHA-256-deduplicated STL/3MF blobs.
+- Reopen projects from queue entries or printer G-code.
+- Automatic cleanup of old slice jobs and project data.
+- Disk usage inspection and cleanup actions.
+
+### 🌐 PWA, push notifications, and languages
+
+- English and Polish interface translations loaded from `locales/`.
+- Change language without rebuilding the container.
+- Installable PWA.
+- Optional HTTPS Web Push notifications for print completion, progress, errors, slow slicing, and disk space.
+- Push preferences and registered-device management.
+- Test notification button.
+
+### 🧰 Profiles and integrations
+
+- Dynamic OrcaSlicer machine, process, and filament JSON profiles.
+- Import profiles from `.3mf` projects.
+- OrcaSlicer `rc=232` recovery and `.3mf` metadata cleanup fallback.
+- Server-side `.3mf` to STL conversion for previews.
+- Robust slice caching, progress streaming, process limits, and offline mode.
+- Smoke tests and GitHub Actions CI.
+
+---
+
+## 📸 See Orclipper in action
+
+<table>
+  <tr>
+    <td><img src="docs/assets/readme/orclipper1.png" alt="Orclipper — krok 1: przygotowanie i cięcie" width="100%"></td>
+    <td><img src="docs/assets/readme/orclipper2.png" alt="Orclipper — krok 2: podgląd i slot" width="100%"></td>
+  </tr>
+  <tr>
+    <td><img src="docs/assets/readme/orclipper3.png" alt="Orclipper — krok 3: sprawdzenie i druk" width="100%"></td>
+    <td><img src="docs/assets/readme/orclipper4.png" alt="Orclipper — panel drukarki i szpul" width="100%"></td>
+  </tr>
+</table>
+
+---
+
+## ⚡ Docker installation — fastest option
+
+Requirements:
+
+- Docker Engine or Docker Desktop
+- OrcaSlicer support included in the container image
+- Optional: Moonraker and/or Spoolman
+
+```bash
+cp .env.dist .env
+docker compose up -d --build
+```
+
+Open:
+
+```text
+http://localhost:8085
+```
+
+Docker Compose maps `8085 → 8000` and persists:
+
+```text
+./data                -> /data
+./profiles            -> /profiles
+./orcaslicer-config   -> /root/.config/OrcaSlicer
+./locales             -> /app/locales
+./src                 -> /app/src
+```
+
+---
+
+## 🛠️ Script installation
+
+The installer handles installation, updates, 3MF profile imports, and clean uninstallation.
 
 ### macOS / Linux / WSL
 
-
-
-#### 1a) Remote mode (from your computer to a printer or remote Linux host over SSH)
-
-Run on your local machine (Linux, macOS, or WSL):
+Remote mode — from a local computer to another host over SSH:
 
 ```bash
 curl -fsSL https://github.com/sebastianowy/orclipper/releases/latest/download/run.sh | bash
 ```
 
-1. Choose **Install / Update Orclipper** (or **Import profiles from .3mf** / **Uninstall Orclipper**).
-2. Choose **Remote host via SSH**, then enter the target host IP/hostname, SSH user, and SSH port.
-3. The script installs and configures Orclipper on the remote host.
+Choose **Install / Update Orclipper**, then **Remote host via SSH**, and enter the host, SSH user, and port.
 
-#### 1b) Local mode (directly on the machine or printer)
-
-Run directly on the target machine/printer:
+Local mode — directly on the printer or host machine:
 
 ```bash
 curl -fsSL https://github.com/sebastianowy/orclipper/releases/latest/download/run.sh | bash
 ```
 
-1. Choose **Install / Update Orclipper** (or **Import profiles from .3mf** / **Uninstall Orclipper**).
-2. Choose **This machine (local)** and confirm port, profiles directory, and detected/entered URLs.
+Choose **This machine (local)** and confirm the port, profiles directory, and integration URLs.
 
-### Windows
+### Windows (PowerShell)
 
-**Windows (PowerShell, remote mode only — requires built-in OpenSSH Client):**
+Windows uses remote mode through the built-in OpenSSH client:
 
 ```powershell
 irm https://github.com/sebastianowy/orclipper/releases/latest/download/run.ps1 | iex
 ```
 
-1. Choose **Install / Update Orclipper** (or **Import profiles from .3mf** / **Uninstall Orclipper**).
-2. Choose **Remote host via SSH** (on Linux/macOS/WSL; Windows runs in remote mode directly), then enter the target host IP/hostname, SSH user, and SSH port.
-3. The script installs and configures Orclipper on the remote host
-
-### Profiles in script mode
-
-* **Import from `.3mf`:** Run the script, choose **Import profiles from .3mf**, and provide the path to a `.3mf` file (in `remote` mode the file is streamed from your computer over SSH; in `local` mode it is extracted directly on the host).
-* **Existing `.json` profiles:** Place flattened `.json` profiles directly in the configured profiles directory (default: `/opt/orclipper/profiles`).
+> Official Linux OrcaSlicer builds target x86_64. For older Linux, ARM/aarch64, or an alternative binary environment, provide a compatible `ORCA_SLICER_BIN` or run Orclipper on 64-bit x86_64.
 
 ---
 
-## 2) Docker installation (and `.env` configuration)
+## ⚙️ Configuration
 
-Use Docker when running Orclipper in containers or on a separate server/homelab host. Unlike the host script, Docker deployments use a `.env` file to configure runtime environment variables.
+The simplest configuration is stored in `.env`:
 
-### Setup with `.env`
+| Variable | Default | Description |
+|---|---:|---|
+| `MOONRAKER_URL` | `http://localhost:7125` | API Moonraker/Fluidd/Mainsail. |
+| `SPOOLMAN_URL` | empty | Internal Spoolman API URL. Empty disables spool integration. |
+| `SPOOLMAN_PUBLIC_URL` | empty | Public Spoolman interface URL. |
+| `FLUIDD_PUBLIC_URL` | empty | Public Fluidd/Mainsail URL. |
+| `SLOTS_COUNT` | `4` | Number of MMU/Box slots. |
+| `CURRENCY` | Spoolman, then `zł` | Currency symbol or code. |
+| `ELECTRICITY_PRICE_KWH` | `1.15` | kWh price; `0` hides electricity cost. |
+| `PRINTER_AVG_WATTS` | `150` | Average printer power for cost estimation. |
+| `DATA_DIR` | `/data` | Projects, queue, history, and jobs storage. |
+| `ENABLE_PUSH` | `0` | Enables Web Push. |
+| `PUSH_SLICE_MIN_SEC` | `20` | Minimum slicing time that triggers a result notification. |
+| `VAPID_SUBJECT` | project URL | Contact subject for Web Push keys. |
 
-1. Create a `.env` file next to `docker-compose.yml`:
+Advanced settings:
 
-```bash
-cp .env.dist .env
+| Variable | Default | Description |
+|---|---:|---|
+| `PROFILES_DIR` | `/profiles` | Machine, process, and filament profile directory. |
+| `ORCA_SLICER_BIN` | `/opt/orcaslicer/bin/orca-slicer` | OrcaSlicer executable path. |
+| `ORCA_CONFIG_DIR` | `/root/.config/OrcaSlicer` | OrcaSlicer configuration directory. |
+| `JOBS_DIR` | `/data/jobs` | Slice cache and generated G-code. |
+| `JOBS_MAX_AGE_SEC` | `604800` | Maximum job age. |
+| `JOBS_MAX_MB` | `500` | Maximum job storage usage. |
+| `JOBS_MAX_COUNT` | `25` | Maximum stored job count. |
+| `SCAD_HISTORY_FILE` | `/data/scad_history.json` | OpenSCAD history file. |
+| `DISK_WARN_FREE_MB` | `1024` | Low-space warning threshold. |
+| `DISK_CRIT_FREE_MB` | `300` | Critical-space threshold. |
+| `DISK_WARN_FREE_PCT` | `10` | Percentage warning threshold. |
+
+### Push notifications
+
+1. Serve Orclipper through HTTPS.
+2. Set `ENABLE_PUSH=1`.
+3. Optionally set `VAPID_SUBJECT=mailto:...`.
+4. Open Tools and enable notifications on the device.
+
+On iOS, add Orclipper to the Home Screen and open it from there.
+
+---
+
+## 🎛️ OrcaSlicer profiles
+
+### Directory structure
+
+```text
+profiles/
+├── machine.json
+├── filament/
+│   └── sunlu_petg.json
+└── process/
+    └── 0_20mm_standard.json
 ```
 
-2. Build and start the service:
+Files may be:
+
+- flattened JSON profiles exported from a project,
+- manually added process/filament profiles,
+- profiles extracted from `.3mf`.
+
+### Import from a 3MF project
+
+Using the Docker profile directory:
 
 ```bash
+cp my-project.3mf profiles/
+docker compose run --rm extract-profiles
 docker compose up -d --build
 ```
 
-### Profiles in Docker mode
+Or use the script and choose **Import profiles from .3mf**.
 
-* **Extract profiles from `.3mf` via Compose (`tools` profile):** Put your `.3mf` file(s) inside `./profiles/` and run:
-
-```bash
-docker compose run --rm extract-profiles
-```
-
-* **Alternative — stream `.3mf` over `stdin` without placing the file in `./profiles/`:**
+To stream one file without copying it into `./profiles/`:
 
 ```bash
-docker exec -i orclipper python3 /app/src/orclipper/extract_profiles.py - < project.3mf
+docker exec -i orclipper \
+  python3 /app/src/orclipper/extract_profiles.py - < my-project.3mf
 ```
 
-* **Manual `.json` profiles:** Drop flattened profile `.json` files directly into `./profiles/` (mounted to `/profiles`).
+### How to prepare a profile `.3mf`
 
-### Python source layout
+1. Open OrcaSlicer.
+2. Select the printer, filament, and process profiles.
+3. Place any model on the build plate — a test shape is enough.
+4. Save the project as `.3mf` via **File → Save Project as**.
+5. Import it through the script, Compose, or Docker.
 
-Application code is organized as the `orclipper` package under `src/orclipper/` (with modular frontend scripts in `src/orclipper/static/js/`, styles in `src/orclipper/static/css/`, translations in `locales/`, and smoke tests in `tests/smoke_test.py` with GitHub Actions CI in `.github/workflows/ci.yml`). The web entry point is `orclipper.main:app`; Docker and the host installer configure the package path automatically.
-
-## Notes
-
-- `.gcode.3mf` files contain pre-sliced G-code without 3D mesh geometry and are rejected by `/slice` — use raw `.3mf` or `.stl` files instead.
+> `.gcode.3mf` files contain already-sliced G-code and no mesh geometry required by `/slice`. Use a raw `.3mf` or `.stl` instead.
 
 ---
 
-## How to get a `.3mf` file with profiles
+## 🧑‍💻 Run from source
 
-1. Open **OrcaSlicer** on your computer.
-2. Select the **Printer**, **Filament**, and **Process** profiles you want to use in Orclipper.
-3. Place any model on the build plate (even a simple test shape) so the project has a complete profile snapshot.
-4. Save the project via **File -> Save Project as...** (`Ctrl+S` / `Cmd+S`) as a `.3mf` file (e.g. `profiles.3mf`).
-5. Pass that `.3mf` file to the run script (import option) or the Docker `extract-profiles` tool.
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+pip install -r requirements.txt
 
-### Print Queue & Project Recipes (`/data`)
-- **Persistent print queue (`/data/print_queue.json`)**: queue sliced plates from Step 3 with their target MMU slot, reorder/delete items, and start the next job manually after clearing the build plate.
-- **Editable project recipes (`/data/projects/` + `/data/blobs/`)**: every slice saves full Step 1 settings and source models (OpenSCAD code or deduplicated SHA-256 STL/3MF blobs). Linked G-code files in the Queue and Printer Files modals can be reopened in Step 1 for editing.
-- **Server-side OpenSCAD history (`/data/scad_history.json`)**: stores the last 200 named OpenSCAD snippets across devices.
-- **Build plate item editing**: edit scale, rotation, copies, or source code of items already added to the Step 1 build plate.
-- **Qidi Box controls in Spool Inventory**: Load (`E_LOAD`), Unload (`E_UNLOAD`), and Uninstall (`E_BOX`) run asynchronously in background threads to avoid reverse-proxy (Cloudflare 524) timeouts.
+PROFILES_DIR=./profiles \
+DATA_DIR=./data \
+MOONRAKER_URL= \
+SPOOLMAN_URL= \
+uvicorn orclipper.main:app \
+  --app-dir src \
+  --host 0.0.0.0 \
+  --port 8085
+```
+
+The application is available at `http://localhost:8085`.
+
+### Tests and CI
+
+```bash
+python3 tests/smoke_test.py
+```
+
+Smoke tests cover syntax, DOM/JS IDs, translations, STL scaling and rotation, web endpoints, offline mode, and the slicing pipeline with a mock OrcaSlicer. GitHub Actions runs them for commits and pull requests.
