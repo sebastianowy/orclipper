@@ -20,6 +20,8 @@
   const camToggle = document.getElementById("pCamToggleBtn");
   let camTimer = null;
   let currentPrinterState = "offline";
+  let currentHasBgTask = false;
+  let currentPrinterBusy = false;
   let boxActionBusy = false;
   let jobTransition = null;
   let lastExtTarget = 0;
@@ -74,7 +76,10 @@
       const _busyControls = [
         document.getElementById("pPreheatBtn"),
         document.getElementById("toolHomeBtn"),
-        ...document.querySelectorAll(".p-row-temps button"),
+        document.getElementById("toolZDownBtn"),
+        document.getElementById("toolZUpBtn"),
+        document.getElementById("tempApplyBtn"),
+        ...document.querySelectorAll(".p-row-temps button, #preheatModal .preheat-opt"),
       ];
       _busyControls.forEach((el) => {
         if (!el) return;
@@ -83,16 +88,21 @@
           ? _busyReason
           : (el.dataset.i18nTitle && window.t ? window.t(el.dataset.i18nTitle) : "");
       });
-      const _zBusyReason = hasBgTask
-        ? (window.t ? window.t("tools_z_busy_bg") : "Niedostępne podczas wymiany filamentu / operacji Qidi Box")
-        : "";
-      [document.getElementById("toolZDownBtn"), document.getElementById("toolZUpBtn")].forEach((el) => {
-        if (!el) return;
-        el.disabled = hasBgTask;
-        el.title = _zBusyReason;
-      });
-      if (!boxActionBusy && wasActive !== nowActive && document.getElementById("inventoryModal")?.classList.contains("open")) {
+      const wasBusy = currentPrinterBusy;
+      currentHasBgTask = hasBgTask;
+      currentPrinterBusy = _isBusyPrint;
+      window.orclipperPrinterBusy = _isBusyPrint;
+      window.orclipperPrinterBusyReason = _busyReason;
+      if (wasBusy !== _isBusyPrint) {
+        document.dispatchEvent(new CustomEvent("orclipper:printer-busy-changed", {
+          detail: { busy: _isBusyPrint, state: st, hasBgTask, reason: _busyReason },
+        }));
+      }
+      if (!boxActionBusy && (wasActive !== nowActive || wasBusy !== _isBusyPrint) && document.getElementById("inventoryModal")?.classList.contains("open")) {
         if (typeof loadInventory === "function") loadInventory();
+      }
+      if (wasActive !== nowActive && document.getElementById("filesModal")?.classList.contains("open")) {
+        if (typeof loadPrinterFiles === "function") loadPrinterFiles();
       }
       let badgeState = st;
       let badgeCss = "state-" + st;
@@ -112,18 +122,18 @@
       badge.className = "state-badge " + badgeCss;
       if (d.extruder && extBtn) {
         lastExtTarget = d.extruder.target || 0;
-        extBtn.textContent = `🔥 ${d.extruder.temp}° / ${d.extruder.target}°`;
+        extBtn.textContent = `🔥 ${d.extruder.temp}/${d.extruder.target}°`;
       }
       if (d.bed && bedBtn) {
         lastBedTarget = d.bed.target || 0;
-        bedBtn.textContent = `🛏 ${d.bed.temp}° / ${d.bed.target}°`;
+        bedBtn.textContent = `🛏 ${d.bed.temp}/${d.bed.target}°`;
       }
       if (d.chamber && chBtn) {
         chBtn.style.display = "";
         chamberHeaterName = d.chamber.heater || null;
         lastChamberTarget = d.chamber.target || 0;
         chBtn.textContent = d.chamber.target !== null && d.chamber.target !== undefined
-          ? `🌡 ${d.chamber.temp}° / ${d.chamber.target}°`
+          ? `🌡 ${d.chamber.temp}/${d.chamber.target}°`
           : `🌡 ${d.chamber.temp}°`;
         chBtn.style.cursor = _isBusyPrint ? "not-allowed" : (chamberHeaterName ? "pointer" : "default");
       } else if (chBtn) {
@@ -571,14 +581,22 @@
         filesList.innerHTML = `<div style="color:#888;font-size:13px;">${window.t ? window.t("files_empty") : "Brak plików G-code"}</div>`;
         return;
       }
+      const normPath = (p) => String(p || "").trim().replace(/^\/+/, "");
+      const activeJobPath = (currentPrinterState === "printing" || currentPrinterState === "paused")
+        ? normPath(currentJobFile)
+        : "";
       for (const f of arr) {
+        const isActiveFile = Boolean(activeJobPath && normPath(f.path) === activeJobPath);
         const row = document.createElement("div");
         row.className = "queue-item";
         const info = document.createElement("div");
         info.className = "queue-item-info";
         info.style.cursor = "pointer";
         info.title = f.path;
-        info.innerHTML = `<strong>${f.path}</strong><span class="queue-item-meta">💾 ${fmtFileBytes(f.size_bytes, f.size_mb)}</span>`;
+        const activeTag = isActiveFile
+          ? ` · 🖨️ ${window.t ? window.t("files_printing_now") : "Trwa druk"}`
+          : "";
+        info.innerHTML = `<strong>${f.path}</strong><span class="queue-item-meta">💾 ${fmtFileBytes(f.size_bytes, f.size_mb)}${activeTag}</span>`;
         const openInStep2 = () => {
           filesModal?.classList.remove("open");
           window.openPrinterGcodeInStep2?.(f.path, f.size_mb);
@@ -600,7 +618,12 @@
         dBtn.className = "queue-del";
         dBtn.style.cssText = "width:28px;height:28px;";
         dBtn.textContent = "✕";
+        if (isActiveFile) {
+          dBtn.disabled = true;
+          dBtn.title = window.t ? window.t("files_delete_locked_active") : "Nie można usunąć pliku podczas jego drukowania";
+        }
         dBtn.addEventListener("click", async () => {
+          if (dBtn.disabled) return;
           const msg = window.t ? window.t("files_confirm_del", { file: f.path }) : `Usunąć plik ${f.path}?`;
           if (!(await uiConfirm(msg, true))) return;
           const dr = await fetch(`/api/printer/gcodes?filename=${encodeURIComponent(f.path)}`, { method: "DELETE" });
@@ -785,7 +808,7 @@
       const r = await fetch("/api/spoolman/spools");
       const d = await r.json();
       const spools = d.spools || [];
-      const isPrintActive = Boolean(d.printing) || currentPrinterState === "printing" || currentPrinterState === "paused";
+      const isPrintActive = Boolean(d.printing) || currentPrinterState === "printing" || currentPrinterState === "paused" || currentHasBgTask;
       const hasBox = Boolean(d.has_box);
       const moonrakerEnabled = d.moonraker_enabled !== false;
       invList.innerHTML = "";

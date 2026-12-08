@@ -564,11 +564,11 @@ def _fmt_duration(sec: float) -> str:
 def _get_progress_step() -> int:
     raw = getattr(_cfg, "PUSH_PROGRESS_STEP", None)
     if raw is None:
-        raw = os.getenv("PUSH_PROGRESS_STEP", "25")
+        raw = os.getenv("PUSH_PROGRESS_STEP", "10")
     try:
         val = int(raw)
     except (TypeError, ValueError):
-        val = 25
+        val = 10
     return max(5, min(50, val))
 
 
@@ -597,6 +597,20 @@ def _format_eta(progress_ratio: float, print_duration: float) -> str:
     return f" · ~{dur}" if dur else ""
 
 
+def _extract_progress_ratio(st_obj: dict[str, Any]) -> float:
+    ds = st_obj.get("display_status") or {}
+    vsd = st_obj.get("virtual_sdcard") or {}
+    vals = []
+    for raw in (ds.get("progress"), vsd.get("progress")):
+        try:
+            if raw is not None:
+                vals.append(float(raw))
+        except (TypeError, ValueError):
+            pass
+    best = max(vals) if vals else 0.0
+    return max(0.0, min(1.0, best))
+
+
 def _next_progress_bucket(
     pct: int,
     last_bucket: int,
@@ -605,10 +619,14 @@ def _next_progress_bucket(
     step: int,
     min_interval: int,
 ) -> tuple[bool, int]:
-    bucket = (max(0, min(100, int(pct))) // step) * step
-    if bucket <= 0 or bucket >= 100:
+    clamped = max(0, min(100, int(pct)))
+    if clamped >= 100:
         return False, last_bucket
-    if bucket <= last_bucket:
+    bucket = (clamped // step) * step
+    # Send initial progress notification as soon as print crosses 1%
+    if last_sent_at <= 0.0 and last_bucket == 0 and clamped >= 1:
+        return True, max(1, bucket)
+    if bucket <= 0 or bucket <= last_bucket:
         return False, last_bucket
     if last_sent_at > 0.0 and (now - last_sent_at) < min_interval:
         return False, last_bucket
@@ -624,6 +642,7 @@ def _watcher_loop() -> None:
     last_progress_sent_at = 0.0
     last_disk_check = 0.0
     last_disk_alert: dict[str, float] = {}
+    last_err_log = 0.0
 
     while True:
         time.sleep(15)
@@ -643,15 +662,13 @@ def _watcher_loop() -> None:
         if moonraker:
             try:
                 r = requests.get(
-                    f"{moonraker}/printer/objects/query",
-                    params={"print_stats": "", "webhooks": "", "display_status": ""},
+                    f"{moonraker}/printer/objects/query?print_stats&webhooks&display_status&virtual_sdcard",
                     timeout=4,
                 )
                 if r.ok:
                     st_obj = (r.json().get("result") or {}).get("status") or {}
                     ps = st_obj.get("print_stats") or {}
                     wh = st_obj.get("webhooks") or {}
-                    ds = st_obj.get("display_status") or {}
                     state = str(ps.get("state") or "").lower()
                     wh_state = str(wh.get("state") or "").lower()
                     fname = os.path.basename(str(ps.get("filename") or "")) or last_file
@@ -661,7 +678,7 @@ def _watcher_loop() -> None:
                     dur = _fmt_duration(dur_sec)
                     msg = str(ps.get("message") or wh.get("state_message") or "").strip()
                     detail = f" — {msg}" if msg else ""
-                    progress_ratio = max(0.0, min(1.0, float(ds.get("progress") or 0.0)))
+                    progress_ratio = _extract_progress_ratio(st_obj)
                     pct = int(round(progress_ratio * 100))
 
                     if last_state is not None:
@@ -698,15 +715,20 @@ def _watcher_loop() -> None:
                                 _get_progress_min_interval(),
                             )
                             if should_send:
-                                send_push_event(
+                                is_initial = last_progress_sent_at <= 0.0
+                                res_prog = send_push_event(
                                     "progress",
                                     tag="orclipper-print",
-                                    renotify=False,
-                                    silent=True,
+                                    renotify=is_initial,
+                                    silent=not is_initial,
                                     file=fname or "G-code",
                                     pct=pct,
                                     bar=_render_progress_bar(pct),
                                     eta=_format_eta(progress_ratio, dur_sec),
+                                )
+                                print(
+                                    f"[PUSH_PROGRESS] file={fname or 'G-code'} pct={pct}% bucket={next_bucket} res={res_prog}",
+                                    flush=True,
                                 )
                                 last_progress_bucket = next_bucket
                                 last_progress_sent_at = now
@@ -720,8 +742,10 @@ def _watcher_loop() -> None:
 
                     last_state = state or last_state
                     last_webhook_state = wh_state or last_webhook_state
-            except Exception:
-                pass
+            except Exception as exc:
+                if now - last_err_log >= 300:
+                    last_err_log = now
+                    print(f"[PUSH_WATCHER_ERR] {exc}", flush=True)
         if now - last_disk_check >= 600:
             last_disk_check = now
             try:

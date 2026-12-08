@@ -1671,14 +1671,72 @@ function renderStep3() {
     step3SendOnlyBtn.style.display = isSliced ? 'inline-flex' : 'none';
     step3ActionsRow.style.gridTemplateColumns = isSliced ? '1fr 1fr 1fr' : '1fr';
   }
+  syncStep3PrintBtnState();
 }
+
+let step3ActionRunning = false;
+function syncStep3PrintBtnState() {
+  if (!step3PrintBtn) return;
+  const busy = Boolean(window.orclipperPrinterBusy);
+  step3PrintBtn.disabled = step3ActionRunning || busy;
+  step3PrintBtn.title = busy
+    ? (window.orclipperPrinterBusyReason || (window.t ? window.t('printer_busy_disabled') : 'Niedostępne podczas aktywnego wydruku / rozgrzewania'))
+    : '';
+}
+document.addEventListener('orclipper:printer-busy-changed', syncStep3PrintBtnState);
 
 document.getElementById('step3BackBtn')?.addEventListener('click', () => goToStep(2));
 
+function resetWorkflowAfterStep3() {
+  if (typeof setEditPlateMode === 'function' && editingPlateIdx !== null) {
+    setEditPlateMode(null);
+  }
+  if (fileInput) {
+    fileInput.value = '';
+    fileInput.dispatchEvent(new Event('change'));
+  }
+  if (window.orclipperScadEditor && typeof window.orclipperScadEditor.setValue === 'function') {
+    window.orclipperScadEditor.setValue('');
+  } else if (scadCode) {
+    scadCode.value = '';
+    scadCode.dispatchEvent(new Event('input', { bubbles: true }));
+  }
+  if (scadName) scadName.value = '';
+  const scadHistSel = document.querySelector('#scadToolbar select');
+  if (scadHistSel) scadHistSel.value = '';
+  if (scadViewer) scadViewer.clear();
+  const scadWrap = document.getElementById('scadViewerWrap');
+  if (scadWrap) scadWrap.style.display = 'none';
+  const scadModelNameEl = document.getElementById('scadModelName');
+  if (scadModelNameEl) scadModelNameEl.textContent = '';
+
+  const ovHint = document.getElementById('overhangHint');
+  if (ovHint) {
+    ovHint.style.display = 'none';
+    ovHint.textContent = '';
+  }
+  const scaleDet = document.getElementById('scaleDetails');
+  if (scaleDet) scaleDet.open = false;
+  const paramsDet = document.getElementById('scadParamsDetails');
+  if (paramsDet) paramsDet.open = false;
+
+  plateQueue.length = 0;
+  renderPlateQueue();
+  window._editingQueueItemId = null;
+
+  if (gcodeViewer && typeof gcodeViewer.clear === 'function') {
+    gcodeViewer.clear();
+  }
+  activeArtifact = null;
+  goToStep(1);
+}
+
 async function executeStep3(startPrint) {
   if (!activeArtifact) return;
+  if (startPrint && window.orclipperPrinterBusy) return;
+  step3ActionRunning = true;
   if (step3SendOnlyBtn) step3SendOnlyBtn.disabled = true;
-  if (step3PrintBtn) step3PrintBtn.disabled = true;
+  syncStep3PrintBtnState();
 
   try {
     if (activeArtifact.source === 'sliced') {
@@ -1700,6 +1758,9 @@ async function executeStep3(startPrint) {
       activeArtifact.sentPlates.add(activeArtifact.activePlateIndex);
       renderPlateTabs();
       setStatus('ok', startPrint ? 'status_sent_print' : 'status_sent', { file: data.file });
+      if (activeArtifact.sentPlates.size >= (activeArtifact.plates?.length || 1)) {
+        resetWorkflowAfterStep3();
+      }
     } else {
       setStatus('info', 'status_action_running');
       const fd = new FormData();
@@ -1711,12 +1772,14 @@ async function executeStep3(startPrint) {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.detail || res.statusText);
       setStatus('ok', 'status_sent_print', { file: data.filename || activeArtifact.file });
+      resetWorkflowAfterStep3();
     }
   } catch (err) {
     setStatus('err', 'status_upload_error', { error: err.message });
   } finally {
+    step3ActionRunning = false;
     if (step3SendOnlyBtn) step3SendOnlyBtn.disabled = false;
-    if (step3PrintBtn) step3PrintBtn.disabled = false;
+    syncStep3PrintBtnState();
   }
 }
 
@@ -2297,6 +2360,7 @@ document.getElementById('step2QueueAllBtn')?.addEventListener('click', async () 
     }
     window.orclipperRefreshQueue?.(false);
     setStatus('ok', 'status_queued_all_plates', { count: added });
+    resetWorkflowAfterStep3();
   } catch (e) {
     setStatus('err', e.message || 'Error');
   } finally {
@@ -2309,9 +2373,10 @@ document.getElementById('step2QueueAllBtn')?.addEventListener('click', async () 
 document.getElementById('step3QueueBtn')?.addEventListener('click', async () => {
   if (!activeArtifact || activeArtifact.source !== 'sliced') return;
   const qBtn3 = document.getElementById('step3QueueBtn');
+  step3ActionRunning = true;
   if (qBtn3) qBtn3.disabled = true;
   if (step3SendOnlyBtn) step3SendOnlyBtn.disabled = true;
-  if (step3PrintBtn) step3PrintBtn.disabled = true;
+  syncStep3PrintBtnState();
   try {
     let uploadedFile = activeArtifact.file || '';
     if (!activeArtifact.sentPlates.has(activeArtifact.activePlateIndex)) {
@@ -2353,12 +2418,16 @@ document.getElementById('step3QueueBtn')?.addEventListener('click', async () => 
     renderStep3();
     window.orclipperRefreshQueue?.(false);
     setStatus('ok', 'status_added_print_queue', { file: uploadedFile });
+    if (!activeArtifact || activeArtifact.sentPlates.size >= (activeArtifact.plates?.length || 1)) {
+      resetWorkflowAfterStep3();
+    }
   } catch (e) {
     setStatus('err', e.message || 'Error');
   } finally {
+    step3ActionRunning = false;
     if (qBtn3) qBtn3.disabled = false;
     if (step3SendOnlyBtn) step3SendOnlyBtn.disabled = false;
-    if (step3PrintBtn) step3PrintBtn.disabled = false;
+    syncStep3PrintBtnState();
   }
 });
 

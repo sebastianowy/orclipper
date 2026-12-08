@@ -302,7 +302,7 @@
   "btn_projects": "Projekty",
   "projects_modal_title": "Zapisane projekty",
   "projects_empty": "Brak zapisanych projektów.",
-  "btn_load_project": "📂 Wczytaj do Kroku 1",
+  "btn_load_project": "📂 Wczytaj",
   "status_sliced_ok": "Pocięto pomyślnie!",
   "status_preview_ready": "Podgląd 3D gotowy.",
   "printer_busy_disabled": "Niedostępne podczas aktywnego wydruku lub rozgrzewania.",
@@ -405,5 +405,7 @@
   "push_pref_disk": "Krytycznie mało miejsca na dysku",
   "push_prefs_save_err": "Nie udało się zapisać ustawień powiadomień.",
   "scad_shortcuts_hint_mac": "Skróty: Ctrl+Space podpowiedzi · ⌥⇧↓ duplikuj linię · ⌘/ komentarz · ⌘F szukaj · ⌘Enter podgląd 3D",
-  "push_pref_print_progress": "Postęp wydruku (aktualizacja w miejscu)"
+  "push_pref_print_progress": "Postęp wydruku (aktualizacja w miejscu)",
+  "files_printing_now": "Trwa druk",
+  "files_delete_locked_active": "Nie można usunąć pliku podczas jego drukowania"
 }

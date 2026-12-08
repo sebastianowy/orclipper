@@ -934,7 +934,12 @@ details.scad-params-box > summary > span:first-child {
 }
 #pPreheatBtn:disabled,
 #pToolsBtn:disabled,
-#toolsModal button:disabled {
+#toolsModal button:disabled,
+#preheatModal button:disabled,
+#tempModal button:disabled,
+#step3PrintBtn:disabled,
+#queueStartNextBtn:disabled,
+#inventoryModal button:disabled {
   opacity: 0.62;
   cursor: not-allowed;
 }
@@ -1013,4 +1018,70 @@ details.scad-params-box > summary > span:first-child {
   accent-color: #0a84ff;
   transform: scale(1.1);
   flex-shrink: 0;
+}
+
+/* stable_single_row_temp_pills */
+.p-row-temps {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: nowrap !important;
+  gap: 6px;
+}
+.p-temps-group {
+  display: flex;
+  align-items: center;
+  flex-wrap: nowrap !important;
+  gap: 6px;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.p-temp-pill {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  flex: 0 1 auto;
+  min-width: 0;
+}
+#pPreheatBtn {
+  flex: 0 0 auto;
+  white-space: nowrap;
+}
+@media (max-width: 560px) {
+  .p-row-temps {
+    gap: 4px;
+  }
+  .p-temps-group {
+    gap: 4px;
+  }
+  .p-temp-pill {
+    font-size: 11px !important;
+    padding: 5px 6px !important;
+    letter-spacing: -0.01em;
+  }
+  #pPreheatBtn {
+    font-size: 11px !important;
+    padding: 5px 8px !important;
+  }
+}
+@media (max-width: 400px) {
+  .p-temp-pill {
+    font-size: 10.5px !important;
+    padding: 5px 5px !important;
+  }
+  #pPreheatBtn {
+    font-size: 10.5px !important;
+    padding: 5px 7px !important;
+  }
+}
+
+/* locked_active_file_delete */
+.queue-del:disabled {
+  opacity: 0.35;
+  cursor: not-allowed !important;
+  pointer-events: auto;
+}
+.queue-del:disabled:hover {
+  background: inherit;
+  color: inherit;
+  border-color: inherit;
 }

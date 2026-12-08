@@ -566,22 +566,31 @@ class OrclipperSmokeTests(unittest.TestCase):
         self.assertIn("~10m", _notif._format_eta(0.5, 600))
         self.assertEqual(_notif._format_eta(0.01, 600), "")
 
-        # Milestone & min-interval throttling
-        ok1, b1 = _notif._next_progress_bucket(24, 0, 0.0, 500.0, 25, 120)
-        self.assertFalse(ok1)
-        ok2, b2 = _notif._next_progress_bucket(26, b1, 0.0, 500.0, 25, 120)
-        self.assertTrue(ok2)
-        self.assertEqual(b2, 25)
-        # Too soon for 50% -> deferred
-        ok3, b3 = _notif._next_progress_bucket(52, b2, 500.0, 560.0, 25, 120)
-        self.assertFalse(ok3)
-        self.assertEqual(b3, 25)
-        # After interval -> fires 50%
-        ok4, b4 = _notif._next_progress_bucket(52, b3, 500.0, 625.0, 25, 120)
-        self.assertTrue(ok4)
-        self.assertEqual(b4, 50)
+        # Progress ratio falls back to virtual_sdcard when display_status is 0
+        self.assertAlmostEqual(_notif._extract_progress_ratio({"display_status": {"progress": 0}, "virtual_sdcard": {"progress": 0.42}}), 0.42)
+        self.assertAlmostEqual(_notif._extract_progress_ratio({"display_status": {"progress": 0.65}, "virtual_sdcard": {"progress": 0.60}}), 0.65)
+        self.assertEqual(_notif._get_progress_step(), 10)
+
+        # Initial push at >=1%, then milestone & min-interval throttling
+        ok0, b0 = _notif._next_progress_bucket(0, 0, 0.0, 500.0, 10, 120)
+        self.assertFalse(ok0)
+        ok1, b1 = _notif._next_progress_bucket(2, b0, 0.0, 500.0, 10, 120)
+        self.assertTrue(ok1)
+        self.assertEqual(b1, 1)
+        # Too soon for 10% -> deferred
+        ok2, b2 = _notif._next_progress_bucket(12, b1, 500.0, 560.0, 10, 120)
+        self.assertFalse(ok2)
+        self.assertEqual(b2, 1)
+        # After interval -> fires 10%
+        ok3, b3 = _notif._next_progress_bucket(12, b2, 500.0, 625.0, 10, 120)
+        self.assertTrue(ok3)
+        self.assertEqual(b3, 10)
+        # Same bucket -> skipped
+        ok4, b4 = _notif._next_progress_bucket(19, b3, 625.0, 900.0, 10, 120)
+        self.assertFalse(ok4)
+        self.assertEqual(b4, 10)
         # 100% is handled by complete event, never progress
-        ok5, _ = _notif._next_progress_bucket(100, b4, 625.0, 900.0, 25, 120)
+        ok5, _ = _notif._next_progress_bucket(100, b4, 625.0, 900.0, 10, 120)
         self.assertFalse(ok5)
 
         # Delivery honors silent/renotify flags and print_progress pref
