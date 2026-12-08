@@ -79,7 +79,9 @@
       _busyControls.forEach((el) => {
         if (!el || el.id === "toolsCloseBtn" || el.id === "pushToggleBtn" || el.id === "pushTestBtn") return;
         el.disabled = _isBusyPrint;
-        el.title = _busyReason;
+        el.title = _isBusyPrint
+          ? _busyReason
+          : (el.dataset.i18nTitle && window.t ? window.t(el.dataset.i18nTitle) : "");
       });
       if (!boxActionBusy && wasActive !== nowActive && document.getElementById("inventoryModal")?.classList.contains("open")) {
         if (typeof loadInventory === "function") loadInventory();
@@ -115,7 +117,7 @@
         chBtn.textContent = d.chamber.target !== null && d.chamber.target !== undefined
           ? `🌡 ${d.chamber.temp}° / ${d.chamber.target}°`
           : `🌡 ${d.chamber.temp}°`;
-        chBtn.style.cursor = chamberHeaterName ? "pointer" : "default";
+        chBtn.style.cursor = _isBusyPrint ? "not-allowed" : (chamberHeaterName ? "pointer" : "default");
       } else if (chBtn) {
         chBtn.style.display = "none";
       }

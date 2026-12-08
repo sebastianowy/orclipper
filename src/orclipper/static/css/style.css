@@ -914,3 +914,27 @@ details.scad-params-box > summary > span:first-child {
     font-size: 16px;
   }
 }
+
+/* scad_tools_cm6_and_disabled_pills */
+.scad-editor-shell.fullscreen .scad-editor-wrap.cm-active {
+  flex: 1 1 auto;
+  min-height: 0;
+}
+.p-temp-pill:disabled {
+  opacity: 1 !important;
+  color: #f2f2f7 !important;
+  background: #1b1b20;
+  border-color: #2f2f38;
+  cursor: not-allowed !important;
+}
+.p-temp-pill:disabled:hover {
+  background: #1b1b20;
+  border-color: #2f2f38;
+  transform: none;
+}
+#pPreheatBtn:disabled,
+#pToolsBtn:disabled,
+#toolsModal button:disabled {
+  opacity: 0.62;
+  cursor: not-allowed;
+}

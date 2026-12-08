@@ -9,7 +9,7 @@
   const previewBtn = document.getElementById("previewScadBtn");
 
   const bar = document.createElement("div");
-  bar.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 6px 0;";
+  bar.style.cssText = "display:flex;gap:6px;align-items:center;flex-wrap:wrap;margin:0 0 6px 0;flex-shrink:0;";
 
   const btnStyle = "width:auto;flex:0 0 auto;white-space:nowrap;padding:4px 8px;font-size:12px;cursor:pointer;";
 
@@ -27,7 +27,37 @@
   histSel.style.cssText = "flex:1 1 200px;min-width:0;padding:4px 6px;font-size:12px;";
 
   bar.append(pasteBtn, clearBtn, histSel);
-  ta.parentElement.insertBefore(bar, ta);
+  const editorWrap = document.getElementById("scadEditorWrap");
+  if (editorWrap && editorWrap.parentElement) {
+    editorWrap.parentElement.insertBefore(bar, editorWrap);
+  } else {
+    ta.parentElement.insertBefore(bar, ta);
+  }
+
+  function getCode() {
+    if (window.orclipperScadEditor && typeof window.orclipperScadEditor.getValue === "function") {
+      return window.orclipperScadEditor.getValue();
+    }
+    return ta.value || "";
+  }
+
+  function setCode(val) {
+    const next = String(val ?? "");
+    if (window.orclipperScadEditor && typeof window.orclipperScadEditor.setValue === "function") {
+      window.orclipperScadEditor.setValue(next);
+    } else {
+      ta.value = next;
+      ta.dispatchEvent(new Event("input", { bubbles: true }));
+    }
+  }
+
+  function focusEditor() {
+    if (window.orclipperScadEditor && typeof window.orclipperScadEditor.focus === "function") {
+      window.orclipperScadEditor.focus();
+    } else {
+      ta.focus();
+    }
+  }
 
   function renderHistory() {
     const prevVal = histSel.value;
@@ -95,7 +125,7 @@
   // Wymaganie nazwy przy kliknięciu "Podgląd 3D" (capture = odpala się przed slicer.js)
   if (previewBtn) {
     previewBtn.addEventListener("click", (e) => {
-      const code = (ta.value || "").trim();
+      const code = getCode().trim();
       const name = (nameInput?.value || "").trim();
       if (!name) {
         e.preventDefault();
@@ -113,40 +143,38 @@
     const orig = pasteBtn.textContent;
     if (!navigator.clipboard || !navigator.clipboard.readText) {
       pasteBtn.textContent = window.t ? window.t("scad_paste_http") : "Ctrl+V";
-      ta.focus();
+      focusEditor();
       setTimeout(() => { pasteBtn.textContent = orig; }, 2200);
       return;
     }
     try {
       const txt = await navigator.clipboard.readText();
       if (txt) {
-        ta.value = txt;
-        ta.dispatchEvent(new Event("input", { bubbles: true }));
+        setCode(txt);
+        focusEditor();
         pasteBtn.textContent = window.t ? window.t("scad_pasted") : "Wklejono";
       } else {
         pasteBtn.textContent = window.t ? window.t("scad_clipboard_empty") : "Pusty schowek";
       }
     } catch {
       pasteBtn.textContent = window.t ? window.t("scad_clipboard_denied") : "Brak dostępu";
-      ta.focus();
+      focusEditor();
     } finally {
       setTimeout(() => { pasteBtn.textContent = orig; }, 1600);
     }
   });
 
   clearBtn.addEventListener("click", () => {
-    ta.value = "";
-    ta.dispatchEvent(new Event("input", { bubbles: true }));
+    setCode("");
     histSel.value = "";
-    ta.focus();
+    focusEditor();
   });
 
   histSel.addEventListener("change", () => {
     if (histSel.value === "") return;
     const picked = historyItems[Number(histSel.value)];
     if (picked) {
-      ta.value = picked.code;
-      ta.dispatchEvent(new Event("input", { bubbles: true }));
+      setCode(picked.code);
       if (nameInput) {
         nameInput.value = picked.name || "";
         nameInput.dispatchEvent(new Event("input", { bubbles: true }));
@@ -159,7 +187,7 @@
     form.addEventListener("submit", () => {
       const paneScad = document.getElementById("paneScad");
       if (paneScad && paneScad.classList.contains("active")) {
-        recordCode(ta.value);
+        recordCode(getCode());
       }
     });
   }

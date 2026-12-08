@@ -201,8 +201,12 @@
             }
 
             if (param) {
+              const hasSpec = param.type === "range" || param.type === "select";
+              const inlineDesc = hasSpec
+                ? trailingComment.replace(/\[[^\]]+\]/, "").trim().replace(/^[-–—:·|]\s*/, "").trim()
+                : trailingComment;
               param.group = currentGroup;
-              param.desc = pendingDesc || (trailingComment && !trailingComment.startsWith("[") ? trailingComment : "");
+              param.desc = inlineDesc || pendingDesc;
               param.valStart = valStart;
               param.valEnd = valEnd;
               params.push(param);
@@ -616,6 +620,10 @@
   });
 
   ta.addEventListener("focus", () => {
+    if (cmView) cmView.focus();
+  });
+
+  ta.addEventListener("invalid", () => {
     if (cmView) cmView.focus();
   });
 
