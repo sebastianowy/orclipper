@@ -150,28 +150,66 @@
         if (progress3dBtn) progress3dBtn.style.display = currentJobFile ? "inline-flex" : "none";
         window.orclipperUpdatePrintProgress3D?.(currentJobProgress, currentJobFile);
       }
+      const pendingAct = d.pending_action || null;
+      if (pendingAct && (!jobTransition || jobTransition.type !== pendingAct)) {
+        jobTransition = {
+          type: pendingAct,
+          target: pendingAct === "pause" ? "paused" : (pendingAct === "resume" ? "printing" : "cancelled"),
+          until: Date.now() + 180000,
+          settleMs: pendingAct === "pause" ? 4000 : 2000,
+          settledAt: 0,
+        };
+      }
       if (jobTransition) {
         const now = Date.now();
         if (!active || now >= jobTransition.until) {
           jobTransition = null;
-        } else if (st === jobTransition.target) {
+        } else if (pendingAct === jobTransition.type) {
+          jobTransition.until = Math.max(jobTransition.until, now + 15000);
+        } else if (st === jobTransition.target || (jobTransition.type === "cancel" && !active)) {
           if (!jobTransition.settledAt) jobTransition.settledAt = now + jobTransition.settleMs;
           if (now >= jobTransition.settledAt) jobTransition = null;
         }
       }
+      [pauseBtn, resumeBtn, cancelBtn].forEach((b) => {
+        if (b && b.dataset.origHtml && (!jobTransition || (
+          (jobTransition.type === "pause" && b !== pauseBtn) ||
+          (jobTransition.type === "resume" && b !== resumeBtn) ||
+          (jobTransition.type === "cancel" && b !== cancelBtn)
+        ))) {
+          b.innerHTML = b.dataset.origHtml;
+          delete b.dataset.origHtml;
+        }
+      });
       if (jobTransition) {
         const tr = (k, fb) => (window.t ? window.t(k) : fb);
-        const isPausing = jobTransition.type === "pause";
-        pauseBtn.style.display = isPausing ? "" : "none";
-        resumeBtn.style.display = isPausing ? "none" : "";
-        pauseBtn.disabled = true;
-        resumeBtn.disabled = true;
-        const activeBtn = isPausing ? pauseBtn : resumeBtn;
-        const lbl = isPausing ? tr("printer_pausing", "Pauzowanie…") : tr("printer_resuming", "Wznawianie…");
-        if (!activeBtn.dataset.origHtml) activeBtn.dataset.origHtml = activeBtn.innerHTML;
-        activeBtn.innerHTML = `<span class="inv-spin"></span> ${lbl}`;
+        const t = jobTransition.type;
+        if (t === "cancel") {
+          pauseBtn.style.display = st === "printing" ? "" : "none";
+          resumeBtn.style.display = st === "paused" ? "" : "none";
+          cancelBtn.style.display = active ? "" : "none";
+          if (pauseBtn) pauseBtn.disabled = true;
+          if (resumeBtn) resumeBtn.disabled = true;
+          if (cancelBtn) {
+            cancelBtn.disabled = true;
+            if (!cancelBtn.dataset.origHtml) cancelBtn.dataset.origHtml = cancelBtn.innerHTML;
+            cancelBtn.innerHTML = `<span class="inv-spin"></span> ${tr("printer_cancelling", "Anulowanie…")}`;
+          }
+        } else {
+          const isPausing = t === "pause";
+          pauseBtn.style.display = isPausing ? "" : "none";
+          resumeBtn.style.display = isPausing ? "none" : "";
+          cancelBtn.style.display = active ? "" : "none";
+          pauseBtn.disabled = true;
+          resumeBtn.disabled = true;
+          if (cancelBtn) cancelBtn.disabled = false;
+          const activeBtn = isPausing ? pauseBtn : resumeBtn;
+          const lbl = isPausing ? tr("printer_pausing", "Pauzowanie…") : tr("printer_resuming", "Wznawianie…");
+          if (!activeBtn.dataset.origHtml) activeBtn.dataset.origHtml = activeBtn.innerHTML;
+          activeBtn.innerHTML = `<span class="inv-spin"></span> ${lbl}`;
+        }
       } else {
-        [pauseBtn, resumeBtn].forEach((b) => {
+        [pauseBtn, resumeBtn, cancelBtn].forEach((b) => {
           if (b && b.dataset.origHtml) {
             b.innerHTML = b.dataset.origHtml;
             delete b.dataset.origHtml;
@@ -180,8 +218,8 @@
         });
         pauseBtn.style.display = st === "printing" ? "" : "none";
         resumeBtn.style.display = st === "paused" ? "" : "none";
+        cancelBtn.style.display = active ? "" : "none";
       }
-      cancelBtn.style.display = active ? "" : "none";
       const fwBtn = document.getElementById("pFwRestartBtn");
       if (fwBtn) fwBtn.style.display = (st === "shutdown" || st === "error") ? "" : "none";
       const zVal = document.getElementById("toolZVal");
@@ -294,52 +332,62 @@
     });
   }
 
-  async function sendControl(action, confirmKey) {
+  async function sendControl(action, confirmKey, rethrow = false) {
     if (confirmKey) {
       const msg = window.t ? window.t(confirmKey) : confirmKey;
-      if (!(await uiConfirm(msg, true))) return;
+      if (!(await uiConfirm(msg, true))) return false;
     }
     try {
       const r = await fetch(`/api/printer/control/${action}`, { method: "POST" });
       if (!r.ok) throw new Error(r.statusText);
       pollPrinter();
+      return true;
     } catch (e) {
       window.setStatus?.("err", "status_control_error", { error: e.message });
+      if (rethrow) throw e;
+      return false;
     }
   }
 
   async function triggerJobTransition(type) {
-    if (jobTransition) return;
+    if (jobTransition && type !== "cancel") return;
     const tr = (k, fb) => (window.t ? window.t(k) : fb);
     if (type === "pause") {
       const ok = await uiConfirm(tr("printer_confirm_pause", "Wstrzymać bieżący wydruk?"), false);
       if (!ok) return;
+    } else if (type === "cancel") {
+      const ok = await uiConfirm(tr("printer_confirm_cancel", "Anulować bieżący wydruk?"), true);
+      if (!ok) return;
     }
     jobTransition = {
       type,
-      target: type === "pause" ? "paused" : "printing",
-      until: Date.now() + 30000,
-      settleMs: type === "pause" ? 6000 : 3000,
+      target: type === "pause" ? "paused" : (type === "resume" ? "printing" : "cancelled"),
+      until: Date.now() + 180000,
+      settleMs: type === "pause" ? 4000 : 2000,
       settledAt: 0,
     };
-    const btn = type === "pause" ? pauseBtn : resumeBtn;
+    const btn = type === "pause" ? pauseBtn : (type === "resume" ? resumeBtn : cancelBtn);
     if (btn) {
       if (!btn.dataset.origHtml) btn.dataset.origHtml = btn.innerHTML;
       btn.disabled = true;
-      const lbl = type === "pause" ? tr("printer_pausing", "Pauzowanie…") : tr("printer_resuming", "Wznawianie…");
+      const lbl = type === "pause"
+        ? tr("printer_pausing", "Pauzowanie…")
+        : (type === "resume" ? tr("printer_resuming", "Wznawianie…") : tr("printer_cancelling", "Anulowanie…"));
       btn.innerHTML = `<span class="inv-spin"></span> ${lbl}`;
     }
     if (pauseBtn) pauseBtn.disabled = true;
     if (resumeBtn) resumeBtn.disabled = true;
+    if (type === "cancel" && cancelBtn) cancelBtn.disabled = true;
     try {
-      await sendControl(type);
+      await sendControl(type, null, true);
     } catch {
       jobTransition = null;
+      pollPrinter();
     }
   }
   pauseBtn?.addEventListener("click", () => triggerJobTransition("pause"));
   resumeBtn?.addEventListener("click", () => triggerJobTransition("resume"));
-  cancelBtn?.addEventListener("click", () => sendControl("cancel", "printer_confirm_cancel"));
+  cancelBtn?.addEventListener("click", () => triggerJobTransition("cancel"));
   estopBtn?.addEventListener("click", () => sendControl("estop", "printer_confirm_estop"));
 
   // --- Kamera na żywo w modalu ---

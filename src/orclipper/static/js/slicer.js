@@ -635,7 +635,151 @@ function createViewer(container) {
   scene.add(objGroup);
   let currentObj = null;
 
+  /* 3d_measure_tool */
+  if (getComputedStyle(container).position === 'static') {
+    container.style.position = 'relative';
+  }
+  const measureGroup = new THREE.Group();
+  scene.add(measureGroup);
+  const raycaster = new THREE.Raycaster();
+  raycaster.params.Line.threshold = 1.5;
+
+  let measureActive = false;
+  let measurePts = [];
+  let ptrDownPos = null;
+
+  const measureBtn = document.createElement('button');
+  measureBtn.type = 'button';
+  measureBtn.className = 'viewer-measure-btn';
+  measureBtn.textContent = '📏';
+  measureBtn.title = window.t ? window.t('measure_toggle', 'Linijka 3D (pomiar)') : 'Linijka 3D (pomiar)';
+  container.appendChild(measureBtn);
+
+  const measureReadout = document.createElement('div');
+  measureReadout.className = 'viewer-measure-readout';
+  measureReadout.style.display = 'none';
+  container.appendChild(measureReadout);
+
+  function clearMeasure() {
+    measurePts = [];
+    while (measureGroup.children.length) {
+      const ch = measureGroup.children.pop();
+      if (ch.geometry) ch.geometry.dispose();
+      if (ch.material) ch.material.dispose();
+    }
+    if (measureActive) {
+      measureReadout.textContent = window.t ? window.t('measure_pick_a', 'Kliknij 1. punkt na modelu') : 'Kliknij 1. punkt na modelu';
+      measureReadout.style.display = 'block';
+    } else {
+      measureReadout.style.display = 'none';
+    }
+  }
+
+  function setMeasureActive(on) {
+    measureActive = !!on;
+    measureBtn.classList.toggle('active', measureActive);
+    renderer.domElement.style.cursor = measureActive ? 'crosshair' : '';
+    clearMeasure();
+  }
+
+  function addMeasureMarker(pt) {
+    const camDist = camera.position.distanceTo(pt);
+    const radius = Math.max(0.45, Math.min(2.2, camDist * 0.008));
+    const mat = new THREE.MeshBasicMaterial({ color: 0x64d2ff, depthTest: false });
+    const mesh = new THREE.Mesh(new THREE.SphereGeometry(radius, 12, 12), mat);
+    mesh.position.copy(pt);
+    mesh.renderOrder = 999;
+    measureGroup.add(mesh);
+  }
+
+  function addMeasureLine(p1, p2) {
+    const geom = new THREE.BufferGeometry().setFromPoints([p1, p2]);
+    const mat = new THREE.LineBasicMaterial({ color: 0x64d2ff, depthTest: false });
+    const line = new THREE.Line(geom, mat);
+    line.renderOrder = 998;
+    measureGroup.add(line);
+  }
+
+  function snapHitPoint(hit) {
+    const pt = hit.point.clone();
+    if (hit.object && hit.object.isMesh && hit.face && hit.object.geometry) {
+      const pos = hit.object.geometry.attributes?.position;
+      if (pos) {
+        let best = null;
+        let bestD = 1.2;
+        const v = new THREE.Vector3();
+        for (const idx of [hit.face.a, hit.face.b, hit.face.c]) {
+          v.fromBufferAttribute(pos, idx).applyMatrix4(hit.object.matrixWorld);
+          const d = v.distanceTo(pt);
+          if (d < bestD) {
+            bestD = d;
+            best = v.clone();
+          }
+        }
+        if (best) return best;
+      }
+    }
+    return pt;
+  }
+
+  measureBtn.addEventListener('click', (e) => {
+    e.stopPropagation();
+    setMeasureActive(!measureActive);
+  });
+
+  renderer.domElement.addEventListener('pointerdown', (e) => {
+    if (!measureActive) return;
+    ptrDownPos = { x: e.clientX, y: e.clientY };
+  });
+
+  renderer.domElement.addEventListener('pointerup', (e) => {
+    if (!measureActive || !ptrDownPos) return;
+    const dxPx = e.clientX - ptrDownPos.x;
+    const dyPx = e.clientY - ptrDownPos.y;
+    ptrDownPos = null;
+    if (Math.hypot(dxPx, dyPx) > 6) return;
+
+    const rect = renderer.domElement.getBoundingClientRect();
+    const ndc = new THREE.Vector2(
+      ((e.clientX - rect.left) / rect.width) * 2 - 1,
+      -((e.clientY - rect.top) / rect.height) * 2 + 1
+    );
+    raycaster.setFromCamera(ndc, camera);
+    const hits = raycaster.intersectObjects(objGroup.children, true);
+    if (!hits.length) return;
+
+    const pt = snapHitPoint(hits[0]);
+    if (measurePts.length >= 2) {
+      clearMeasure();
+    }
+    measurePts.push(pt);
+    addMeasureMarker(pt);
+
+    if (measurePts.length === 1) {
+      measureReadout.textContent = window.t ? window.t('measure_pick_b', 'Kliknij 2. punkt') : 'Kliknij 2. punkt';
+      measureReadout.style.display = 'block';
+    } else if (measurePts.length === 2) {
+      const [p1, p2] = measurePts;
+      addMeasureLine(p1, p2);
+      const dist = p1.distanceTo(p2);
+      const dx = Math.abs(p2.x - p1.x);
+      const dy = Math.abs(p2.z - p1.z);
+      const dz = Math.abs(p2.y - p1.y);
+      measureReadout.innerHTML =
+        `<strong>${dist.toFixed(2)} mm</strong>` +
+        ` <span>(ΔX ${dx.toFixed(1)} · ΔY ${dy.toFixed(1)} · ΔZ ${dz.toFixed(1)})</span>`;
+      measureReadout.style.display = 'block';
+    }
+  });
+
+  window.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && measureActive) {
+      setMeasureActive(false);
+    }
+  });
+
   function fitObject(obj) {
+    clearMeasure();
     objGroup.scale.set(1, 1, 1);
     objGroup.clear();
     currentObj = obj;

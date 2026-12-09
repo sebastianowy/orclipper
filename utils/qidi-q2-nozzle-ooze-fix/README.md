@@ -11,6 +11,7 @@ On stock Qidi Q2 firmware (especially when using **Qidi Box** filament changes),
 ## What `fix_ooze.sh` does
 - Creates a timestamped backup (`gcode_macro.cfg.bak_ooze_YYYYMMDD_HHMMSS`).
 - Updates `CLEAR_NOZZLE` retraction from `G1 E-2 F200` to `G1 E-4 F1800`.
+- Updates `EXTRUSION_AND_FLUSH` retraction before the 5 s cool dwell from `G1 E-1 F1800` to `G1 E-3 F1800`.
 - Moves final `M109` heating in `PRINT_START` over the trash chute (`MOVE_TO_TRASH`) and adds a short retract + wipe before moving to the bed.
 - Prints a `diff` of the applied changes.
 

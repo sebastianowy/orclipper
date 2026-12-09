@@ -50,6 +50,13 @@ def _extract_orca_stage(line: str) -> str:
     return ""
 
 
+def _orca_env(base_env=None) -> dict[str, str]:
+    env = dict(os.environ if base_env is None else base_env)
+    env["LANG"] = "C.UTF-8"
+    env["LC_ALL"] = "C.UTF-8"
+    return env
+
+
 def _exec_orca_streaming(full_cmd: list[str], *args, task_id: str | None = None, cwd=None, env=None, **kwargs) -> subprocess.CompletedProcess:
     lines: list[str] = []
     last_emit = 0.0
@@ -61,7 +68,7 @@ def _exec_orca_streaming(full_cmd: list[str], *args, task_id: str | None = None,
         errors="replace",
         bufsize=1,
         cwd=cwd,
-        env=env,
+        env=_orca_env(env),
     ) as proc:
         assert proc.stdout is not None
         for raw_line in proc.stdout:

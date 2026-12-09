@@ -416,5 +416,9 @@
   "push_devices_title": "Zarejestrowane urządzenia",
   "push_device_current": "To urządzenie",
   "push_device_remove": "Usuń urządzenie",
-  "push_device_remove_confirm": "Usunąć subskrypcję „{label}”?"
+  "push_device_remove_confirm": "Usunąć subskrypcję „{label}”?",
+  "measure_toggle": "Linijka 3D (pomiar)",
+  "measure_pick_a": "Kliknij 1. punkt na modelu",
+  "measure_pick_b": "Kliknij 2. punkt",
+  "printer_cancelling": "Anulowanie…"
 }
