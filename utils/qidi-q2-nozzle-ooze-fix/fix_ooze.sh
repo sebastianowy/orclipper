@@ -3,25 +3,43 @@
 # - Improves CLEAR_NOZZLE retraction after purge (E-2 F200 -> E-4 F1800)
 # - Moves final M109 heating in PRINT_START over the trash chute with a wipe
 #
-# Run directly on the printer via SSH when idle.
-# Usage: bash fix_ooze.sh [--dry-run]
+# IMPORTANT: Run this script directly ON THE PRINTER via SSH (not on the Orclipper host),
+# when no print is active.
+# Usage: bash fix_ooze.sh [--dry-run] [--restore]
 
 set -euo pipefail
 
 CFG_PATH="${CFG_PATH:-$HOME/printer_data/config/gcode_macro.cfg}"
 DRY_RUN=0
+RESTORE=0
 
-if [[ "${1:-}" == "--dry-run" ]]; then
-  DRY_RUN=1
-fi
+for arg in "$@"; do
+  case "$arg" in
+    --dry-run) DRY_RUN=1 ;;
+    --restore) RESTORE=1 ;;
+    -h|--help)
+      echo "Usage: bash fix_ooze.sh [--dry-run] [--restore]"
+      echo "  --dry-run   Preview changes (or restore diff) without modifying files"
+      echo "  --restore   Restore the most recent gcode_macro.cfg.bak_ooze_* backup"
+      exit 0
+      ;;
+    *)
+      echo "[ERR] Unknown option: $arg" >&2
+      echo "Usage: bash fix_ooze.sh [--dry-run] [--restore]" >&2
+      exit 1
+      ;;
+  esac
+done
 
 if [[ ! -f "$CFG_PATH" ]]; then
   echo "[ERR] Config file not found: $CFG_PATH" >&2
+  echo "[HINT] Run this script directly on the Qidi Q2 printer via SSH." >&2
   exit 1
 fi
 
-python3 - "$CFG_PATH" "$DRY_RUN" << 'PYEOF'
+python3 - "$CFG_PATH" "$DRY_RUN" "$RESTORE" << 'PYEOF'
 import difflib
+import re
 import shutil
 import sys
 from datetime import datetime
@@ -29,49 +47,78 @@ from pathlib import Path
 
 cfg = Path(sys.argv[1])
 dry_run = sys.argv[2] == "1"
+restore = sys.argv[3] == "1"
 txt = cfg.read_text(encoding="utf-8")
 
-old_retract = """    G92 E0
-    G1 E-2 F200
-    M400"""
+if restore:
+    backups = sorted(
+        cfg.parent.glob(f"{cfg.name}.bak_ooze_*"),
+        key=lambda p: p.stat().st_mtime,
+        reverse=True,
+    )
+    if not backups:
+        print(f"[ERR] No backup files ({cfg.name}.bak_ooze_*) found in {cfg.parent}", file=sys.stderr)
+        sys.exit(1)
+    latest = backups[0]
+    bak_txt = latest.read_text(encoding="utf-8")
+    if bak_txt == txt:
+        print(f"[OK] {cfg.name} already matches latest backup ({latest.name}) — nothing to restore.")
+        sys.exit(0)
+    diff = "".join(
+        difflib.unified_diff(
+            txt.splitlines(keepends=True),
+            bak_txt.splitlines(keepends=True),
+            fromfile=f"{cfg.name} (current)",
+            tofile=f"{latest.name} (restore)",
+        )
+    )
+    if dry_run:
+        print(f"[DRY-RUN] Would restore from {latest}:\n")
+        print(diff)
+        sys.exit(0)
+    shutil.copy2(latest, cfg)
+    print(f"[OK] Restored {cfg} from {latest}\n")
+    print(diff)
+    print("Run FIRMWARE_RESTART (or: curl -s -X POST http://127.0.0.1:7125/printer/firmware_restart)")
+    sys.exit(0)
 
-new_retract = """    G92 E0
-    G1 E-4 F1800
-    M400"""
+# 1. CLEAR_NOZZLE retraction block
+re_old_retract = re.compile(
+    r"(?m)^([ \t]*)G92[ \t]+E0[ \t]*\r?\n"
+    r"[ \t]*G1[ \t]+E-2[ \t]+F200[ \t]*\r?\n"
+    r"[ \t]*M400[ \t]*$"
+)
+re_new_retract = re.compile(r"(?m)^[ \t]*G1[ \t]+E-4[ \t]+F1800[ \t]*$")
 
-old_start = """    G29
-    G0 Z50 F600
-    G0 X260 Y5  F30000
-    {% if printer.save_variables.variables.box_count >= 1 and printer["box_extras"] and printer.save_variables.variables.enable_box == 1 %}
-        BUFFER_MONITORING ENABLE=1
-    {% endif %}
-    M191 S{chambertemp}
-    M109 S{hotendtemp}
-    M204 S10000"""
+# 2. PRINT_START final heating block (G29 -> park over bed -> M109)
+re_old_start = re.compile(
+    r"(?m)^([ \t]*)G29[ \t]*\r?\n"
+    r"[ \t]*G0[ \t]+Z50[ \t]+F600[ \t]*\r?\n"
+    r"[ \t]*G0[ \t]+X260[ \t]+Y5[ \t]+F30000[ \t]*\r?\n"
+    r"([ \t]*\{%[ \t]*if[ \t]+[^\n]*enable_box[^\n]*%\}[ \t]*\r?\n"
+    r"[ \t]*BUFFER_MONITORING[ \t]+ENABLE=1[ \t]*\r?\n"
+    r"[ \t]*\{%[ \t]*endif[ \t]*%\}[ \t]*\r?\n)"
+    r"[ \t]*M191[ \t]+S\{chambertemp\}[ \t]*\r?\n"
+    r"[ \t]*M109[ \t]+S\{hotendtemp\}[ \t]*\r?\n"
+    r"[ \t]*M204[ \t]+S10000[ \t]*$"
+)
+re_new_start = re.compile(
+    r"(?m)^[ \t]*G29[ \t]*\r?\n[ \t]*MOVE_TO_TRASH[ \t]*$"
+)
 
-new_start = """    G29
-    MOVE_TO_TRASH
-    {% if printer.save_variables.variables.box_count >= 1 and printer["box_extras"] and printer.save_variables.variables.enable_box == 1 %}
-        BUFFER_MONITORING ENABLE=1
-    {% endif %}
-    M191 S{chambertemp}
-    M109 S{hotendtemp}
-    G92 E0
-    G1 E-1.5 F1800
-    G1 X103 F5000
-    G1 X90 F5000
-    G1 X125 F15000
-    G0 X260 Y5 F30000
-    M204 S10000"""
+has_old_retract = bool(re_old_retract.search(txt))
+has_new_retract = bool(re_new_retract.search(txt))
+has_old_start = bool(re_old_start.search(txt))
+has_new_start = bool(re_new_start.search(txt))
 
-if new_retract in txt and new_start in txt:
+if has_new_retract and has_new_start:
     print("[OK] Patch is already applied — nothing to do.")
     sys.exit(0)
 
 missing = []
-if old_retract not in txt and new_retract not in txt:
+if not has_old_retract and not has_new_retract:
     missing.append("CLEAR_NOZZLE retraction block")
-if old_start not in txt and new_start not in txt:
+if not has_old_start and not has_new_start:
     missing.append("PRINT_START final heating block")
 
 if missing:
@@ -80,10 +127,31 @@ if missing:
     sys.exit(2)
 
 updated = txt
-if old_retract in updated:
-    updated = updated.replace(old_retract, new_retract, 1)
-if old_start in updated:
-    updated = updated.replace(old_start, new_start, 1)
+if has_old_retract:
+    updated = re_old_retract.sub(
+        lambda m: f"{m.group(1)}G92 E0\n{m.group(1)}G1 E-4 F1800\n{m.group(1)}M400",
+        updated,
+        count=1,
+    )
+if has_old_start:
+    def _repl_start(m):
+        ind = m.group(1)
+        buf_blk = m.group(2).rstrip("\r\n")
+        return (
+            f"{ind}G29\n"
+            f"{ind}MOVE_TO_TRASH\n"
+            f"{buf_blk}\n"
+            f"{ind}M191 S{{chambertemp}}\n"
+            f"{ind}M109 S{{hotendtemp}}\n"
+            f"{ind}G92 E0\n"
+            f"{ind}G1 E-1.5 F1800\n"
+            f"{ind}G1 X103 F5000\n"
+            f"{ind}G1 X90 F5000\n"
+            f"{ind}G1 X125 F15000\n"
+            f"{ind}G0 X260 Y5 F30000\n"
+            f"{ind}M204 S10000"
+        )
+    updated = re_old_start.sub(_repl_start, updated, count=1)
 
 diff = "".join(
     difflib.unified_diff(
