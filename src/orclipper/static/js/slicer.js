@@ -3084,12 +3084,12 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
       return;
     }
     if (!animRunning) {
-      applyVisualPct(manualPct !== null ? manualPct : actualPct);
+      applyVisualPct(manualPct !== null ? manualPct : computeLiveVisualPct());
       animRaf = null;
       return;
     }
     if (!animStartMs) animStartMs = ts;
-    const target = Math.max(1, Math.min(100, actualPct));
+    const target = Math.max(0.1, Math.min(100, computeLiveVisualPct()));
     const sweepMs = 3200;
     const holdMs = 1100;
     const cycle = (ts - animStartMs) % (sweepMs + holdMs);
@@ -3104,7 +3104,7 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
     if (animRunning && layerMeshes.length > 0) {
       animRaf = requestAnimationFrame(tickAnim);
     } else {
-      applyVisualPct(manualPct !== null ? manualPct : actualPct);
+      applyVisualPct(manualPct !== null ? manualPct : computeLiveVisualPct());
     }
   }
 
