@@ -8,9 +8,9 @@ services:
     volumes:
       - ./src:/app/src:ro
       - ./locales:/app/locales:ro
-      - ./profiles:/profiles:ro
+      - ./profiles:${PROFILES_DIR:-/profiles}:ro
       - ./orcaslicer-config:/root/.config/OrcaSlicer
-      - ./data:/data
+      - ./data:${DATA_DIR:-/data}
     ports:
       - "8085:8000"
     entrypoint: ["uvicorn", "--app-dir", "/app/src", "orclipper.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]
@@ -19,7 +19,7 @@ services:
     build: .
     profiles: ["tools"]
     volumes:
-      - ./profiles:/profiles
+      - ./profiles:${PROFILES_DIR:-/profiles}
     entrypoint: ["sh", "-c"]
     command:
       - |

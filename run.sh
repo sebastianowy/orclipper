@@ -3,6 +3,7 @@ set -euo pipefail
 
 INSTALL_DIR="/opt/orclipper"
 MANIFEST="${INSTALL_DIR}/.install-manifest"
+ENV_FILE="${INSTALL_DIR}/.env"
 SERVICE_FILE="/etc/systemd/system/orclipper.service"
 REPO_URL="${ORCLIPPER_REPO_URL:-https://github.com/sebastianowy/orclipper.git}"
 RAW_URL="${ORCLIPPER_RAW_URL:-https://raw.githubusercontent.com/sebastianowy/orclipper/refs/heads/main/run.sh}"
@@ -23,6 +24,82 @@ ask() {
   local prompt="$1" default="$2" reply=""
   read -r -p "${prompt} [${default}]: " reply < /dev/tty || true
   echo "${reply:-$default}"
+}
+
+read_env_value() {
+  local key="$1"
+  [[ -f "$ENV_FILE" ]] || return 0
+  awk -F= -v key="$key" '
+    $1 == key {
+      value = substr($0, index($0, "=") + 1)
+      sub(/^[[:space:]]+/, "", value)
+      sub(/[[:space:]]+$/, "", value)
+      if (value ~ /^".*"$/ || value ~ /^'\''.*'\''$/) {
+        value = substr(value, 2, length(value) - 2)
+      }
+      print value
+      exit
+    }
+  ' "$ENV_FILE"
+}
+
+merge_env_defaults() {
+  python3 - "$ENV_FILE" "$@" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+env_file = Path(sys.argv[1])
+template = Path(sys.argv[2])
+lines = env_file.read_text(encoding="utf-8").splitlines()
+present = {
+    match.group(1)
+    for line in lines
+    if (match := re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=", line))
+}
+for line in template.read_text(encoding="utf-8").splitlines():
+    match = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=", line)
+    if match and match.group(1) not in present:
+        lines.append(line)
+        present.add(match.group(1))
+env_file.write_text("\n".join(lines) + "\n", encoding="utf-8")
+PY
+}
+
+update_env_values() {
+  python3 - "$ENV_FILE" "$@" <<'PY'
+import re
+import sys
+from pathlib import Path
+
+env_file = Path(sys.argv[1])
+args = sys.argv[2:]
+if len(args) % 2:
+    raise SystemExit("Environment update requires key/value pairs")
+updates = dict(zip(args[::2], args[1::2]))
+lines = env_file.read_text(encoding="utf-8").splitlines()
+written = set()
+result = []
+
+def quoted(value):
+    return '"' + value.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+for line in lines:
+    match = re.match(r"^([A-Za-z_][A-Za-z0-9_]*)=", line)
+    key = match.group(1) if match else None
+    if key not in updates:
+        result.append(line)
+    elif key not in written:
+        result.append(f"{key}={quoted(updates[key])}")
+        written.add(key)
+result.extend(
+    f"{key}={quoted(updates[key])}"
+    for key in updates
+    if key not in written
+)
+env_file.write_text("\n".join(result) + "\n", encoding="utf-8")
+env_file.chmod(0o600)
+PY
 }
 
 confirm() {
@@ -159,7 +236,26 @@ install_local() {
   DEFAULT_USER="${SUDO_USER:-$(logname 2>/dev/null || echo root)}"
   SERVICE_USER="$(ask "System user for the service" "$DEFAULT_USER")"
   PORT="$(ask "Web UI port" "8080")"
-  PROFILES_DIR="$(ask "Profiles directory" "${INSTALL_DIR}/profiles")"
+  EXISTING_PROFILES_DIR="$(read_env_value PROFILES_DIR)"
+  EXISTING_DATA_DIR="$(read_env_value DATA_DIR)"
+  EXISTING_MOONRAKER_URL="$(read_env_value MOONRAKER_URL)"
+  EXISTING_FLUIDD_PUBLIC_URL="$(read_env_value FLUIDD_PUBLIC_URL)"
+  EXISTING_SPOOLMAN_URL="$(read_env_value SPOOLMAN_URL)"
+  EXISTING_SPOOLMAN_PUBLIC_URL="$(read_env_value SPOOLMAN_PUBLIC_URL)"
+  PROFILES_DIR="$(ask "Profiles directory" "${EXISTING_PROFILES_DIR:-${INSTALL_DIR}/profiles}")"
+  DATA_DIR="$(ask "Application data directory" "${EXISTING_DATA_DIR:-/data}")"
+  INSTALL_DIR="$(realpath -m "$INSTALL_DIR")"
+  PROFILES_DIR="$(realpath -m "$PROFILES_DIR")"
+  DATA_DIR="$(realpath -m "$DATA_DIR")"
+  if [[ "$DATA_DIR" == "$INSTALL_DIR" || "$DATA_DIR" == "/" || "$INSTALL_DIR" == "$DATA_DIR/"* ]]; then
+    err "The data directory cannot be the installation directory or one of its parents."
+    exit 1
+  fi
+  if [[ "$PROFILES_DIR" == "$INSTALL_DIR" || "$PROFILES_DIR" == "/" || "$INSTALL_DIR" == "$PROFILES_DIR/"* ||
+        "$PROFILES_DIR" == "$DATA_DIR" || "$PROFILES_DIR" == "$DATA_DIR/"* || "$DATA_DIR" == "$PROFILES_DIR/"* ]]; then
+    err "The profiles directory must be separate from the installation and data directories."
+    exit 1
+  fi
 
   HOST_IP="$(hostname -I 2>/dev/null | awk '{print $1}')"
   DEFAULT_MOONRAKER=""
@@ -179,8 +275,10 @@ install_local() {
     done
   fi
 
-  MOONRAKER_URL="$(ask "Moonraker URL" "${DEFAULT_MOONRAKER:-http://127.0.0.1:7125}")"
-  FLUIDD_PUBLIC_URL="$(ask "Fluidd/Mainsail public URL" "${DEFAULT_FLUIDD:-http://${HOST_IP:-127.0.0.1}}")"
+  MOONRAKER_URL="$(ask "Moonraker URL" "${EXISTING_MOONRAKER_URL:-${DEFAULT_MOONRAKER:-http://127.0.0.1:7125}}")"
+  FLUIDD_PUBLIC_URL="$(ask "Fluidd/Mainsail public URL" "${EXISTING_FLUIDD_PUBLIC_URL:-${DEFAULT_FLUIDD:-http://${HOST_IP:-127.0.0.1}}}")"
+  SPOOLMAN_URL="$(ask "Spoolman API URL (or Enter to disable)" "$EXISTING_SPOOLMAN_URL")"
+  SPOOLMAN_PUBLIC_URL="$(ask "Spoolman public URL (or Enter to hide link)" "$EXISTING_SPOOLMAN_PUBLIC_URL")"
 
   apt-get update -qq
   REQUIRED_PKGS=(git curl ca-certificates python3 python3-venv xvfb libgl1 libglib2.0-0 libgtk-3-0)
@@ -204,11 +302,20 @@ install_local() {
   fi
 
   if [[ -d "$INSTALL_DIR" ]]; then
-    log "Cleaning previous installation in ${INSTALL_DIR} (preserving profiles/)..."
-    find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name 'profiles' -exec rm -rf {} +
+    log "Cleaning previous installation in ${INSTALL_DIR} (preserving profiles, data, and environment)..."
+    DATA_DIR_TOP=""
+    if [[ "$DATA_DIR" == "${INSTALL_DIR}/"* ]]; then
+      DATA_DIR_TOP="${DATA_DIR#"${INSTALL_DIR}/"}"
+      DATA_DIR_TOP="${DATA_DIR_TOP%%/*}"
+    fi
+    if [[ -n "$DATA_DIR_TOP" ]]; then
+      find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name 'profiles' ! -name '.env' ! -name "$DATA_DIR_TOP" -exec rm -rf {} +
+    else
+      find "$INSTALL_DIR" -mindepth 1 -maxdepth 1 ! -name 'profiles' ! -name '.env' -exec rm -rf {} +
+    fi
   fi
 
-  mkdir -p "$INSTALL_DIR" "$PROFILES_DIR"
+  mkdir -p "$INSTALL_DIR" "$PROFILES_DIR" "$DATA_DIR"
 
   if (( ${#TO_INSTALL[@]} > 0 )); then
     log "Installing missing APT packages: ${TO_INSTALL[*]}"
@@ -221,8 +328,11 @@ APT_INSTALLED="${ALL_APT}"
 SERVICE_USER="${SERVICE_USER}"
 PORT="${PORT}"
 PROFILES_DIR="${PROFILES_DIR}"
+DATA_DIR="${DATA_DIR}"
 MOONRAKER_URL="${MOONRAKER_URL}"
 FLUIDD_PUBLIC_URL="${FLUIDD_PUBLIC_URL}"
+SPOOLMAN_URL="${SPOOLMAN_URL}"
+SPOOLMAN_PUBLIC_URL="${SPOOLMAN_PUBLIC_URL}"
 INSTALLED_AT="$(date -Iseconds)"
 MANIFEST_EOF
 
@@ -233,6 +343,19 @@ MANIFEST_EOF
     log "Cloning repository to ${INSTALL_DIR}/app..."
     git clone --depth 1 "$REPO_URL" "${INSTALL_DIR}/app"
   fi
+
+  if [[ ! -f "$ENV_FILE" ]]; then
+    cp "${INSTALL_DIR}/app/.env.dist" "$ENV_FILE"
+  else
+    merge_env_defaults "${INSTALL_DIR}/app/.env.dist"
+  fi
+  update_env_values "$ENV_FILE" \
+    PROFILES_DIR "$PROFILES_DIR" \
+    DATA_DIR "$DATA_DIR" \
+    MOONRAKER_URL "$MOONRAKER_URL" \
+    FLUIDD_PUBLIC_URL "$FLUIDD_PUBLIC_URL" \
+    SPOOLMAN_URL "$SPOOLMAN_URL" \
+    SPOOLMAN_PUBLIC_URL "$SPOOLMAN_PUBLIC_URL"
 
   log "Creating Python virtual environment..."
   python3 -m venv "${INSTALL_DIR}/venv"
@@ -258,6 +381,9 @@ MANIFEST_EOF
   cp -f "${INSTALL_DIR}/app/run.sh" "${INSTALL_DIR}/run.sh"
   chmod +x "${INSTALL_DIR}/run.sh"
   chown -R "${SERVICE_USER}:${SERVICE_USER}" "$INSTALL_DIR" "$PROFILES_DIR"
+  if [[ "$DATA_DIR" != "$INSTALL_DIR" && "$DATA_DIR" != "${INSTALL_DIR}/"* ]]; then
+    chown "${SERVICE_USER}:${SERVICE_USER}" "$DATA_DIR"
+  fi
 
   cat << UNIT_EOF > "$SERVICE_FILE"
 [Unit]
@@ -270,10 +396,8 @@ Type=simple
 User=${SERVICE_USER}
 WorkingDirectory=${INSTALL_DIR}/app
 Environment=PORT=${PORT}
-Environment=PROFILES_DIR=${PROFILES_DIR}
 Environment=ORCA_SLICER_BIN=${ORCA_BIN}
-Environment=MOONRAKER_URL=${MOONRAKER_URL}
-Environment=FLUIDD_PUBLIC_URL=${FLUIDD_PUBLIC_URL}
+EnvironmentFile=${ENV_FILE}
 ExecStart=${INSTALL_DIR}/venv/bin/uvicorn --app-dir ${INSTALL_DIR}/app/src orclipper.main:app --host 0.0.0.0 --port ${PORT}
 Restart=on-failure
 RestartSec=5
@@ -295,7 +419,8 @@ UNIT_EOF
   else
     warn "systemd is not running (container/WSL detected). Skipping service activation."
     log "Start manually with:"
-    log "  PORT=${PORT} PROFILES_DIR=${PROFILES_DIR} ORCA_SLICER_BIN=${ORCA_BIN} MOONRAKER_URL=${MOONRAKER_URL} FLUIDD_PUBLIC_URL=${FLUIDD_PUBLIC_URL} ${INSTALL_DIR}/venv/bin/uvicorn --app-dir ${INSTALL_DIR}/app/src orclipper.main:app --host 0.0.0.0 --port ${PORT}"
+    log "  Load environment with: set -a; source ${ENV_FILE}; set +a"
+    log "  PORT=${PORT} ORCA_SLICER_BIN=${ORCA_BIN} ${INSTALL_DIR}/venv/bin/uvicorn --app-dir ${INSTALL_DIR}/app/src orclipper.main:app --host 0.0.0.0 --port ${PORT}"
   fi
 
   log "=== Installation complete. Log: ${LOG_FILE} ==="

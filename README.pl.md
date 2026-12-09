@@ -170,7 +170,9 @@ Tryb lokalny bezpośrednio na drukarce lub hostowej maszynie:
 curl -fsSL https://github.com/sebastianowy/orclipper/releases/latest/download/run.sh | bash
 ```
 
-Wybierz **This machine (local)** i potwierdź port, folder profili oraz adresy integracji.
+Wybierz **This machine (local)** i potwierdź port, folder profili oraz adresy integracji, w tym opcjonalne adresy API i publiczny Spoolmana.
+
+Instalator zapisuje te ustawienia w `/opt/orclipper/.env`, a usługa systemd wczytuje ten plik. Przy pierwszej instalacji domyślny katalog profili to `/opt/orclipper/profiles`, a danych aplikacji — `/data`. Pozostałe opcje aplikacji otrzymują wartości domyślne z `.env.dist`. Aby je później zmienić, edytuj `/opt/orclipper/.env` i zrestartuj `orclipper.service`.
 
 ### Windows (PowerShell)
 
@@ -183,6 +185,8 @@ irm https://github.com/sebastianowy/orclipper/releases/latest/download/run.ps1 |
 ---
 
 ## ⚙️ Konfiguracja
+
+W Dockerze podstawowa konfiguracja znajduje się w `.env`:
 
 | Zmienna | Domyślnie | Opis |
 |---|---:|---|
