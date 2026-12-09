@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Qidi Q2 (+ Qidi Box) Klipper macro patch:
 # - Improves CLEAR_NOZZLE retraction after purge (E-2 F200 -> E-4 F1800)
+# - Improves EXTRUSION_AND_FLUSH retraction before 5s cool dwell (E-1 F1800 -> E-3 F1800)
 # - Moves final M109 heating in PRINT_START over the trash chute with a wipe
 #
 # IMPORTANT: Run this script directly ON THE PRINTER via SSH (not on the Orclipper host),
@@ -90,7 +91,21 @@ re_old_retract = re.compile(
 )
 re_new_retract = re.compile(r"(?m)^[ \t]*G1[ \t]+E-4[ \t]+F1800[ \t]*$")
 
-# 2. PRINT_START final heating block (G29 -> park over bed -> M109)
+# 2. EXTRUSION_AND_FLUSH retraction block (before M106 S255 + G4 P5000)
+re_old_flush = re.compile(
+    r"(?m)^([ \t]*)G1[ \t]+E-1[ \t]+F1800[ \t]*\r?\n"
+    r"([ \t]*M400[ \t]*\r?\n"
+    r"[ \t]*M106[ \t]+S255[ \t]*\r?\n"
+    r"[ \t]*M400[ \t]*\r?\n"
+    r"[ \t]*G4[ \t]+P5000[ \t]*)$"
+)
+re_new_flush = re.compile(
+    r"(?m)^[ \t]*G1[ \t]+E-3[ \t]+F1800[ \t]*\r?\n"
+    r"[ \t]*M400[ \t]*\r?\n"
+    r"[ \t]*M106[ \t]+S255[ \t]*$"
+)
+
+# 3. PRINT_START final heating block (G29 -> park over bed -> M109)
 re_old_start = re.compile(
     r"(?m)^([ \t]*)G29[ \t]*\r?\n"
     r"[ \t]*G0[ \t]+Z50[ \t]+F600[ \t]*\r?\n"
@@ -108,16 +123,20 @@ re_new_start = re.compile(
 
 has_old_retract = bool(re_old_retract.search(txt))
 has_new_retract = bool(re_new_retract.search(txt))
+has_old_flush = bool(re_old_flush.search(txt))
+has_new_flush = bool(re_new_flush.search(txt))
 has_old_start = bool(re_old_start.search(txt))
 has_new_start = bool(re_new_start.search(txt))
 
-if has_new_retract and has_new_start:
+if has_new_retract and has_new_flush and has_new_start:
     print("[OK] Patch is already applied — nothing to do.")
     sys.exit(0)
 
 missing = []
 if not has_old_retract and not has_new_retract:
     missing.append("CLEAR_NOZZLE retraction block")
+if not has_old_flush and not has_new_flush:
+    missing.append("EXTRUSION_AND_FLUSH retraction block")
 if not has_old_start and not has_new_start:
     missing.append("PRINT_START final heating block")
 
@@ -130,6 +149,12 @@ updated = txt
 if has_old_retract:
     updated = re_old_retract.sub(
         lambda m: f"{m.group(1)}G92 E0\n{m.group(1)}G1 E-4 F1800\n{m.group(1)}M400",
+        updated,
+        count=1,
+    )
+if has_old_flush:
+    updated = re_old_flush.sub(
+        lambda m: f"{m.group(1)}G1 E-3 F1800\n{m.group(2)}",
         updated,
         count=1,
     )
