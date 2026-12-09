@@ -176,7 +176,9 @@ Local mode — directly on the printer or host machine:
 curl -fsSL https://github.com/sebastianowy/orclipper/releases/latest/download/run.sh | bash
 ```
 
-Choose **This machine (local)** and confirm the port, profiles directory, and integration URLs.
+Choose **This machine (local)** and confirm the port, profiles directory, and integration URLs, including optional Spoolman API and public URLs.
+
+The installer stores these settings in `/opt/orclipper/.env`; the systemd service loads that file. On a first install, profiles and application data default to `/opt/orclipper/profiles` and `/data`. Other application options start with the defaults from `.env.dist`. Edit `/opt/orclipper/.env` and restart `orclipper.service` to change them later.
 
 ### Windows (PowerShell)
 
@@ -192,7 +194,7 @@ irm https://github.com/sebastianowy/orclipper/releases/latest/download/run.ps1 |
 
 ## ⚙️ Configuration
 
-The simplest configuration is stored in `.env`:
+For Docker, the simplest configuration is stored in `.env`:
 
 | Variable | Default | Description |
 |---|---:|---|
