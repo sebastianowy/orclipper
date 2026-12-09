@@ -281,7 +281,7 @@ install_local() {
   SPOOLMAN_PUBLIC_URL="$(ask "Spoolman public URL (or Enter to hide link)" "$EXISTING_SPOOLMAN_PUBLIC_URL")"
 
   apt-get update -qq
-  REQUIRED_PKGS=(git curl ca-certificates python3 python3-venv xvfb libgl1 libglib2.0-0 libgtk-3-0)
+  REQUIRED_PKGS=(git curl ca-certificates gnupg python3 python3-pip python3-venv xvfb libgl1 libglib2.0-0 libgtk-3-0)
   for webkit in libwebkit2gtk-4.1-0 libwebkit2gtk-4.0-37; do
     if apt-cache show "$webkit" >/dev/null 2>&1; then
       REQUIRED_PKGS+=("$webkit")
@@ -322,7 +322,39 @@ install_local() {
     DEBIAN_FRONTEND=noninteractive apt-get install -y "${TO_INSTALL[@]}"
   fi
 
-  ALL_APT="$(echo "${PREV_APT} ${TO_INSTALL[*]}" | xargs -n1 2>/dev/null | sort -u | xargs || true)"
+  OPENSCAD_PKG=""
+  if dpkg-query -W -f='${Status}' openscad-nightly 2>/dev/null | grep -q "install ok installed"; then
+    NIGHTLY_PREINSTALLED=true
+  else
+    NIGHTLY_PREINSTALLED=false
+  fi
+  if curl -fsSL https://files.openscad.org/OBS-Repository-Key.pub \
+      | gpg --dearmor -o /usr/share/keyrings/openscad.gpg \
+      && echo "deb [signed-by=/usr/share/keyrings/openscad.gpg] https://download.opensuse.org/repositories/home:/t-paul/Debian_13/ ./" \
+      > /etc/apt/sources.list.d/openscad-nightly.list \
+      && apt-get update -qq \
+      && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openscad-nightly; then
+    ln -sf /usr/bin/openscad-nightly /usr/local/bin/openscad
+    [[ "$NIGHTLY_PREINSTALLED" == false ]] && OPENSCAD_PKG="openscad-nightly"
+    log "OpenSCAD installed: openscad-nightly"
+  else
+    rm -f /etc/apt/sources.list.d/openscad-nightly.list /usr/share/keyrings/openscad.gpg
+    apt-get update -qq
+    if dpkg-query -W -f='${Status}' openscad 2>/dev/null | grep -q "install ok installed"; then
+      STABLE_PREINSTALLED=true
+    else
+      STABLE_PREINSTALLED=false
+    fi
+    if DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openscad; then
+      [[ "$STABLE_PREINSTALLED" == false ]] && OPENSCAD_PKG="openscad"
+      log "OpenSCAD installed: openscad"
+    else
+      err "Could not install OpenSCAD nightly or stable package."
+      exit 1
+    fi
+  fi
+
+  ALL_APT="$(echo "${PREV_APT} ${TO_INSTALL[*]} ${OPENSCAD_PKG}" | xargs -n1 2>/dev/null | sort -u | xargs || true)"
   cat << MANIFEST_EOF > "$MANIFEST"
 APT_INSTALLED="${ALL_APT}"
 SERVICE_USER="${SERVICE_USER}"
