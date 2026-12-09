@@ -17,6 +17,8 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && pip3 install --no-cache-dir --break-system-packages fastapi uvicorn python-multipart requests pywebpush \
     && rm -rf /var/lib/apt/lists/*
 
+ENV LANG=C.UTF-8 LC_ALL=C.UTF-8
+
 WORKDIR /app
 COPY locales ./locales
 COPY src ./src
