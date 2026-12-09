@@ -1,5 +1,7 @@
 # Qidi Q2 — Nozzle Ooze & Color-Change Debris Fix
 
+> **Where to run:** Execute this script **directly on the Qidi Q2 printer via SSH** (not on the Orclipper Docker host), while no print is active.
+
 ## Problem
 On stock Qidi Q2 firmware (especially when using **Qidi Box** filament changes), two things in `~/printer_data/config/gcode_macro.cfg` often cause stray filament blobs or streaks of the previous color to drop onto the build plate:
 
@@ -14,12 +16,10 @@ On stock Qidi Q2 firmware (especially when using **Qidi Box** filament changes),
 
 > Safe to re-run: if the patch is already applied, the script exits cleanly without modifying anything.
 
-## Usage (via SSH on the printer)
-
-Run when **no print is active**:
+## Usage (SSH into the printer)
 
 ```bash
-# Optional: preview without modifying files
+# Optional: preview changes without modifying files
 bash fix_ooze.sh --dry-run
 
 # Apply patch (creates automatic backup)
@@ -34,9 +34,9 @@ curl -s -X POST http://127.0.0.1:7125/printer/firmware_restart
 
 ## Rollback
 
-Restore the latest backup and restart Klipper:
+Restore the latest backup directly with `--restore` (use `--restore --dry-run` to preview first) and restart Klipper:
 
 ```bash
-cp "$(ls -t ~/printer_data/config/gcode_macro.cfg.bak_ooze_* | head -n1)" ~/printer_data/config/gcode_macro.cfg
+bash fix_ooze.sh --restore
 curl -s -X POST http://127.0.0.1:7125/printer/firmware_restart
 ```
