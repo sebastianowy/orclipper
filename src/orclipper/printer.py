@@ -616,6 +616,11 @@ def api_printer_status():
         gm = st.get("gcode_move") or {}
         homing = gm.get("homing_origin") or [0, 0, 0, 0]
         z_off = round(float(homing[2]), 3) if len(homing) >= 3 else 0.0
+        gpos = gm.get("gcode_position") or []
+        current_z = round(float(gpos[2]), 3) if len(gpos) >= 3 and gpos[2] is not None else None
+        ps_info = ps.get("info") or {}
+        cur_layer = ps_info.get("current_layer")
+        tot_layer = ps_info.get("total_layer")
         bg_task = None
         with _PRINT_TASK_LOCK:
             if _PRINT_TASK.get("running"):
@@ -642,6 +647,9 @@ def api_printer_status():
             "filename": ps.get("filename", ""),
             "print_duration": round(ps.get("print_duration") or 0),
             "progress": round((ds.get("progress") or 0) * 100, 1),
+            "current_z": current_z,
+            "current_layer": int(cur_layer) if cur_layer is not None else None,
+            "total_layer": int(tot_layer) if tot_layer is not None else None,
             "extruder": {
                 "temp": round(ext.get("temperature") or 0, 1),
                 "target": round(ext.get("target") or 0, 1),
