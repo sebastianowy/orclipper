@@ -547,6 +547,47 @@ def _detect_chamber_object() -> str | None:
     return _CHAMBER_OBJ
 
 
+
+import threading as _ctrl_threading
+import time as _ctrl_time
+
+_PENDING_CTRL_LOCK = _ctrl_threading.Lock()
+_PENDING_CTRL: dict = {"action": None, "until": 0.0}
+_TERMINAL_STATES = {"cancelled", "standby", "complete", "error"}
+
+
+def _set_pending_ctrl(action: str | None, ttl: float = 180.0):
+    with _PENDING_CTRL_LOCK:
+        if action:
+            _PENDING_CTRL["action"] = action
+            _PENDING_CTRL["until"] = _ctrl_time.monotonic() + ttl
+        else:
+            _PENDING_CTRL["action"] = None
+            _PENDING_CTRL["until"] = 0.0
+
+
+def _get_pending_ctrl(state: str) -> str | None:
+    st = (state or "").lower()
+    with _PENDING_CTRL_LOCK:
+        act = _PENDING_CTRL.get("action")
+        if not act:
+            return None
+        if _ctrl_time.monotonic() >= float(_PENDING_CTRL.get("until") or 0.0):
+            _PENDING_CTRL["action"] = None
+            _PENDING_CTRL["until"] = 0.0
+            return None
+        done = (
+            (act == "pause" and (st == "paused" or st in _TERMINAL_STATES))
+            or (act == "resume" and (st == "printing" or st in _TERMINAL_STATES))
+            or (act == "cancel" and st in _TERMINAL_STATES)
+        )
+        if done:
+            _PENDING_CTRL["action"] = None
+            _PENDING_CTRL["until"] = 0.0
+            return None
+        return act
+
+
 @router.get("/api/printer/status")
 def api_printer_status():
     if not MOONRAKER_URL:
@@ -591,9 +632,11 @@ def api_printer_status():
                         "action": _BOX_TASK.get("action") or "",
                         "slot": _BOX_TASK.get("slot"),
                     }
+        cur_state = ps.get("state", "standby")
         return {
             "enabled": True,
-            "state": ps.get("state", "standby"),
+            "state": cur_state,
+            "pending_action": _get_pending_ctrl(cur_state),
             "bg_task": bg_task,
             "z_offset": z_off,
             "filename": ps.get("filename", ""),
@@ -626,6 +669,10 @@ def api_printer_control(action: str):
     ep = routes.get(action)
     if not ep:
         return JSONResponse({"status": "invalid_action"}, status_code=400)
+    if action in ("pause", "resume", "cancel"):
+        _set_pending_ctrl(action)
+    elif action == "estop":
+        _set_pending_ctrl(None)
     try:
         timeout = (3, 5) if action == "estop" else (3, 8)
         requests.post(f"{MOONRAKER_URL}{ep}", timeout=timeout).raise_for_status()
@@ -635,6 +682,8 @@ def api_printer_control(action: str):
             return JSONResponse({"status": "queued", "action": action}, status_code=202)
         return JSONResponse({"status": "error", "detail": "Moonraker read timeout"}, status_code=502)
     except Exception as e:
+        if action in ("pause", "resume", "cancel"):
+            _set_pending_ctrl(None)
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 
 
