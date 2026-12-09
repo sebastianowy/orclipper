@@ -114,9 +114,36 @@ def scale_stl_file(in_path: str, out_path: str, sx: float, sy: float, sz: float)
     transform_stl_file(in_path, out_path, sx, sy, sz, 0, 0, 0)
 
 
-def compile_scad_to_stl(scad_path: str, stl_path: str):
+import functools as _scad_functools
+
+
+@_scad_functools.lru_cache(maxsize=1)
+def _detect_openscad_flags() -> tuple[str, ...]:
+    flags: list[str] = []
+    try:
+        r = subprocess.run(
+            ["openscad", "--help"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+        )
+        help_txt = f"{r.stdout or ''}\n{r.stderr or ''}"
+        if "binstl" in help_txt:
+            flags.extend(["--export-format", "binstl"])
+        if "--backend" in help_txt and "manifold" in help_txt.lower():
+            flags.append("--backend=Manifold")
+    except Exception:
+        pass
+    return tuple(flags)
+
+
+def compile_scad_to_stl(scad_path: str, stl_path: str, preview: bool = False):
+    cmd = ["openscad", *_detect_openscad_flags()]
+    if preview:
+        cmd.extend(["-D", "$preview=true"])
+    cmd.extend(["-o", stl_path, scad_path])
     return subprocess.run(
-        ["openscad", "-o", stl_path, scad_path],
+        cmd,
         capture_output=True,
         text=True,
         timeout=120,

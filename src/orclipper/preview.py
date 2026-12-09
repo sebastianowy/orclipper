@@ -68,7 +68,7 @@ async def scad_preview(scad_code: str = Form(...)):
         scad_path = os.path.join(workdir, "model.scad")
         stl_path = os.path.join(workdir, "model.stl")
         pathlib.Path(scad_path).write_text(scad_code, encoding="utf-8")
-        res = compile_scad_to_stl(scad_path, stl_path)
+        res = compile_scad_to_stl(scad_path, stl_path, preview=True)
         if res.returncode != 0 or not os.path.isfile(stl_path):
             return JSONResponse({"status": "scad_error", "stderr": (res.stderr or res.stdout)[-1500:]}, status_code=400)
         return Response(content=pathlib.Path(stl_path).read_bytes(), media_type="application/octet-stream")
