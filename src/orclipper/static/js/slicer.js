@@ -3003,7 +3003,45 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
     if (!VIEWER_IS_Z_UP) {
       group.rotation.x = -Math.PI / 2;
     }
-    return { group, meshes };
+    const layerZs = meshes.map((m) => {
+      m.geometry?.computeBoundingBox?.();
+      return m.geometry?.boundingBox ? m.geometry.boundingBox.max.z : 0;
+    });
+    return { group, meshes, layerZs };
+  }
+
+  let layerZs = [];
+  let actualMeta = null;
+
+  function computeLiveLayerCount() {
+    const total = layerMeshes.length;
+    if (total <= 0) return 0;
+    if (actualMeta) {
+      if (typeof actualMeta.layer === 'number' && actualMeta.layer > 0) {
+        if (typeof actualMeta.totalLayers === 'number' && actualMeta.totalLayers > 0) {
+          return Math.min(total, Math.max(1, Math.round((actualMeta.layer / actualMeta.totalLayers) * total)));
+        }
+        return Math.min(total, actualMeta.layer);
+      }
+      if (typeof actualMeta.z === 'number' && actualMeta.z > 0 && layerZs.length === total) {
+        const maxZ = layerZs[total - 1] || 0;
+        // Ignoruj Z powyżej modelu (np. parkowanie głowicy / pauza / homing)
+        if (maxZ > 0 && actualMeta.z <= maxZ + 2.0) {
+          let cnt = 0;
+          for (let i = 0; i < total; i += 1) {
+            if (layerZs[i] <= actualMeta.z + 0.05) cnt = i + 1;
+          }
+          return cnt;
+        }
+      }
+    }
+    return Math.round((actualPct / 100) * total);
+  }
+
+  function computeLiveVisualPct() {
+    const total = layerMeshes.length;
+    if (total <= 0) return actualPct;
+    return (computeLiveLayerCount() / total) * 100;
   }
 
   function applyVisualPct(pct) {
@@ -3020,7 +3058,7 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
     if (scrubEl && document.activeElement !== scrubEl) scrubEl.value = String(clamped.toFixed(1));
     if (animLbl) animLbl.textContent = `${Math.round(clamped)}%`;
     if (badgeEl) {
-      const curL = total > 0 ? Math.round((actualPct / 100) * total) : 0;
+      const curL = computeLiveLayerCount();
       const layerTxt = total > 0 ? ` · ${tr('progress3d_layer', 'Warstwa')} ${curL}/${total}` : '';
       badgeEl.textContent = `${Math.round(actualPct)}%${layerTxt}`;
     }
@@ -3046,12 +3084,12 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
       return;
     }
     if (!animRunning) {
-      applyVisualPct(manualPct !== null ? manualPct : actualPct);
+      applyVisualPct(manualPct !== null ? manualPct : computeLiveVisualPct());
       animRaf = null;
       return;
     }
     if (!animStartMs) animStartMs = ts;
-    const target = Math.max(1, Math.min(100, actualPct));
+    const target = Math.max(0.1, Math.min(100, computeLiveVisualPct()));
     const sweepMs = 3200;
     const holdMs = 1100;
     const cycle = (ts - animStartMs) % (sweepMs + holdMs);
@@ -3066,7 +3104,7 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
     if (animRunning && layerMeshes.length > 0) {
       animRaf = requestAnimationFrame(tickAnim);
     } else {
-      applyVisualPct(manualPct !== null ? manualPct : actualPct);
+      applyVisualPct(manualPct !== null ? manualPct : computeLiveVisualPct());
     }
   }
 
@@ -3096,18 +3134,20 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
     if (e.key === 'Escape' && modal.classList.contains('open')) closeModal();
   });
 
-  window.orclipperUpdatePrintProgress3D = (pct, filename) => {
+  window.orclipperUpdatePrintProgress3D = (pct, filename, meta = null) => {
     if (filename && activeFile && filename !== activeFile) return;
     actualPct = Math.max(0, Math.min(100, Number(pct) || 0));
+    if (meta) actualMeta = meta;
     if (modal.classList.contains('open') && !animRunning && manualPct === null) {
-      applyVisualPct(actualPct);
+      applyVisualPct(computeLiveVisualPct());
     }
   };
 
-  window.orclipperOpenPrintProgress3D = async (filename, pct) => {
+  window.orclipperOpenPrintProgress3D = async (filename, pct, meta = null) => {
     if (!filename) return;
     activeFile = filename;
     actualPct = Math.max(0, Math.min(100, Number(pct) || 0));
+    actualMeta = meta || null;
     manualPct = null;
     animRunning = true;
     updateAnimBtnText();
@@ -3138,10 +3178,11 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
       }
       if (!modal.classList.contains('open') || activeFile !== filename) return;
       layerMeshes = parsed.meshes;
+      layerZs = parsed.layerZs || [];
       viewer.clear();
       viewer.fitObject(parsed.group);
       if (statusEl) statusEl.style.display = 'none';
-      applyVisualPct(actualPct);
+      applyVisualPct(computeLiveVisualPct());
       startAnim();
     } catch (err) {
       if (statusEl) {

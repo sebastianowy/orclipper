@@ -14,6 +14,7 @@
   const jobTrack = document.getElementById("pJobTrack");
   let currentJobFile = "";
   let currentJobProgress = 0;
+  let currentJobMeta = null;
   const resumeBtn = document.getElementById("pResumeBtn");
   const cancelBtn = document.getElementById("pCancelBtn");
   const estopBtn = document.getElementById("pEstopBtn");
@@ -148,7 +149,12 @@
         currentJobFile = d.filename || "";
         currentJobProgress = Number(d.progress || 0);
         if (progress3dBtn) progress3dBtn.style.display = currentJobFile ? "inline-flex" : "none";
-        window.orclipperUpdatePrintProgress3D?.(currentJobProgress, currentJobFile);
+        currentJobMeta = {
+          z: typeof d.current_z === "number" ? d.current_z : null,
+          layer: typeof d.current_layer === "number" ? d.current_layer : null,
+          totalLayers: typeof d.total_layer === "number" ? d.total_layer : null,
+        };
+        window.orclipperUpdatePrintProgress3D?.(currentJobProgress, currentJobFile, currentJobMeta);
       }
       const pendingAct = d.pending_action || null;
       if (pendingAct && (!jobTransition || jobTransition.type !== pendingAct)) {
@@ -473,7 +479,7 @@
 
   const openCurrentPrint3D = () => {
     if (!currentJobFile) return;
-    window.orclipperOpenPrintProgress3D?.(currentJobFile, currentJobProgress);
+    window.orclipperOpenPrintProgress3D?.(currentJobFile, currentJobProgress, currentJobMeta);
   };
   progress3dBtn?.addEventListener("click", openCurrentPrint3D);
   jobTrack?.addEventListener("click", openCurrentPrint3D);
