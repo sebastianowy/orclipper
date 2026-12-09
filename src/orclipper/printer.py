@@ -627,8 +627,13 @@ def api_printer_control(action: str):
     if not ep:
         return JSONResponse({"status": "invalid_action"}, status_code=400)
     try:
-        requests.post(f"{MOONRAKER_URL}{ep}", timeout=5).raise_for_status()
+        timeout = (3, 5) if action == "estop" else (3, 8)
+        requests.post(f"{MOONRAKER_URL}{ep}", timeout=timeout).raise_for_status()
         return {"status": "ok", "action": action}
+    except requests.exceptions.ReadTimeout:
+        if action in ("pause", "resume", "cancel"):
+            return JSONResponse({"status": "queued", "action": action}, status_code=202)
+        return JSONResponse({"status": "error", "detail": "Moonraker read timeout"}, status_code=502)
     except Exception as e:
         return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 
