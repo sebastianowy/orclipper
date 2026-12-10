@@ -80,19 +80,7 @@
       const r = await fetch("/api/queue");
       if (!r.ok) return;
       const d = await r.json();
-      const items = Array.isArray(d.items) ? [...d.items] : [];
-      const sortMode = pSortSel?.value || "date_desc";
-      if (sortMode === "size_desc") {
-        items.sort((a, b) => (Number(b.size_bytes) || 0) - (Number(a.size_bytes) || 0));
-      } else if (sortMode === "size_asc") {
-        items.sort((a, b) => (Number(a.size_bytes) || 0) - (Number(b.size_bytes) || 0));
-      } else if (sortMode === "name_asc") {
-        items.sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), undefined, { numeric: true, sensitivity: "base" }));
-      } else if (sortMode === "date_asc") {
-        items.sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
-      } else {
-        items.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
-      }
+      const items = Array.isArray(d.items) ? d.items : [];
       updateQueueBadge(items.length);
       updateSummaryEl(
         document.getElementById("queueDiskSummary"),
@@ -268,7 +256,19 @@
       const r = await fetch("/api/projects");
       if (!r.ok) throw new Error(`HTTP ${r.status}`);
       const d = await r.json();
-      const items = Array.isArray(d.items) ? d.items : [];
+      const items = Array.isArray(d.items) ? [...d.items] : [];
+      const sortMode = pSortSel?.value || "date_desc";
+      if (sortMode === "size_desc") {
+        items.sort((a, b) => (Number(b.size_bytes) || 0) - (Number(a.size_bytes) || 0));
+      } else if (sortMode === "size_asc") {
+        items.sort((a, b) => (Number(a.size_bytes) || 0) - (Number(b.size_bytes) || 0));
+      } else if (sortMode === "name_asc") {
+        items.sort((a, b) => String(a.name || "").localeCompare(String(b.name || ""), undefined, { numeric: true, sensitivity: "base" }));
+      } else if (sortMode === "date_asc") {
+        items.sort((a, b) => String(a.created_at || "").localeCompare(String(b.created_at || "")));
+      } else {
+        items.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+      }
       updateSummaryEl(
         document.getElementById("projectsDiskSummary"),
         d.total_bytes,
