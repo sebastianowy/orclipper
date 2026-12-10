@@ -422,5 +422,10 @@
   "measure_pick_b": "Click 2nd point",
   "printer_cancelling": "Cancelling…",
   "label_wall_generator": "Wall generator",
-  "opt_wall_gen_profile": "From profile"
+  "opt_wall_gen_profile": "From profile",
+  "strength_help_wall_gen": "How perimeter wall paths are generated",
+  "wall_gen_name_profile": "Wall generator from profile",
+  "wall_gen_desc_default": "Uses the wall generator saved in the selected process profile.",
+  "wall_gen_desc_classic": "Fixed line width — predictable dimensions, but thin walls and corners may leave micro-gaps.",
+  "wall_gen_desc_arachne": "Variable extrusion width — cleanly fills thin walls, fillets and fine details without micro-gaps."
 }

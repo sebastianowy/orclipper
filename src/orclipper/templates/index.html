@@ -343,21 +343,30 @@
             </select>
             <small class="strength-help" data-i18n="strength_help_pattern">Geometria kratownicy w środku modelu</small>
           </label>
-        </div>
-        <div class="strength-grid">
-          <label for="wallGeneratorSelect" data-i18n="label_wall_generator">Generator ścianek</label>
-          <select id="wallGeneratorSelect" name="wall_generator">
-            <option value="" data-i18n="opt_wall_gen_profile">Z profilu</option>
-            <option value="classic">Classic</option>
-            <option value="arachne">Arachne</option>
-          </select>
-        </div>
+            <label class="strength-field">
+              <span data-i18n="label_wall_generator">Generator ścianek</span>
+              <select id="wallGeneratorSelect" name="wall_generator">
+                <option value="" data-i18n="opt_wall_gen_profile">Z profilu</option>
+                <option value="classic">Classic</option>
+                <option value="arachne">Arachne</option>
+              </select>
+              <small class="strength-help" data-i18n="strength_help_wall_gen">Sposób generowania ścieżek ścianek</small>
+            </label>
+          </div>
 
         <div class="infill-preview">
           <div id="infillPreviewSvg" class="infill-preview-svg" aria-hidden="true"></div>
           <div class="infill-preview-meta">
             <div id="infillPreviewName" class="infill-preview-name">Z profilu</div>
             <div id="infillPreviewDesc" class="infill-preview-desc">Używa wzoru zapisanego w wybranym profilu procesu.</div>
+          </div>
+
+          <div class="infill-preview">
+            <div id="wallGenPreviewSvg" class="infill-preview-svg" aria-hidden="true"></div>
+            <div class="infill-preview-meta">
+              <div id="wallGenPreviewName" class="infill-preview-name">Generator z profilu</div>
+              <div id="wallGenPreviewDesc" class="infill-preview-desc">Używa generatora ścianek zapisanego w wybranym profilu procesu.</div>
+            </div>
           </div>
         </div>
 

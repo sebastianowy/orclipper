@@ -2315,6 +2315,10 @@ sliceForm.addEventListener('submit', async (e) => {
   const prevSvg = document.getElementById('infillPreviewSvg');
   const prevName = document.getElementById('infillPreviewName');
   const prevDesc = document.getElementById('infillPreviewDesc');
+  const wgSel = document.getElementById('wallGeneratorSelect');
+  const wgPrevSvg = document.getElementById('wallGenPreviewSvg');
+  const wgPrevName = document.getElementById('wallGenPreviewName');
+  const wgPrevDesc = document.getElementById('wallGenPreviewDesc');
   if (!lhInp || !wlInp || !tlInp || !blInp || !idInp || !ipSel || !badge || !details) return;
 
   const PATTERN_SVGS = {
@@ -2346,7 +2350,19 @@ sliceForm.addEventListener('submit', async (e) => {
   };
 
   const chips = details.querySelectorAll('.strength-chip');
-  const allInputs = [lhInp, wlInp, tlInp, blInp, idInp, ipSel];
+  const WALL_GEN_SVGS = {
+    '': '<svg viewBox="0 0 64 64"><rect x="10" y="10" width="44" height="44" rx="6" fill="none" stroke="#52525b" stroke-dasharray="5 4" stroke-width="2"/><path d="M20 26 H44 M20 38 H36" fill="none" stroke="#8e8e93" stroke-width="2.4" stroke-linecap="round"/></svg>',
+    classic: '<svg viewBox="0 0 64 64"><path d="M8 54 L32 10 L56 54" fill="none" stroke="#7cc4ff" stroke-width="4" stroke-linejoin="round"/><path d="M18 54 L32 28 L46 54" fill="none" stroke="#38bdf8" stroke-width="4" stroke-linejoin="round"/><circle cx="32" cy="19" r="2.2" fill="#f87171"/></svg>',
+    arachne: '<svg viewBox="0 0 64 64"><path d="M8 54 L32 10 L56 54" fill="none" stroke="#7cc4ff" stroke-width="4" stroke-linejoin="round"/><path d="M18 54 L32 26 L46 54" fill="none" stroke="#38bdf8" stroke-width="5.2" stroke-linejoin="round"/><path d="M27 54 L32 38 L37 54" fill="none" stroke="#7cc4ff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  };
+
+  const WALL_GEN_FALLBACK_DESC = {
+    '': 'Używa generatora ścianek zapisanego w wybranym profilu procesu.',
+    classic: 'Stała szerokość linii — przewidywalne wymiary, ale w cienkich miejscach i narożnikach może zostawiać mikroszczeliny.',
+    arachne: 'Zmienna szerokość ścieżek — dokładnie wypełnia cienkie ścianki, zaokrąglenia i detale bez mikroszczelin.',
+  };
+
+  const allInputs = [lhInp, wlInp, tlInp, blInp, idInp, ipSel, ...(wgSel ? [wgSel] : [])];
 
   function updateStrengthUI() {
     const tr = (k, fb, vars) => (window.t ? window.t(k, vars) : fb);
@@ -2372,6 +2388,11 @@ sliceForm.addEventListener('submit', async (e) => {
       const optTxt = ipSel.options[ipSel.selectedIndex]?.textContent || ip;
       parts.push(optTxt);
     }
+    const wg = (wgSel?.value || '').trim();
+    if (wg) {
+      const wgTxt = wgSel.options[wgSel.selectedIndex]?.textContent || wg;
+      parts.push(wgTxt);
+    }
 
     if (parts.length) {
       badge.textContent = parts.join(' · ');
@@ -2390,6 +2411,17 @@ sliceForm.addEventListener('submit', async (e) => {
     if (prevDesc) {
       const descKey = ip ? `infill_desc_${ip}` : 'infill_desc_default';
       prevDesc.textContent = tr(descKey, PATTERN_FALLBACK_DESC[ip] || PATTERN_FALLBACK_DESC['']);
+    }
+
+    if (wgPrevSvg) wgPrevSvg.innerHTML = WALL_GEN_SVGS[wg] || WALL_GEN_SVGS[''];
+    if (wgPrevName) {
+      wgPrevName.textContent = wg
+        ? (wgSel?.options[wgSel.selectedIndex]?.textContent || wg)
+        : tr('wall_gen_name_profile', 'Generator z profilu');
+    }
+    if (wgPrevDesc) {
+      const wgKey = wg ? `wall_gen_desc_${wg}` : 'wall_gen_desc_default';
+      wgPrevDesc.textContent = tr(wgKey, WALL_GEN_FALLBACK_DESC[wg] || WALL_GEN_FALLBACK_DESC['']);
     }
 
     chips.forEach((ch) => {

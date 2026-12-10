@@ -422,5 +422,10 @@
   "measure_pick_b": "Kliknij 2. punkt",
   "printer_cancelling": "Anulowanie…",
   "label_wall_generator": "Generator ścianek",
-  "opt_wall_gen_profile": "Z profilu"
+  "opt_wall_gen_profile": "Z profilu",
+  "strength_help_wall_gen": "Sposób generowania ścieżek ścianek",
+  "wall_gen_name_profile": "Generator z profilu",
+  "wall_gen_desc_default": "Używa generatora ścianek zapisanego w wybranym profilu procesu.",
+  "wall_gen_desc_classic": "Stała szerokość linii — przewidywalne wymiary, ale w cienkich miejscach i narożnikach może zostawiać mikroszczeliny.",
+  "wall_gen_desc_arachne": "Zmienna szerokość ścieżek — dokładnie wypełnia cienkie ścianki, zaokrąglenia i detale bez mikroszczelin."
 }
