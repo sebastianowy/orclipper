@@ -420,5 +420,7 @@
   "measure_toggle": "Linijka 3D (pomiar)",
   "measure_pick_a": "Kliknij 1. punkt na modelu",
   "measure_pick_b": "Kliknij 2. punkt",
-  "printer_cancelling": "Anulowanie…"
+  "printer_cancelling": "Anulowanie…",
+  "label_wall_generator": "Generator ścianek",
+  "opt_wall_gen_profile": "Z profilu"
 }

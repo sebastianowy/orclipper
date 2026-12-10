@@ -2248,6 +2248,8 @@ sliceForm.addEventListener('submit', async (e) => {
     const _ip = document.getElementById('infillPatternSelect')?.value?.trim() || '';
     if (_lh) fd.set('layer_height', _lh); else fd.delete('layer_height');
     if (_wl) fd.set('wall_loops', _wl); else fd.delete('wall_loops');
+    const _wg = (document.getElementById('wallGeneratorSelect')?.value || '').trim();
+    if (_wg) fd.set('wall_generator', _wg); else fd.delete('wall_generator');
     if (_tl) fd.set('top_shell_layers', _tl); else fd.delete('top_shell_layers');
     if (_bl) fd.set('bottom_shell_layers', _bl); else fd.delete('bottom_shell_layers');
     if (_id) fd.set('infill_density', _id); else fd.delete('infill_density');
@@ -2735,6 +2737,7 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
     }
     setVal('#layerHeightInput', s.layer_height ?? '');
     setVal('#wallLoopsInput', s.wall_loops ?? '');
+    setVal('#wallGeneratorSelect', s.wall_generator ?? '');
     setVal('#topShellsInput', s.top_shell_layers ?? '');
     setVal('#bottomShellsInput', s.bottom_shell_layers ?? '');
     setVal('#infillDensityInput', s.infill_density ?? '');

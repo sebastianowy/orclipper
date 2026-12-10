@@ -420,5 +420,7 @@
   "measure_toggle": "3D Ruler (measure)",
   "measure_pick_a": "Click 1st point on model",
   "measure_pick_b": "Click 2nd point",
-  "printer_cancelling": "Cancelling…"
+  "printer_cancelling": "Cancelling…",
+  "label_wall_generator": "Wall generator",
+  "opt_wall_gen_profile": "From profile"
 }

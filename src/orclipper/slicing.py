@@ -522,6 +522,7 @@ async def slice_model(
     enable_support: bool = Form(False),
     variable_layer_height: bool = Form(False),
     wall_loops: str = Form(""),
+    wall_generator: str = Form(""),
     infill_density: str = Form(""),
     infill_pattern: str = Form(""),
     layer_height: str = Form(""),
@@ -743,6 +744,9 @@ async def slice_model(
                 _wl = (wall_loops or "").strip()
                 if _wl.isdigit():
                     proc_cfg["wall_loops"] = str(max(1, min(20, int(_wl))))
+                _wg = (wall_generator or "").strip().lower()
+                if _wg in ("classic", "arachne"):
+                    proc_cfg["wall_generator"] = _wg
                 _ipat = (infill_pattern or "").strip().lower()
                 if _ipat in {"gyroid", "grid", "cubic", "adaptivecubic", "crosshatch", "rectilinear", "alignedrectilinear", "triangles", "3dhoneycomb", "lightning"}:
                     proc_cfg["sparse_infill_pattern"] = _ipat
@@ -899,6 +903,7 @@ async def slice_model(
                             "enable_support": bool(enable_support),
                             "variable_layer_height": bool(variable_layer_height),
                             "wall_loops": wall_loops,
+                            "wall_generator": wall_generator,
                             "infill_density": infill_density,
                             "infill_pattern": infill_pattern,
                             "layer_height": layer_height,
