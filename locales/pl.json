@@ -433,5 +433,9 @@
   "sort_date_asc": "Najstarsze",
   "sort_size_desc": "Największe",
   "sort_size_asc": "Najmniejsze",
-  "sort_name_asc": "Nazwa A–Z"
+  "sort_name_asc": "Nazwa A–Z",
+  "pause_reason_filament": "Oczekuje na filament",
+  "alert_filament_title": "Brak filamentu — oczekuje na wymianę",
+  "alert_filament_desc": "Załaduj nowy filament do slotu i kliknij Wznów.",
+  "alert_printer_title": "Drukarka wstrzymana — wymaga uwagi"
 }

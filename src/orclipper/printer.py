@@ -588,13 +588,36 @@ def _get_pending_ctrl(state: str) -> str | None:
         return act
 
 
+
+def _detect_pause_alert() -> dict | None:
+    """Scan recent Moonraker gcode_store for QDE_* errors since last start/resume."""
+    try:
+        r = requests.get(f"{MOONRAKER_URL}/server/gcode_store?count=25", timeout=2)
+        if not r.ok:
+            return None
+        store = r.json().get("result", {}).get("gcode_store") or []
+        for item in reversed(store):
+            msg = str(item.get("message") or "").strip()
+            if not msg:
+                continue
+            upper = msg.upper()
+            if any(tok in upper for tok in ("RESUME", "PRINT_START", "SDCARD_RESET_FILE", "DONE PRINTING FILE")):
+                break
+            m = re.search(r"Code:(QDE_[0-9_]+)\s*;\s*Message:\s*(.+)", msg)
+            if m:
+                return {"code": m.group(1), "message": m.group(2).strip()}
+    except Exception:
+        pass
+    return None
+
+
 @router.get("/api/printer/status")
 def api_printer_status():
     if not MOONRAKER_URL:
         return JSONResponse({"enabled": False}, status_code=200)
     try:
         chamber_obj = _detect_chamber_object()
-        q = "print_stats&display_status&extruder&heater_bed&gcode_move"
+        q = "print_stats&display_status&extruder&heater_bed&gcode_move&filament_switch_sensor%20filament_switch_sensor&box_extras"
         if chamber_obj:
             q += f"&{chamber_obj}"
         r = requests.get(f"{MOONRAKER_URL}/printer/objects/query?{q}", timeout=3)
@@ -638,10 +661,31 @@ def api_printer_status():
                         "slot": _BOX_TASK.get("slot"),
                     }
         cur_state = ps.get("state", "standby")
+        fs = st.get("filament_switch_sensor filament_switch_sensor") or {}
+        bx = st.get("box_extras") or {}
+        if "filament_detected" in fs:
+            filament_detected = bool(fs.get("filament_detected"))
+        elif "e_endstop_state" in bx:
+            filament_detected = bool(bx.get("e_endstop_state"))
+        else:
+            filament_detected = None
+
+        pause_reason = None
+        printer_alert = None
+        if cur_state == "paused":
+            if filament_detected is False:
+                pause_reason = "filament"
+            printer_alert = _detect_pause_alert()
+            if pause_reason is None and printer_alert:
+                pause_reason = "alert"
+
         return {
             "enabled": True,
             "state": cur_state,
             "pending_action": _get_pending_ctrl(cur_state),
+            "filament_detected": filament_detected,
+            "pause_reason": pause_reason,
+            "printer_alert": printer_alert,
             "bg_task": bg_task,
             "z_offset": z_off,
             "filename": ps.get("filename", ""),

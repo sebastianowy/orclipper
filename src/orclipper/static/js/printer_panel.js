@@ -119,8 +119,63 @@
       badge.dataset.state = badgeState;
       const stKey = "state_" + badgeState;
       const stTr = window.t ? window.t(stKey) : badgeState;
-      badge.textContent = (stTr && stTr !== stKey) ? stTr : badgeState;
+      let badgeText = (stTr && stTr !== stKey) ? stTr : badgeState;
+      const pauseReason = d.pause_reason || null;
+      const printerAlert = d.printer_alert && typeof d.printer_alert === "object" ? d.printer_alert : null;
+      const tr = (k, fb) => (window.t ? (window.t(k) !== k ? window.t(k) : fb) : fb);
+
+      if (st === "paused") {
+        if (pauseReason === "filament") {
+          badgeText += ` · ${tr("pause_reason_filament", "Oczekuje na filament")}`;
+          badgeCss += " state-paused-alert";
+        } else if (printerAlert?.code) {
+          badgeText += ` · ${printerAlert.code}`;
+          badgeCss += " state-paused-alert";
+        }
+      }
+      badge.textContent = badgeText;
       badge.className = "state-badge " + badgeCss;
+
+      // Baner i powiadomienie przy pauzie z brakiem filamentu / błędem QDE_*
+      let alertBanner = document.getElementById("printerAlertBanner");
+      if (!alertBanner && bar) {
+        alertBanner = document.createElement("div");
+        alertBanner.id = "printerAlertBanner";
+        alertBanner.className = "printer-alert-banner";
+        alertBanner.style.display = "none";
+        bar.appendChild(alertBanner);
+      }
+      const alertKey = st === "paused" && (pauseReason || printerAlert)
+        ? `${pauseReason || ""}:${printerAlert?.code || ""}:${printerAlert?.message || ""}`
+        : "";
+      if (alertBanner) {
+        if (alertKey) {
+          let title = pauseReason === "filament"
+            ? tr("alert_filament_title", "Brak filamentu — oczekuje na wymianę")
+            : tr("alert_printer_title", "Drukarka wstrzymana — wymaga uwagi");
+          let detail = "";
+          if (printerAlert?.code) {
+            detail = `${printerAlert.code}: ${printerAlert.message || ""}`.trim();
+          } else if (pauseReason === "filament") {
+            detail = tr("alert_filament_desc", "Załaduj nowy filament do slotu i kliknij Wznów.");
+          }
+          alertBanner.innerHTML = `<span class="printer-alert-ico">⚠️</span><div class="printer-alert-body"><strong>${title}</strong>${detail ? `<span>${detail}</span>` : ""}</div>`;
+          alertBanner.style.display = "flex";
+
+          if (window._orclipperLastAlertKey !== alertKey) {
+            window._orclipperLastAlertKey = alertKey;
+            if ("Notification" in window && Notification.permission === "granted") {
+              try {
+                new Notification(`Orclipper · ${title}`, { body: detail || badgeText });
+              } catch {}
+            }
+          }
+        } else {
+          alertBanner.style.display = "none";
+          alertBanner.innerHTML = "";
+          window._orclipperLastAlertKey = "";
+        }
+      }
       if (d.extruder && extBtn) {
         lastExtTarget = d.extruder.target || 0;
         extBtn.textContent = `🔥 ${d.extruder.temp}/${d.extruder.target}°`;

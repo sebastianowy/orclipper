@@ -1235,3 +1235,29 @@ details.scad-params-box > summary > span:first-child {
   border-color: #0a84ff;
   box-shadow: 0 0 0 2px rgba(10, 132, 255, 0.25);
 }
+
+/* Printer pause/filament alert banner */
+.state-badge.state-paused-alert {
+  background: rgba(245, 158, 11, 0.22);
+  color: #fbbf24;
+  border: 1px solid rgba(245, 158, 11, 0.5);
+}
+.printer-alert-banner {
+  flex: 1 0 100%;
+  width: 100%;
+  box-sizing: border-box;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 8px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.45);
+  color: #fde68a;
+  font-size: 13px;
+  line-height: 1.35;
+}
+.printer-alert-ico { font-size: 16px; line-height: 1.2; flex-shrink: 0; }
+.printer-alert-body { display: flex; flex-direction: column; gap: 2px; }
+.printer-alert-body strong { color: #fef3c7; font-weight: 600; }
+.printer-alert-body span { color: #fcd34d; font-size: 12px; }

@@ -433,5 +433,9 @@
   "sort_date_asc": "Oldest",
   "sort_size_desc": "Largest",
   "sort_size_asc": "Smallest",
-  "sort_name_asc": "Name A–Z"
+  "sort_name_asc": "Name A–Z",
+  "pause_reason_filament": "Waiting for filament",
+  "alert_filament_title": "Out of filament — waiting for reload",
+  "alert_filament_desc": "Load new filament into the slot and click Resume.",
+  "alert_printer_title": "Printer paused — attention required"
 }
