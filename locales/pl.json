@@ -427,5 +427,11 @@
   "wall_gen_name_profile": "Generator z profilu",
   "wall_gen_desc_default": "Używa generatora ścianek zapisanego w wybranym profilu procesu.",
   "wall_gen_desc_classic": "Stała szerokość linii — przewidywalne wymiary, ale w cienkich miejscach i narożnikach może zostawiać mikroszczeliny.",
-  "wall_gen_desc_arachne": "Zmienna szerokość ścieżek — dokładnie wypełnia cienkie ścianki, zaokrąglenia i detale bez mikroszczelin."
+  "wall_gen_desc_arachne": "Zmienna szerokość ścieżek — dokładnie wypełnia cienkie ścianki, zaokrąglenia i detale bez mikroszczelin.",
+  "sort_label": "Sortuj:",
+  "sort_date_desc": "Najnowsze",
+  "sort_date_asc": "Najstarsze",
+  "sort_size_desc": "Największe",
+  "sort_size_asc": "Najmniejsze",
+  "sort_name_asc": "Nazwa A–Z"
 }

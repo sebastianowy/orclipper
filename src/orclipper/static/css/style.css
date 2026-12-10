@@ -1196,3 +1196,7 @@ details.scad-params-box > summary > span:first-child {
 /* Mobile-safe modal scrolling */
 .modal-bg { overflow-y: auto; overscroll-behavior: contain; }
 .modal { max-height: calc(100vh - 32px); max-height: calc(100dvh - 32px); overflow-y: auto; overscroll-behavior: contain; -webkit-overflow-scrolling: touch; }
+
+/* Modal sort bar */
+.modal-sort-bar { display: flex; align-items: center; justify-content: flex-end; gap: 8px; margin: 0 0 10px; font-size: 12px; color: #a1a1aa; }
+.modal-sort-select { background: #262629; color: #f4f4f5; border: 1px solid #3a3a3f; border-radius: 8px; padding: 4px 8px; font-size: 12px; }

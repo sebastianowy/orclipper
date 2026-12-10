@@ -614,7 +614,34 @@
       };
       const r = await fetch("/api/printer/gcodes");
       const d = await r.json();
-      const arr = d.files || [];
+      const fSortSel = document.getElementById("filesSortSelect");
+      if (fSortSel && !fSortSel.dataset.bound) {
+        fSortSel.dataset.bound = "1";
+        const saved = localStorage.getItem("orclipper_files_sort");
+        if (saved) fSortSel.value = saved;
+        fSortSel.addEventListener("change", () => {
+          localStorage.setItem("orclipper_files_sort", fSortSel.value);
+          loadPrinterFiles();
+        });
+      }
+      const arr = Array.isArray(d.files) ? [...d.files] : [];
+      const fSortMode = fSortSel?.value || "date_desc";
+      const fileBytes = (f) => Number.isFinite(Number(f.size_bytes)) ? Number(f.size_bytes) : (Number(f.size_mb) || 0) * 1024 * 1024;
+      if (fSortMode === "size_desc") {
+        arr.sort((a, b) => fileBytes(b) - fileBytes(a));
+      } else if (fSortMode === "size_asc") {
+        arr.sort((a, b) => fileBytes(a) - fileBytes(b));
+      } else if (fSortMode === "name_asc") {
+        arr.sort((a, b) => String(a.path || "").localeCompare(String(b.path || ""), undefined, { numeric: true, sensitivity: "base" }));
+      } else if (fSortMode === "date_asc") {
+        if (arr.some((f) => f.modified != null)) {
+          arr.sort((a, b) => (Number(a.modified) || 0) - (Number(b.modified) || 0));
+        } else {
+          arr.reverse();
+        }
+      } else if (arr.some((f) => f.modified != null)) {
+        arr.sort((a, b) => (Number(b.modified) || 0) - (Number(a.modified) || 0));
+      }
       let totalFileBytes = Number(d.total_bytes || 0);
       let totalFileCount = Number(d.total_count ?? arr.length);
       const filesSumEl = document.getElementById("filesDiskSummary");

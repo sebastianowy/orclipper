@@ -517,6 +517,7 @@
     <div class="modal" style="max-width:480px;">
       <h3 data-i18n="files_modal_title">Pliki G-code na drukarce</h3>
       <div id="filesDiskSummary" class="modal-disk-summary" style="display:none;"></div>
+      <div class="modal-sort-bar"><label for="filesSortSelect" data-i18n="sort_label">Sortuj:</label><select id="filesSortSelect" class="modal-sort-select"><option value="date_desc" data-i18n="sort_date_desc">Najnowsze</option><option value="date_asc" data-i18n="sort_date_asc">Najstarsze</option><option value="size_desc" data-i18n="sort_size_desc">Największe</option><option value="size_asc" data-i18n="sort_size_asc">Najmniejsze</option><option value="name_asc" data-i18n="sort_name_asc">Nazwa A–Z</option></select></div>
       <div id="printerFilesList" style="display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow-y:auto;margin:12px 0;"></div>
       <button type="button" id="filesCloseBtn" class="btn-secondary" style="margin-top:4px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
     </div>
@@ -526,6 +527,7 @@
     <div class="modal" style="max-width:480px;">
       <h3 style="margin:0 0 6px;" data-i18n="projects_modal_title">Zapisane projekty</h3>
       <div id="projectsDiskSummary" class="modal-disk-summary" style="display:none;"></div>
+      <div class="modal-sort-bar"><label for="projectsSortSelect" data-i18n="sort_label">Sortuj:</label><select id="projectsSortSelect" class="modal-sort-select"><option value="date_desc" data-i18n="sort_date_desc">Najnowsze</option><option value="date_asc" data-i18n="sort_date_asc">Najstarsze</option><option value="size_desc" data-i18n="sort_size_desc">Największe</option><option value="size_asc" data-i18n="sort_size_asc">Najmniejsze</option><option value="name_asc" data-i18n="sort_name_asc">Nazwa A–Z</option></select></div>
       <div id="projectsList" class="queue-list" style="max-height:58vh;overflow-y:auto;"></div>
       <button type="button" id="projectsCloseBtn" class="btn-secondary" style="margin-top:12px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
     </div>

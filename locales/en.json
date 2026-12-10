@@ -427,5 +427,11 @@
   "wall_gen_name_profile": "Wall generator from profile",
   "wall_gen_desc_default": "Uses the wall generator saved in the selected process profile.",
   "wall_gen_desc_classic": "Fixed line width — predictable dimensions, but thin walls and corners may leave micro-gaps.",
-  "wall_gen_desc_arachne": "Variable extrusion width — cleanly fills thin walls, fillets and fine details without micro-gaps."
+  "wall_gen_desc_arachne": "Variable extrusion width — cleanly fills thin walls, fillets and fine details without micro-gaps.",
+  "sort_label": "Sort:",
+  "sort_date_desc": "Newest",
+  "sort_date_asc": "Oldest",
+  "sort_size_desc": "Largest",
+  "sort_size_asc": "Smallest",
+  "sort_name_asc": "Name A–Z"
 }
