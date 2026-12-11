@@ -204,9 +204,11 @@
         currentJobFile = d.filename || "";
         currentJobProgress = Number(d.progress || 0);
         if (progress3dBtn) progress3dBtn.style.display = currentJobFile ? "inline-flex" : "none";
+        const rawLayer = typeof d.current_layer === "number" ? d.current_layer : null;
+        const isNotStartedYet = currentJobProgress <= 0 && !(rawLayer !== null && rawLayer > 0);
         currentJobMeta = {
-          z: typeof d.current_z === "number" ? d.current_z : null,
-          layer: typeof d.current_layer === "number" ? d.current_layer : null,
+          z: isNotStartedYet ? null : (typeof d.current_z === "number" ? d.current_z : null),
+          layer: isNotStartedYet ? 0 : rawLayer,
           totalLayers: typeof d.total_layer === "number" ? d.total_layer : null,
         };
         window.orclipperUpdatePrintProgress3D?.(currentJobProgress, currentJobFile, currentJobMeta);

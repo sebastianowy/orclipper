@@ -722,5 +722,7 @@
   <script src="/static/js/printer_panel.js?v=__ASSET_V__"></script>
   <script type="module" src="/static/js/slicer.js?v=__ASSET_V__"></script>
   <script type="module" src="/static/js/scad_editor.js?v=__ASSET_V__"></script>
+
+  <script>if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {})); }</script>
 </body>
 </html>
