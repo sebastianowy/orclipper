@@ -520,6 +520,7 @@ async def slice_model(
     rot_y: int = Form(0),
     rot_z: int = Form(0),
     enable_support: bool = Form(False),
+    support_on_build_plate_only: bool = Form(False),
     variable_layer_height: bool = Form(False),
     wall_loops: str = Form(""),
     wall_generator: str = Form(""),
@@ -724,6 +725,7 @@ async def slice_model(
                 proc_cfg["enable_support"] = "1" if enable_support else "0"
                 if enable_support:
                     proc_cfg["support_type"] = "tree(auto)"
+                    proc_cfg["support_on_build_plate_only"] = "1" if support_on_build_plate_only else "0"
                 if brim_mode == "on":
                     proc_cfg["brim_type"] = "outer_only"
                     proc_cfg["brim_width"] = str(max(1.0, min(float(brim_width), 30.0)))
@@ -901,6 +903,7 @@ async def slice_model(
                             "auto_orient": bool(auto_orient),
                             "auto_arrange": bool(auto_arrange),
                             "enable_support": bool(enable_support),
+                            "support_on_build_plate_only": bool(support_on_build_plate_only),
                             "variable_layer_height": bool(variable_layer_height),
                             "wall_loops": wall_loops,
                             "wall_generator": wall_generator,

@@ -437,5 +437,6 @@
   "pause_reason_filament": "Oczekuje na filament",
   "alert_filament_title": "Brak filamentu — oczekuje na wymianę",
   "alert_filament_desc": "Załaduj nowy filament do slotu i kliknij Wznów.",
-  "alert_printer_title": "Drukarka wstrzymana — wymaga uwagi"
+  "alert_printer_title": "Drukarka wstrzymana — wymaga uwagi",
+  "support_build_plate_only": "Tylko od stołu (On build plate only)"
 }

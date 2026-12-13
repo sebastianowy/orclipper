@@ -2759,6 +2759,8 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
     setChk('input[name="auto_orient"]', s.auto_orient);
     setChk('input[name="auto_arrange"]', s.auto_arrange);
     setChk('input[name="enable_support"]', s.enable_support);
+    setChk('#supportBuildPlateOnly', s.support_on_build_plate_only !== undefined ? Boolean(s.support_on_build_plate_only) : true);
+    if (typeof window._syncSupportSubOpt === 'function') window._syncSupportSubOpt();
     setChk('#varLayerEnable', s.variable_layer_height);
     if (s.brim_mode === 'off') {
       setChk('#brimEnable', false);
@@ -3299,4 +3301,130 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
   const observer = new MutationObserver(scheduleLayoutPass);
   observer.observe(document.body, { childList: true, subtree: true });
   scheduleLayoutPass();
+})();
+
+
+// --- Podpory: widoczność "Tylko od stołu" ---
+(function initSupportSubOption() {
+  const supChk = document.querySelector('input[name="enable_support"]');
+  const wrap = document.getElementById('supportBuildPlateWrap');
+  if (!supChk || !wrap) return;
+  const sync = () => { wrap.style.display = supChk.checked ? 'flex' : 'none'; };
+  window._syncSupportSubOpt = sync;
+  supChk.addEventListener('change', sync);
+  sync();
+})();
+
+// --- Zoom i przesuwanie podglądu z kamery (scroll, touchpad pinch, mobile pinch) ---
+(function initCameraZoom() {
+  document.querySelectorAll('.cam-frame').forEach((frame) => {
+    const img = frame.querySelector('img');
+    if (!img || frame.dataset.zoomBound) return;
+    frame.dataset.zoomBound = '1';
+
+    let scale = 1, tx = 0, ty = 0;
+    let dragging = false, dragX = 0, dragY = 0;
+    let pinchDist = 0, pinchMidX = 0, pinchMidY = 0;
+    let lastTap = 0;
+
+    const clamp = () => {
+      const r = frame.getBoundingClientRect();
+      if (scale <= 1.001) {
+        scale = 1; tx = 0; ty = 0;
+      } else {
+        const minX = r.width * (1 - scale);
+        const minY = r.height * (1 - scale);
+        tx = Math.min(0, Math.max(minX, tx));
+        ty = Math.min(0, Math.max(minY, ty));
+      }
+      img.style.transform = scale === 1 ? '' : `translate(${tx}px, ${ty}px) scale(${scale})`;
+      frame.classList.toggle('is-zoomed', scale > 1);
+    };
+
+    const zoomAt = (factor, clientX, clientY) => {
+      const r = frame.getBoundingClientRect();
+      const cx = clientX - r.left;
+      const cy = clientY - r.top;
+      const ix = (cx - tx) / scale;
+      const iy = (cy - ty) / scale;
+      scale = Math.min(5, Math.max(1, scale * factor));
+      tx = cx - ix * scale;
+      ty = cy - iy * scale;
+      clamp();
+    };
+
+    const reset = () => { scale = 1; tx = 0; ty = 0; clamp(); };
+
+    frame.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const factor = e.ctrlKey ? Math.exp(-e.deltaY * 0.012) : (e.deltaY < 0 ? 1.15 : 1 / 1.15);
+      zoomAt(factor, e.clientX, e.clientY);
+    }, { passive: false });
+
+    frame.addEventListener('dblclick', reset);
+
+    frame.addEventListener('mousedown', (e) => {
+      if (scale <= 1) return;
+      dragging = true; dragX = e.clientX; dragY = e.clientY;
+      frame.classList.add('is-dragging');
+      e.preventDefault();
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      tx += e.clientX - dragX; ty += e.clientY - dragY;
+      dragX = e.clientX; dragY = e.clientY;
+      clamp();
+    });
+    window.addEventListener('mouseup', () => {
+      if (!dragging) return;
+      dragging = false;
+      frame.classList.remove('is-dragging');
+    });
+
+    const dist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    frame.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        pinchDist = dist(e.touches[0], e.touches[1]);
+        pinchMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        pinchMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      } else if (e.touches.length === 1) {
+        const now = Date.now();
+        if (now - lastTap < 300) { reset(); lastTap = 0; return; }
+        lastTap = now;
+        if (scale > 1) {
+          dragging = true; dragX = e.touches[0].clientX; dragY = e.touches[0].clientY;
+        }
+      }
+    }, { passive: true });
+
+    frame.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2 && pinchDist > 0) {
+        e.preventDefault();
+        const d = dist(e.touches[0], e.touches[1]);
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        tx += midX - pinchMidX; ty += midY - pinchMidY;
+        zoomAt(d / pinchDist, midX, midY);
+        pinchDist = d; pinchMidX = midX; pinchMidY = midY;
+      } else if (e.touches.length === 1 && dragging && scale > 1) {
+        e.preventDefault();
+        tx += e.touches[0].clientX - dragX; ty += e.touches[0].clientY - dragY;
+        dragX = e.touches[0].clientX; dragY = e.touches[0].clientY;
+        clamp();
+      }
+    }, { passive: false });
+
+    frame.addEventListener('touchend', (e) => {
+      if (e.touches.length < 2) pinchDist = 0;
+      if (e.touches.length === 0) dragging = false;
+    });
+
+    const modal = frame.closest('.modal-bg');
+    if (modal) {
+      new MutationObserver(() => {
+        if (!modal.classList.contains('open')) reset();
+      }).observe(modal, { attributes: true, attributeFilter: ['class'] });
+    }
+  });
 })();

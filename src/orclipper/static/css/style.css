@@ -1261,3 +1261,9 @@ details.scad-params-box > summary > span:first-child {
 .printer-alert-body { display: flex; flex-direction: column; gap: 2px; }
 .printer-alert-body strong { color: #fef3c7; font-weight: 600; }
 .printer-alert-body span { color: #fcd34d; font-size: 12px; }
+
+/* Camera pinch/scroll zoom */
+.cam-frame { overflow: hidden; touch-action: none; user-select: none; }
+.cam-frame img { transform-origin: 0 0; will-change: transform; }
+.cam-frame.is-zoomed { cursor: grab; }
+.cam-frame.is-zoomed.is-dragging { cursor: grabbing; }
