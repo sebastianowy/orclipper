@@ -720,15 +720,21 @@ def _format_eta(progress_ratio: float, print_duration: float) -> str:
 def _extract_progress_ratio(st_obj: dict[str, Any]) -> float:
     ds = st_obj.get("display_status") or {}
     vsd = st_obj.get("virtual_sdcard") or {}
-    vals = []
-    for raw in (ds.get("progress"), vsd.get("progress")):
+    raw_ds = ds.get("progress")
+    if raw_ds is not None:
         try:
-            if raw is not None:
-                vals.append(float(raw))
+            ds_val = float(raw_ds)
+            if ds_val > 0.0:
+                return max(0.0, min(1.0, ds_val))
         except (TypeError, ValueError):
             pass
-    best = max(vals) if vals else 0.0
-    return max(0.0, min(1.0, best))
+    raw_vsd = vsd.get("progress")
+    if raw_vsd is not None:
+        try:
+            return max(0.0, min(1.0, float(raw_vsd)))
+        except (TypeError, ValueError):
+            pass
+    return 0.0
 
 
 def _next_progress_bucket(
