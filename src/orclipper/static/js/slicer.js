@@ -2082,7 +2082,7 @@ previewScadBtn.addEventListener('click', async () => {
       document.querySelectorAll('.help-tip.open').forEach(el => el.classList.remove('open'));
       if (!wasOpen) tip.classList.add('open');
     });
-    if (name === 'brim_mode') field.before(tip);
+    if (name === 'brim_mode') { const bl = document.querySelector('label[for="brimEnable"]'); if (bl) bl.appendChild(tip); else field.before(tip); }
     else host.appendChild(tip);
   }
   document.addEventListener('click', () => {
@@ -2091,17 +2091,19 @@ previewScadBtn.addEventListener('click', async () => {
 })();
 
 const brimEnableEl = document.getElementById('brimEnable');
+const brimSubWrap = document.getElementById('brimSubWrap');
 const brimModeEl = document.getElementById('brimMode');
 const brimModeOffEl = document.getElementById('brimModeOff');
 const brimWidthWrap = document.getElementById('brimWidthWrap');
 if (brimEnableEl && brimModeEl && brimModeOffEl && brimWidthWrap) {
   const syncBrim = () => {
     const on = brimEnableEl.checked;
-    brimModeEl.style.display = on ? '' : 'none';
+    if (brimSubWrap) brimSubWrap.style.display = on ? 'flex' : 'none';
     brimModeEl.disabled = !on;
     brimModeOffEl.disabled = on;
     brimWidthWrap.style.display = (on && brimModeEl.value === 'on') ? 'inline-flex' : 'none';
   };
+  window._syncBrimSubOpt = syncBrim;
   brimEnableEl.addEventListener('change', syncBrim);
   brimModeEl.addEventListener('change', syncBrim);
   syncBrim();
@@ -2769,6 +2771,7 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
       setVal('#brimMode', s.brim_mode || 'auto');
       if (s.brim_width) setVal('#brimWidth', s.brim_width);
     }
+    if (typeof window._syncBrimSubOpt === 'function') window._syncBrimSubOpt();
     setVal('#layerHeightInput', s.layer_height ?? '');
     setVal('#wallLoopsInput', s.wall_loops ?? '');
     setVal('#wallGeneratorSelect', s.wall_generator ?? '');

@@ -1267,3 +1267,49 @@ details.scad-params-box > summary > span:first-child {
 .cam-frame img { transform-origin: 0 0; will-change: transform; }
 .cam-frame.is-zoomed { cursor: grab; }
 .cam-frame.is-zoomed.is-dragging { cursor: grabbing; }
+
+/* Indented Brim sub-row matching Tree Support sub-option */
+.checks > .brim-sub-row {
+  margin-left: 22px;
+  width: calc(100% - 22px);
+  flex-wrap: nowrap;
+  gap: 8px;
+}
+.checks > .brim-sub-row select {
+  width: auto;
+  min-width: 0;
+  height: 30px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 8px;
+  font-size: 13px;
+  line-height: 28px;
+  flex-shrink: 0;
+}
+.checks > .brim-sub-row .brim-width-wrap {
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: #aeaeb2;
+}
+.checks > .brim-sub-row .brim-width-wrap input {
+  width: 60px;
+  height: 30px;
+  min-height: 30px;
+  margin: 0;
+  padding: 0 6px;
+  font-size: 13px;
+  line-height: 28px;
+  text-align: center;
+}
+@media (max-width: 768px) {
+  .checks > .brim-sub-row select,
+  .checks > .brim-sub-row .brim-width-wrap input {
+    font-size: 16px !important;
+    height: 30px;
+    min-height: 30px;
+    line-height: 28px;
+    padding: 0 6px;
+  }
+}
