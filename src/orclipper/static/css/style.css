@@ -1313,3 +1313,24 @@ details.scad-params-box > summary > span:first-child {
     padding: 0 6px;
   }
 }
+
+/* Shared indented sub-option row with L-shaped tree connector */
+.checks > .sub-option-row {
+  position: relative;
+  margin-left: 22px;
+  width: calc(100% - 22px);
+  font-size: 13px;
+  color: #c8c8d0;
+}
+.checks > .sub-option-row::before {
+  content: "";
+  position: absolute;
+  left: -13px;
+  top: -10px;
+  width: 13px;
+  height: calc(50% + 10px);
+  border-left: 1.5px solid #44444c;
+  border-bottom: 1.5px solid #44444c;
+  border-bottom-left-radius: 6px;
+  pointer-events: none;
+}
