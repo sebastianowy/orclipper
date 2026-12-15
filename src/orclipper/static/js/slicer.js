@@ -2323,6 +2323,12 @@ sliceForm.addEventListener('submit', async (e) => {
   const wgPrevDesc = document.getElementById('wallGenPreviewDesc');
   const flsInp = document.getElementById('firstLayerSpeedInput');
   const btInp = document.getElementById('bedTempInput');
+  const zhInp = document.getElementById('zHopInput');
+  const zhtSel = document.getElementById('zHopTypeSelect');
+  const ncInp = document.getElementById('noCoolingLayersInput');
+  const tsInp = document.getElementById('travelSpeedInput');
+  const taInp = document.getElementById('travelAccelInput');
+  const frChk = document.getElementById('disableReduceInfillRetractInput');
   if (!lhInp || !wlInp || !tlInp || !blInp || !idInp || !ipSel || !badge || !details) return;
 
   const PATTERN_SVGS = {
@@ -2366,12 +2372,12 @@ sliceForm.addEventListener('submit', async (e) => {
     arachne: 'Zmienna szerokość ścieżek — dokładnie wypełnia cienkie ścianki, zaokrąglenia i detale bez mikroszczelin.',
   };
 
-  const allInputs = [lhInp, wlInp, tlInp, blInp, idInp, ipSel, ...(wgSel ? [wgSel] : []), ...(flsInp ? [flsInp] : []), ...(btInp ? [btInp] : [])];
+  const allInputs = [lhInp, wlInp, tlInp, blInp, idInp, ipSel, wgSel, flsInp, btInp, zhInp, zhtSel, ncInp, tsInp, taInp, frChk].filter(Boolean);
 
   function updateStrengthUI() {
     const tr = (k, fb, vars) => (window.t ? window.t(k, vars) : fb);
     const placeholderTxt = tr('strength_from_profile', 'Z profilu');
-    [lhInp, wlInp, tlInp, blInp, idInp, flsInp, btInp].forEach((el) => { if (el) el.placeholder = placeholderTxt; });
+    [lhInp, wlInp, tlInp, blInp, idInp, flsInp, btInp, zhInp, ncInp, tsInp, taInp].forEach((el) => { if (el) el.placeholder = placeholderTxt; });
 
     const lh = lhInp.value.trim();
     const wl = wlInp.value.trim();
@@ -2401,6 +2407,17 @@ sliceForm.addEventListener('submit', async (e) => {
     if (fls) parts.push(`${fls} mm/s`);
     const bt = (btInp?.value || '').trim();
     if (bt) parts.push(`${bt}°C`);
+    const zh = (zhInp?.value || '').trim();
+    if (zh) parts.push(`Z-hop ${zh} mm`);
+    const zht = (zhtSel?.value || '').trim();
+    if (zht) parts.push(zht.replace(' Lift', ''));
+    const nc = (ncInp?.value || '').trim();
+    if (nc) parts.push(`0% fan ${nc}w`);
+    const ts = (tsInp?.value || '').trim();
+    if (ts) parts.push(`T:${ts}`);
+    const ta = (taInp?.value || '').trim();
+    if (ta) parts.push(`A:${ta}`);
+    if (frChk?.checked) parts.push('Retr.');
 
     if (parts.length) {
       badge.textContent = parts.join(' · ');
@@ -2788,6 +2805,12 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
     setVal('#infillPatternSelect', s.infill_pattern ?? '');
     setVal('#firstLayerSpeedInput', s.first_layer_speed ?? '');
     setVal('#bedTempInput', s.bed_temp ?? '');
+    setVal('#zHopInput', s.z_hop ?? '');
+    setVal('#zHopTypeSelect', s.z_hop_type ?? '');
+    setVal('#noCoolingLayersInput', s.no_cooling_first_layers ?? '');
+    setVal('#travelSpeedInput', s.travel_speed ?? '');
+    setVal('#travelAccelInput', s.travel_acceleration ?? '');
+    setChk('#disableReduceInfillRetractInput', Boolean(s.disable_reduce_infill_retraction));
 
     const rawItems = Array.isArray(proj.items) ? proj.items : [];
     const hydrated = [];

@@ -457,5 +457,17 @@
   "eo_active_count": "Aktywne",
   "eo_excluded_count": "Wykluczone",
   "eo_loading": "Wczytywanie mapy obiektów...",
-  "eo_excluded_toast": "Wykluczono obiekt"
+  "eo_excluded_toast": "Wykluczono obiekt",
+  "strength_z_hop": "Z-hop (mm)",
+  "strength_help_z_hop": "Podnoszenie dyszy przy przejazdach (np. 0.4 mm)",
+  "strength_z_hop_type": "Typ Z-hop",
+  "strength_help_z_hop_type": "Spiral lub Slope ogranicza nitkowanie PETG",
+  "strength_no_cooling_layers": "Bez nadmuchu (warstwy)",
+  "strength_help_no_cooling_layers": "0% wentylatora przez pierwsze N warstw (np. 2–3 dla PETG)",
+  "strength_travel_speed": "Prędkość przejazdów (mm/s)",
+  "strength_help_travel_speed": "Wolniejsze przejazdy zmniejszają ryzyko strącenia detali",
+  "strength_travel_accel": "Akceleracja przejazdów (mm/s²)",
+  "strength_help_travel_accel": "Niższa akceleracja łagodzi szarpnięcia między elementami",
+  "strength_force_infill_retract": "Wymuś retrakcję nad wypełnieniem",
+  "strength_help_force_infill_retract": "Wyłącza Reduce infill retraction — zmniejsza haczenie dyszy o ścieżki"
 }

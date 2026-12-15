@@ -755,7 +755,7 @@ def api_printer_exclude_object(payload: dict):
         if valid_names and name not in valid_names:
             return JSONResponse({"status": "unknown_object", "name": name}, status_code=404)
 
-        cmd = f'EXCLUDE_OBJECT NAME="{name}"' if " " in name else f"EXCLUDE_OBJECT NAME={name}"
+        cmd = f"EXCLUDE_OBJECT NAME={name}"
         sr = requests.post(
             f"{MOONRAKER_URL}/printer/gcode/script",
             json={"script": cmd},

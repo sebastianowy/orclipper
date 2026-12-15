@@ -377,6 +377,44 @@
             <input type="number" id="bedTempInput" name="bed_temp" min="0" max="120" step="1" placeholder="Z profilu">
             <small class="strength-help" data-i18n="strength_help_bed_temp">Nadpisuje temperaturę stołu z profilu filamentu</small>
           </label>
+          <label class="strength-field">
+            <span data-i18n="strength_z_hop">Z-hop (mm)</span>
+            <input type="number" id="zHopInput" name="z_hop" min="0" max="5" step="0.1" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_z_hop">Podnoszenie dyszy przy przejazdach (np. 0.4 mm)</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_z_hop_type">Typ Z-hop</span>
+            <select id="zHopTypeSelect" name="z_hop_type">
+              <option value="" data-i18n="strength_from_profile">Z profilu</option>
+              <option value="Spiral Lift">Spiral</option>
+              <option value="Slope Lift">Slope</option>
+              <option value="Normal Lift">Normal</option>
+              <option value="Auto Lift">Auto</option>
+            </select>
+            <small class="strength-help" data-i18n="strength_help_z_hop_type">Spiral lub Slope ogranicza nitkowanie PETG</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_no_cooling_layers">Bez nadmuchu (warstwy)</span>
+            <input type="number" id="noCoolingLayersInput" name="no_cooling_first_layers" min="0" max="10" step="1" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_no_cooling_layers">0% wentylatora przez pierwsze N warstw (np. 2–3 dla PETG)</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_travel_speed">Prędkość przejazdów (mm/s)</span>
+            <input type="number" id="travelSpeedInput" name="travel_speed" min="20" max="1000" step="10" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_travel_speed">Wolniejsze przejazdy zmniejszają ryzyko strącenia detali</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_travel_accel">Akceleracja przejazdów (mm/s²)</span>
+            <input type="number" id="travelAccelInput" name="travel_acceleration" min="100" max="50000" step="500" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_travel_accel">Niższa akceleracja łagodzi szarpnięcia między elementami</small>
+          </label>
+          <label class="strength-field strength-field-check">
+            <span class="strength-check-row">
+              <input type="checkbox" id="disableReduceInfillRetractInput" name="disable_reduce_infill_retraction" value="true">
+              <span data-i18n="strength_force_infill_retract">Wymuś retrakcję nad wypełnieniem</span>
+            </span>
+            <small class="strength-help" data-i18n="strength_help_force_infill_retract">Wyłącza Reduce infill retraction — zmniejsza haczenie dyszy o ścieżki</small>
+          </label>
           </div>
 
         <div class="infill-preview">
@@ -528,7 +566,7 @@
     <div class="modal" style="max-width:520px;">
       <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
         <h3 style="margin:0;" data-i18n="eo_modal_title">Obiekty na stole</h3>
-        <button type="button" id="eoRefreshBtn" class="btn-secondary" style="width:auto;margin:0;padding:6px 12px;font-size:12px;" data-i18n="eo_refresh">Odśwież</button>
+        <div style="display:flex;gap:6px;align-items:center;"><button type="button" id="eoZoomResetBtn" class="btn-secondary" style="display:none;width:auto;margin:0;padding:6px 10px;font-size:12px;">1×</button><button type="button" id="eoRefreshBtn" class="btn-secondary" style="width:auto;margin:0;padding:6px 12px;font-size:12px;" data-i18n="eo_refresh">Odśwież</button></div>
       </div>
       <div id="eoSummary" class="modal-disk-summary"></div>
       <div class="eo-legend">
@@ -537,7 +575,7 @@
         <span><i class="eo-dot eo-dot-excluded"></i><span data-i18n="eo_legend_excluded">Wykluczony</span></span>
       </div>
       <div class="eo-map-wrap">
-        <svg id="eoBedSvg" class="eo-bed-svg" viewBox="0 0 270 270" preserveAspectRatio="xMidYMid meet"></svg>
+        <div id="eoSvgViewport" class="eo-svg-viewport"><svg id="eoBedSvg" class="eo-bed-svg" viewBox="0 0 270 270" preserveAspectRatio="xMidYMid meet"></svg></div>
         <div class="eo-bed-front" data-i18n="eo_bed_front">▲ PRZÓD STOŁU (Y=0) ▲</div>
       </div>
       <div id="eoSelectionBox" class="eo-selection-box">

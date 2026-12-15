@@ -553,11 +553,13 @@
   progress3dBtn?.addEventListener("click", openCurrentPrint3D);
   jobTrack?.addEventListener("click", openCurrentPrint3D);
 
-  // --- Wizualna mapa Exclude Object ---
+  // --- Wizualna mapa Exclude Object (z zoomem, etykietami bbox i odświeżaniem live) ---
   const excludeObjModal = document.getElementById("excludeObjModal");
   const eoCloseBtn = document.getElementById("eoCloseBtn");
   const eoRefreshBtn = document.getElementById("eoRefreshBtn");
+  const eoZoomResetBtn = document.getElementById("eoZoomResetBtn");
   const eoSummary = document.getElementById("eoSummary");
+  const eoSvgViewport = document.getElementById("eoSvgViewport");
   const eoBedSvg = document.getElementById("eoBedSvg");
   const eoSelectionBox = document.getElementById("eoSelectionBox");
   const eoSelectedName = document.getElementById("eoSelectedName");
@@ -567,8 +569,152 @@
   let eoState = { objects: [], excluded: new Set(), current: null, bedMin: [0, 0], bedMax: [270, 270] };
   let eoSelected = "";
   let eoBusy = false;
+  let eoPollTimer = null;
+  let eoLastDragAt = 0;
+
+  let eoScale = 1, eoTx = 0, eoTy = 0;
 
   const eoTr = (k, fb) => (window.t && window.t(k) !== k ? window.t(k) : fb);
+
+  function clampEoZoom() {
+    if (!eoSvgViewport || !eoBedSvg) return;
+    const r = eoSvgViewport.getBoundingClientRect();
+    if (eoScale <= 1.001) {
+      eoScale = 1; eoTx = 0; eoTy = 0;
+    } else {
+      const minX = r.width * (1 - eoScale);
+      const minY = r.height * (1 - eoScale);
+      eoTx = Math.min(0, Math.max(minX, eoTx));
+      eoTy = Math.min(0, Math.max(minY, eoTy));
+    }
+    eoBedSvg.style.transform = eoScale === 1 ? "" : `translate(${eoTx}px, ${eoTy}px) scale(${eoScale})`;
+    eoSvgViewport.classList.toggle("is-zoomed", eoScale > 1);
+    if (eoZoomResetBtn) {
+      eoZoomResetBtn.style.display = eoScale > 1 ? "inline-flex" : "none";
+      eoZoomResetBtn.textContent = `${eoScale.toFixed(1)}× ↺`;
+    }
+  }
+
+  function zoomEoAt(factor, clientX, clientY) {
+    if (!eoSvgViewport) return;
+    const r = eoSvgViewport.getBoundingClientRect();
+    const cx = clientX - r.left;
+    const cy = clientY - r.top;
+    const ix = (cx - eoTx) / eoScale;
+    const iy = (cy - eoTy) / eoScale;
+    eoScale = Math.min(6, Math.max(1, eoScale * factor));
+    eoTx = cx - ix * eoScale;
+    eoTy = cy - iy * eoScale;
+    clampEoZoom();
+  }
+
+  function resetEoZoom() {
+    eoScale = 1; eoTx = 0; eoTy = 0;
+    clampEoZoom();
+  }
+
+  if (eoSvgViewport && eoBedSvg && !eoSvgViewport.dataset.zoomBound) {
+    eoSvgViewport.dataset.zoomBound = "1";
+    let dragging = false, dragX = 0, dragY = 0, downX = 0, downY = 0;
+    let pinchDist = 0, pinchMidX = 0, pinchMidY = 0;
+    let lastTap = 0;
+
+    eoSvgViewport.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const factor = e.ctrlKey ? Math.exp(-e.deltaY * 0.012) : (e.deltaY < 0 ? 1.18 : 1 / 1.18);
+      zoomEoAt(factor, e.clientX, e.clientY);
+    }, { passive: false });
+
+    eoSvgViewport.addEventListener("dblclick", (e) => {
+      if (eoScale > 1) {
+        e.preventDefault();
+        resetEoZoom();
+      }
+    });
+
+    eoSvgViewport.addEventListener("mousedown", (e) => {
+      if (eoScale <= 1 || e.button !== 0) return;
+      dragging = true;
+      downX = dragX = e.clientX;
+      downY = dragY = e.clientY;
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - dragX;
+      const dy = e.clientY - dragY;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 4) {
+        eoLastDragAt = Date.now();
+        eoSvgViewport.classList.add("is-dragging");
+      }
+      eoTx += dx; eoTy += dy;
+      dragX = e.clientX; dragY = e.clientY;
+      clampEoZoom();
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (!dragging) return;
+      dragging = false;
+      eoSvgViewport.classList.remove("is-dragging");
+    });
+
+    const tDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    eoSvgViewport.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 2) {
+        dragging = false;
+        pinchDist = tDist(e.touches[0], e.touches[1]);
+        pinchMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        pinchMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      } else if (e.touches.length === 1) {
+        const now = Date.now();
+        if (eoScale > 1 && now - lastTap < 280) {
+          resetEoZoom();
+          eoLastDragAt = now;
+          lastTap = 0;
+          return;
+        }
+        lastTap = now;
+        if (eoScale > 1) {
+          dragging = true;
+          downX = dragX = e.touches[0].clientX;
+          downY = dragY = e.touches[0].clientY;
+        }
+      }
+    }, { passive: true });
+
+    eoSvgViewport.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 2 && pinchDist > 0) {
+        e.preventDefault();
+        eoLastDragAt = Date.now();
+        const d = tDist(e.touches[0], e.touches[1]);
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        eoTx += midX - pinchMidX;
+        eoTy += midY - pinchMidY;
+        zoomEoAt(d / pinchDist, midX, midY);
+        pinchDist = d; pinchMidX = midX; pinchMidY = midY;
+      } else if (e.touches.length === 1 && dragging && eoScale > 1) {
+        e.preventDefault();
+        const txNow = e.touches[0].clientX;
+        const tyNow = e.touches[0].clientY;
+        if (Math.hypot(txNow - downX, tyNow - downY) > 5) {
+          eoLastDragAt = Date.now();
+        }
+        eoTx += txNow - dragX;
+        eoTy += tyNow - dragY;
+        dragX = txNow; dragY = tyNow;
+        clampEoZoom();
+      }
+    }, { passive: false });
+
+    eoSvgViewport.addEventListener("touchend", (e) => {
+      if (e.touches.length < 2) pinchDist = 0;
+      if (e.touches.length === 0) dragging = false;
+    });
+  }
+
+  eoZoomResetBtn?.addEventListener("click", resetEoZoom);
 
   function updateEoSelectionUI() {
     if (!eoSelectedName || !eoConfirmExcludeBtn) return;
@@ -601,7 +747,6 @@
     eoBedSvg.setAttribute("viewBox", `0 0 ${w} ${h}`);
 
     const parts = [];
-    // Siatka pomocnicza stołu co 30 mm
     const step = 30;
     for (let gx = step; gx < w; gx += step) {
       parts.push(`<line x1="${gx}" y1="0" x2="${gx}" y2="${h}" stroke="#26262d" stroke-width="0.6" />`);
@@ -612,6 +757,7 @@
 
     eoState.objects.forEach((obj, idx) => {
       const name = String(obj.name || `obj_${idx + 1}`);
+      const escName = name.replace(/"/g, "&quot;");
       const isExcl = eoState.excluded.has(name);
       const isCur = eoState.current === name;
       const isSel = eoSelected === name;
@@ -624,39 +770,46 @@
         fill = "rgba(255, 69, 58, 0.16)";
         stroke = "#ff453a";
       } else if (isCur) {
-        fill = "rgba(10, 132, 255, 0.35)";
+        fill = "rgba(10, 132, 255, 0.38)";
         stroke = "#0a84ff";
       }
       if (isSel) {
         stroke = "#ffd60a";
       }
-      const sw = isSel ? Math.max(1.8, w * 0.009) : Math.max(1.0, w * 0.005);
+      const sw = isSel ? Math.max(1.4, w * 0.007) : Math.max(0.7, w * 0.0038);
 
-      let cx = 0, cy = 0;
+      let cx = 0, cy = 0, span = 0;
       if (poly.length >= 3) {
+        let minPx = Infinity, maxPx = -Infinity, minPy = Infinity, maxPy = -Infinity;
         const pts = poly.map((pt) => {
           const sx = Number(pt[0]) - minX;
           const sy = maxY - Number(pt[1]);
-          cx += sx; cy += sy;
+          if (sx < minPx) minPx = sx;
+          if (sx > maxPx) maxPx = sx;
+          if (sy < minPy) minPy = sy;
+          if (sy > maxPy) maxPy = sy;
           return `${sx.toFixed(1)},${sy.toFixed(1)}`;
         }).join(" ");
-        cx /= poly.length;
-        cy /= poly.length;
+        cx = (minPx + maxPx) / 2;
+        cy = (minPy + maxPy) / 2;
+        span = Math.min(maxPx - minPx, maxPy - minPy);
         parts.push(
-          `<polygon class="eo-poly" data-eo-name="${name.replace(/"/g, "&quot;")}" points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"${isExcl ? ' stroke-dasharray="3 2"' : ''} />`
+          `<polygon class="eo-poly" data-eo-name="${escName}" points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"${isExcl ? ' stroke-dasharray="2.5 1.8"' : ''} />`
         );
       } else if (center) {
         cx = Number(center[0]) - minX;
         cy = maxY - Number(center[1]);
-        const r = Math.max(4, w * 0.022);
+        const r = Math.max(3.5, w * 0.02);
+        span = r * 1.8;
         parts.push(
-          `<circle class="eo-poly" data-eo-name="${name.replace(/"/g, "&quot;")}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" />`
+          `<circle class="eo-poly" data-eo-name="${escName}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" />`
         );
       }
-      if (poly.length >= 3 || center) {
-        const fs = Math.max(5.5, Math.min(9.5, w * 0.03));
+      if (span >= 3.5) {
+        const digits = String(idx + 1).length;
+        const fs = Math.max(2.4, Math.min(8.5, (span * 0.52) / (digits > 1 ? 1.25 : 1.0)));
         parts.push(
-          `<text x="${cx.toFixed(1)}" y="${(cy + fs * 0.35).toFixed(1)}" text-anchor="middle" font-size="${fs.toFixed(1)}" fill="${isExcl ? '#ff8a80' : '#f2f2f7'}" pointer-events="none" font-weight="600">${idx + 1}</text>`
+          `<text x="${cx.toFixed(1)}" y="${(cy + fs * 0.35).toFixed(1)}" text-anchor="middle" font-size="${fs.toFixed(2)}" fill="${isExcl ? '#ff8a80' : '#f2f2f7'}" stroke="#121215" stroke-width="${(fs * 0.24).toFixed(2)}" paint-order="stroke" pointer-events="none" font-weight="700">${idx + 1}</text>`
         );
       }
     });
@@ -664,13 +817,13 @@
     eoBedSvg.innerHTML = parts.join("");
     eoBedSvg.querySelectorAll(".eo-poly").forEach((el) => {
       el.addEventListener("click", () => {
+        if (Date.now() - eoLastDragAt < 250) return;
         eoSelected = el.getAttribute("data-eo-name") || "";
         renderExcludeObjectsMap();
         updateEoSelectionUI();
       });
     });
 
-    // Lista chipów poniżej mapy
     eoObjList.innerHTML = "";
     eoState.objects.forEach((obj, idx) => {
       const name = String(obj.name || `obj_${idx + 1}`);
@@ -696,14 +849,14 @@
     updateEoSelectionUI();
   }
 
-  async function loadExcludeObjects() {
+  async function loadExcludeObjects(silent = false) {
     if (!excludeObjModal) return;
-    if (eoSummary) eoSummary.textContent = eoTr("eo_loading", "Wczytywanie mapy obiektów...");
+    if (!silent && eoSummary) eoSummary.textContent = eoTr("eo_loading", "Wczytywanie mapy obiektów...");
     try {
       const r = await fetch("/api/printer/exclude-objects", { cache: "no-store" });
       const data = await r.json();
       if (!r.ok || data.status !== "ok") {
-        if (eoSummary) eoSummary.textContent = data.detail || "Błąd pobierania obiektów";
+        if (!silent && eoSummary) eoSummary.textContent = data.detail || "Błąd pobierania obiektów";
         return;
       }
       eoState = {
@@ -715,20 +868,43 @@
       };
       renderExcludeObjectsMap();
     } catch (err) {
-      if (eoSummary) eoSummary.textContent = String(err);
+      if (!silent && eoSummary) eoSummary.textContent = String(err);
     }
+  }
+
+  function closeExcludeObjModal() {
+    if (eoPollTimer) {
+      clearInterval(eoPollTimer);
+      eoPollTimer = null;
+    }
+    excludeObjModal?.classList.remove("open");
+    resetEoZoom();
   }
 
   excludeObjBtn?.addEventListener("click", () => {
     if (!excludeObjModal) return;
     eoSelected = "";
+    resetEoZoom();
     excludeObjModal.classList.add("open");
-    loadExcludeObjects();
+    loadExcludeObjects(false);
+    if (eoPollTimer) clearInterval(eoPollTimer);
+    eoPollTimer = setInterval(() => {
+      if (excludeObjModal.classList.contains("open")) {
+        loadExcludeObjects(true);
+      } else {
+        closeExcludeObjModal();
+      }
+    }, 3000);
   });
-  eoRefreshBtn?.addEventListener("click", loadExcludeObjects);
-  eoCloseBtn?.addEventListener("click", () => excludeObjModal?.classList.remove("open"));
+  eoRefreshBtn?.addEventListener("click", () => loadExcludeObjects(false));
+  eoCloseBtn?.addEventListener("click", closeExcludeObjModal);
   excludeObjModal?.addEventListener("click", (e) => {
-    if (e.target === excludeObjModal) excludeObjModal.classList.remove("open");
+    if (e.target === excludeObjModal) closeExcludeObjModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && excludeObjModal?.classList.contains("open")) {
+      closeExcludeObjModal();
+    }
   });
 
   eoConfirmExcludeBtn?.addEventListener("click", async () => {

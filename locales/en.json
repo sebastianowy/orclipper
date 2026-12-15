@@ -457,5 +457,17 @@
   "eo_active_count": "Active",
   "eo_excluded_count": "Excluded",
   "eo_loading": "Loading object map...",
-  "eo_excluded_toast": "Excluded object"
+  "eo_excluded_toast": "Excluded object",
+  "strength_z_hop": "Z-hop (mm)",
+  "strength_help_z_hop": "Nozzle lift during travels (e.g. 0.4 mm)",
+  "strength_z_hop_type": "Z-hop type",
+  "strength_help_z_hop_type": "Spiral or Slope reduces PETG stringing",
+  "strength_no_cooling_layers": "No fan for first layers",
+  "strength_help_no_cooling_layers": "0% part cooling for first N layers (e.g. 2–3 for PETG)",
+  "strength_travel_speed": "Travel speed (mm/s)",
+  "strength_help_travel_speed": "Slower travels reduce risk of knocking small parts",
+  "strength_travel_accel": "Travel acceleration (mm/s²)",
+  "strength_help_travel_accel": "Lower acceleration softens jerks between parts",
+  "strength_force_infill_retract": "Force retraction over infill",
+  "strength_help_force_infill_retract": "Disables Reduce infill retraction — prevents nozzle scraping"
 }
