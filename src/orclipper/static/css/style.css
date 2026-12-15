@@ -1334,3 +1334,28 @@ details.scad-params-box > summary > span:first-child {
   border-bottom-left-radius: 6px;
   pointer-events: none;
 }
+
+/* Brim gap & responsive wrap */
+#brimSubWrap {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  column-gap: 10px;
+}
+#brimSubWrap .brim-width-wrap {
+  flex-wrap: wrap;
+  row-gap: 8px;
+  column-gap: 12px;
+}
+#brimSubWrap .brim-param-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+#brimSubWrap .brim-gap-label {
+  color: #aeaeb2;
+  font-size: 13px;
+}
+#brimSubWrap input#brimGap {
+  width: 66px;
+}

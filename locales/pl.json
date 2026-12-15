@@ -438,5 +438,10 @@
   "alert_filament_title": "Brak filamentu — oczekuje na wymianę",
   "alert_filament_desc": "Załaduj nowy filament do slotu i kliknij Wznów.",
   "alert_printer_title": "Drukarka wstrzymana — wymaga uwagi",
-  "support_build_plate_only": "Tylko od stołu (On build plate only)"
+  "support_build_plate_only": "Tylko od stołu (On build plate only)",
+  "brim_gap_label": "Odstęp",
+  "strength_first_layer_speed": "Prędkość 1. warstwy (mm/s)",
+  "strength_help_first_layer_speed": "20–30 mm/s poprawia przyczepność drobnych detali",
+  "strength_bed_temp": "Temp. stołu (°C)",
+  "strength_help_bed_temp": "Nadpisuje temperaturę stołu z profilu filamentu"
 }

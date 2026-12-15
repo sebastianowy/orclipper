@@ -531,6 +531,9 @@ async def slice_model(
     bottom_shell_layers: str = Form(""),
     brim_mode: str = Form("auto"),
     brim_width: float = Form(5.0),
+    brim_object_gap: str = Form(""),
+    first_layer_speed: str = Form(""),
+    bed_temp: str = Form(""),
     files: list[UploadFile] = File(default=[]),
     items_meta: str = Form(""),
     async_mode: bool = Form(False),
@@ -729,6 +732,14 @@ async def slice_model(
                 if brim_mode == "on":
                     proc_cfg["brim_type"] = "outer_only"
                     proc_cfg["brim_width"] = str(max(1.0, min(float(brim_width), 30.0)))
+                    _bg_raw = (brim_object_gap or "").strip().replace(",", ".")
+                    if _bg_raw:
+                        try:
+                            _bg_val = float(_bg_raw)
+                            if 0.0 <= _bg_val <= 2.0:
+                                proc_cfg["brim_object_gap"] = f"{_bg_val:.2f}".rstrip("0").rstrip(".")
+                        except ValueError:
+                            pass
                 elif brim_mode == "off":
                     proc_cfg["brim_type"] = "no_brim"
                 else:
@@ -776,15 +787,49 @@ async def slice_model(
                 if _bl.isdigit():
                     proc_cfg["bottom_shell_layers"] = str(max(0, min(50, int(_bl))))
                     proc_cfg["bottom_shell_thickness"] = "0"
+                _fls_raw = (first_layer_speed or "").strip().replace(",", ".")
+                if _fls_raw:
+                    try:
+                        _fls_val = float(_fls_raw)
+                        if 5.0 <= _fls_val <= 150.0:
+                            _fls_str = f"{_fls_val:.1f}".rstrip("0").rstrip(".")
+                            proc_cfg["initial_layer_speed"] = _fls_str
+                            proc_cfg["initial_layer_infill_speed"] = _fls_str
+                    except ValueError:
+                        pass
                 if variable_layer_height and not _lh_set and "layer_height" in proc_cfg:
                     proc_cfg.setdefault("adaptive_layer_height", "1")
                 proc_cfg.setdefault("curr_bed_type", bed_type)
                 eff_proc_path = os.path.join(workdir, "process_override.json")
                 pathlib.Path(eff_proc_path).write_text(json.dumps(proc_cfg), encoding="utf-8")
+                eff_fil_path = str(fil_path)
+                _bt_raw = (bed_temp or "").strip().replace(",", ".")
+                if _bt_raw:
+                    try:
+                        _bt_val = int(round(float(_bt_raw)))
+                        if 0 <= _bt_val <= 120:
+                            fil_cfg = json.loads(pathlib.Path(fil_path).read_text(encoding="utf-8"))
+                            _bt_s = str(_bt_val)
+                            _bed_keys = [
+                                "textured_plate_temp", "textured_plate_temp_initial_layer",
+                                "hot_plate_temp", "hot_plate_temp_initial_layer",
+                                "cool_plate_temp", "cool_plate_temp_initial_layer",
+                                "eng_plate_temp", "eng_plate_temp_initial_layer",
+                            ]
+                            for _bk in ("supertack_plate_temp", "supertack_plate_temp_initial_layer"):
+                                if _bk in fil_cfg:
+                                    _bed_keys.append(_bk)
+                            for _bk in _bed_keys:
+                                _cur = fil_cfg.get(_bk)
+                                fil_cfg[_bk] = [_bt_s] * max(1, len(_cur)) if isinstance(_cur, list) else [_bt_s]
+                            eff_fil_path = os.path.join(workdir, "filament_override.json")
+                            pathlib.Path(eff_fil_path).write_text(json.dumps(fil_cfg), encoding="utf-8")
+                    except Exception:
+                        pass
                 base_cmd = cmd + [
                     "--slice", "0",
                     "--load-settings", f"{eff_machine_path};{eff_proc_path}",
-                    "--load-filaments", str(fil_path),
+                    "--load-filaments", eff_fil_path,
                 ]
 
                 def _run_orca(inp_list, target_dir):
@@ -792,7 +837,7 @@ async def slice_model(
                     run_cmd = base_cmd + ["--outputdir", target_dir] + inp_list
                     return _exec_orca_streaming(run_cmd, task_id=task_id, capture_output=True, text=True, cwd=(ORCA_CONFIG_DIR if (os.path.isdir(ORCA_CONFIG_DIR) and os.access(ORCA_CONFIG_DIR, os.R_OK | os.X_OK)) else workdir)), run_cmd
 
-                _slice_cache_key = _compute_slice_cache_key(workdir, cmd, all_inputs, slot, copies, safe_name)
+                _slice_cache_key = _compute_slice_cache_key(workdir, base_cmd, all_inputs, slot, copies, safe_name)
                 _cached_res = _get_cached_slice(_slice_cache_key)
                 if _cached_res is not None:
                     print(f"[SLICE_CACHE_HIT] key={_slice_cache_key} job={_cached_res.get('job_id')}", flush=True)
@@ -914,6 +959,9 @@ async def slice_model(
                             "bottom_shell_layers": bottom_shell_layers,
                             "brim_mode": brim_mode,
                             "brim_width": float(brim_width),
+                            "brim_object_gap": brim_object_gap,
+                            "first_layer_speed": first_layer_speed,
+                            "bed_temp": bed_temp,
                         },
                         items=recipe_items,
                         job_id=job_id,

@@ -291,7 +291,7 @@
         <div id="brimSubWrap" class="check-item brim-sub-row sub-option-row">
           <select id="brimMode" name="brim_mode"><option value="auto" selected data-i18n="brim_auto">Auto</option><option value="on" data-i18n="brim_manual">Ręczny</option></select>
           <input type="hidden" id="brimModeOff" name="brim_mode" value="off" disabled />
-          <span id="brimWidthWrap" class="brim-width-wrap"><input type="number" id="brimWidth" name="brim_width" value="5" min="1" max="30" step="0.5" /><span>mm</span></span>
+          <span id="brimWidthWrap" class="brim-width-wrap"><span class="brim-param-group"><input type="number" id="brimWidth" name="brim_width" value="5" min="1" max="30" step="0.5" /><span>mm</span></span><span class="brim-param-group"><span class="brim-gap-label" data-i18n="brim_gap_label">Odstęp</span><input type="number" id="brimGap" name="brim_object_gap" min="0" max="2" step="0.05" placeholder="0.1" /><span>mm</span></span></span>
         </div>
         <label class="check-item">
           <input type="checkbox" name="enable_support" value="true">
@@ -366,6 +366,16 @@
               </select>
               <small class="strength-help" data-i18n="strength_help_wall_gen">Sposób generowania ścieżek ścianek</small>
             </label>
+          <label class="strength-field">
+            <span data-i18n="strength_first_layer_speed">Prędkość 1. warstwy (mm/s)</span>
+            <input type="number" id="firstLayerSpeedInput" name="first_layer_speed" min="5" max="150" step="5" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_first_layer_speed">20–30 mm/s poprawia przyczepność drobnych detali</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_bed_temp">Temp. stołu (°C)</span>
+            <input type="number" id="bedTempInput" name="bed_temp" min="0" max="120" step="1" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_bed_temp">Nadpisuje temperaturę stołu z profilu filamentu</small>
+          </label>
           </div>
 
         <div class="infill-preview">

@@ -438,5 +438,10 @@
   "alert_filament_title": "Out of filament — waiting for reload",
   "alert_filament_desc": "Load new filament into the slot and click Resume.",
   "alert_printer_title": "Printer paused — attention required",
-  "support_build_plate_only": "On build plate only"
+  "support_build_plate_only": "On build plate only",
+  "brim_gap_label": "Gap",
+  "strength_first_layer_speed": "First layer speed (mm/s)",
+  "strength_help_first_layer_speed": "20–30 mm/s improves adhesion of small parts",
+  "strength_bed_temp": "Bed temp (°C)",
+  "strength_help_bed_temp": "Overrides bed temperature from filament profile"
 }

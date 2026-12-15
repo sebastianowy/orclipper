@@ -2321,6 +2321,8 @@ sliceForm.addEventListener('submit', async (e) => {
   const wgPrevSvg = document.getElementById('wallGenPreviewSvg');
   const wgPrevName = document.getElementById('wallGenPreviewName');
   const wgPrevDesc = document.getElementById('wallGenPreviewDesc');
+  const flsInp = document.getElementById('firstLayerSpeedInput');
+  const btInp = document.getElementById('bedTempInput');
   if (!lhInp || !wlInp || !tlInp || !blInp || !idInp || !ipSel || !badge || !details) return;
 
   const PATTERN_SVGS = {
@@ -2364,12 +2366,12 @@ sliceForm.addEventListener('submit', async (e) => {
     arachne: 'Zmienna szerokość ścieżek — dokładnie wypełnia cienkie ścianki, zaokrąglenia i detale bez mikroszczelin.',
   };
 
-  const allInputs = [lhInp, wlInp, tlInp, blInp, idInp, ipSel, ...(wgSel ? [wgSel] : [])];
+  const allInputs = [lhInp, wlInp, tlInp, blInp, idInp, ipSel, ...(wgSel ? [wgSel] : []), ...(flsInp ? [flsInp] : []), ...(btInp ? [btInp] : [])];
 
   function updateStrengthUI() {
     const tr = (k, fb, vars) => (window.t ? window.t(k, vars) : fb);
     const placeholderTxt = tr('strength_from_profile', 'Z profilu');
-    [lhInp, wlInp, tlInp, blInp, idInp].forEach((el) => { el.placeholder = placeholderTxt; });
+    [lhInp, wlInp, tlInp, blInp, idInp, flsInp, btInp].forEach((el) => { if (el) el.placeholder = placeholderTxt; });
 
     const lh = lhInp.value.trim();
     const wl = wlInp.value.trim();
@@ -2395,6 +2397,10 @@ sliceForm.addEventListener('submit', async (e) => {
       const wgTxt = wgSel.options[wgSel.selectedIndex]?.textContent || wg;
       parts.push(wgTxt);
     }
+    const fls = (flsInp?.value || '').trim();
+    if (fls) parts.push(`${fls} mm/s`);
+    const bt = (btInp?.value || '').trim();
+    if (bt) parts.push(`${bt}°C`);
 
     if (parts.length) {
       badge.textContent = parts.join(' · ');
@@ -2770,6 +2776,7 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
       setChk('#brimEnable', true);
       setVal('#brimMode', s.brim_mode || 'auto');
       if (s.brim_width) setVal('#brimWidth', s.brim_width);
+      setVal('#brimGap', s.brim_object_gap ?? '');
     }
     if (typeof window._syncBrimSubOpt === 'function') window._syncBrimSubOpt();
     setVal('#layerHeightInput', s.layer_height ?? '');
@@ -2779,6 +2786,8 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
     setVal('#bottomShellsInput', s.bottom_shell_layers ?? '');
     setVal('#infillDensityInput', s.infill_density ?? '');
     setVal('#infillPatternSelect', s.infill_pattern ?? '');
+    setVal('#firstLayerSpeedInput', s.first_layer_speed ?? '');
+    setVal('#bedTempInput', s.bed_temp ?? '');
 
     const rawItems = Array.isArray(proj.items) ? proj.items : [];
     const hydrated = [];
