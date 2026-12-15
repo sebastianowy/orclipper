@@ -443,5 +443,19 @@
   "strength_first_layer_speed": "Prędkość 1. warstwy (mm/s)",
   "strength_help_first_layer_speed": "20–30 mm/s poprawia przyczepność drobnych detali",
   "strength_bed_temp": "Temp. stołu (°C)",
-  "strength_help_bed_temp": "Nadpisuje temperaturę stołu z profilu filamentu"
+  "strength_help_bed_temp": "Nadpisuje temperaturę stołu z profilu filamentu",
+  "printer_exclude_objects": "🧩 Obiekty",
+  "eo_modal_title": "Obiekty na stole",
+  "eo_refresh": "Odśwież",
+  "eo_legend_active": "Aktywny",
+  "eo_legend_current": "Drukowany",
+  "eo_legend_excluded": "Wykluczony",
+  "eo_bed_front": "▲ PRZÓD STOŁU (Y=0) ▲",
+  "eo_hint_select": "Dotknij obiekt na mapie lub liście poniżej, aby go wykluczyć.",
+  "eo_confirm_btn": "Wyklucz obiekt",
+  "eo_already_excluded": "już wykluczony",
+  "eo_active_count": "Aktywne",
+  "eo_excluded_count": "Wykluczone",
+  "eo_loading": "Wczytywanie mapy obiektów...",
+  "eo_excluded_toast": "Wykluczono obiekt"
 }

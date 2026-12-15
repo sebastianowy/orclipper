@@ -89,6 +89,7 @@
       </div>
       <div class="p-job-actions">
         <button type="button" id="pProgress3dBtn" class="p-btn p-btn-job p-btn-3d" style="display:none;" data-i18n="printer_progress_3d">🧊 Podgląd 3D</button>
+        <button type="button" id="pExcludeObjBtn" class="p-btn p-btn-job p-btn-eo" style="display:none;" data-i18n="printer_exclude_objects">🧩 Obiekty</button>
         <button type="button" id="pPauseBtn" class="p-btn p-btn-job" style="display:none;" data-i18n="printer_pause">Pauza</button>
         <button type="button" id="pResumeBtn" class="p-btn p-btn-job p-btn-resume" style="display:none;" data-i18n="printer_resume">Wznów</button>
         <button type="button" id="pCancelBtn" class="p-btn p-btn-job p-btn-cancel" style="display:none;" data-i18n="printer_cancel">Anuluj</button>
@@ -520,6 +521,31 @@
       <div class="actions" style="margin-top:12px;">
         <button type="button" id="progress3dCloseBtn" class="btn-secondary" data-i18n="progress3d_close">Zamknij</button>
       </div>
+    </div>
+  </div>
+
+    <div id="excludeObjModal" class="modal-bg">
+    <div class="modal" style="max-width:520px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+        <h3 style="margin:0;" data-i18n="eo_modal_title">Obiekty na stole</h3>
+        <button type="button" id="eoRefreshBtn" class="btn-secondary" style="width:auto;margin:0;padding:6px 12px;font-size:12px;" data-i18n="eo_refresh">Odśwież</button>
+      </div>
+      <div id="eoSummary" class="modal-disk-summary"></div>
+      <div class="eo-legend">
+        <span><i class="eo-dot eo-dot-active"></i><span data-i18n="eo_legend_active">Aktywny</span></span>
+        <span><i class="eo-dot eo-dot-current"></i><span data-i18n="eo_legend_current">Drukowany</span></span>
+        <span><i class="eo-dot eo-dot-excluded"></i><span data-i18n="eo_legend_excluded">Wykluczony</span></span>
+      </div>
+      <div class="eo-map-wrap">
+        <svg id="eoBedSvg" class="eo-bed-svg" viewBox="0 0 270 270" preserveAspectRatio="xMidYMid meet"></svg>
+        <div class="eo-bed-front" data-i18n="eo_bed_front">▲ PRZÓD STOŁU (Y=0) ▲</div>
+      </div>
+      <div id="eoSelectionBox" class="eo-selection-box">
+        <span id="eoSelectedName" class="eo-selected-name" data-i18n="eo_hint_select">Dotknij obiekt na mapie lub liście poniżej, aby go wykluczyć.</span>
+        <button type="button" id="eoConfirmExcludeBtn" class="p-btn p-btn-cancel" style="display:none;width:auto;margin:0;padding:8px 14px;" data-i18n="eo_confirm_btn">Wyklucz obiekt</button>
+      </div>
+      <div id="eoObjList" class="eo-obj-list"></div>
+      <button type="button" id="eoCloseBtn" class="btn-secondary" style="margin-top:12px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
     </div>
   </div>
 

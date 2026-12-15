@@ -1359,3 +1359,119 @@ details.scad-params-box > summary > span:first-child {
 #brimSubWrap input#brimGap {
   width: 66px;
 }
+
+/* Exclude Object visual bed map */
+.eo-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 8px 0;
+  font-size: 12px;
+  color: #aeaeb2;
+}
+.eo-legend > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+}
+.eo-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 3px;
+}
+.eo-dot-active { background: #30d158; }
+.eo-dot-current { background: #0a84ff; }
+.eo-dot-excluded { background: #ff453a; }
+
+.eo-map-wrap {
+  background: #121215;
+  border: 1px solid #2c2c32;
+  border-radius: 12px;
+  padding: 10px 10px 6px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+.eo-bed-svg {
+  width: 100%;
+  max-height: 310px;
+  aspect-ratio: 1 / 1;
+  background: #18181c;
+  border: 1px solid #3a3a42;
+  border-radius: 8px;
+  display: block;
+}
+.eo-poly {
+  cursor: pointer;
+  transition: opacity 0.15s ease;
+}
+.eo-poly:hover {
+  opacity: 0.85;
+}
+.eo-bed-front {
+  margin-top: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #8e8e93;
+}
+.eo-selection-box {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 10px;
+  background: #1c1c21;
+  border: 1px solid #2e2e36;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  min-height: 44px;
+}
+.eo-selection-box.has-selection {
+  border-color: rgba(255, 214, 10, 0.5);
+  background: rgba(255, 214, 10, 0.08);
+}
+.eo-selected-name {
+  font-size: 12px;
+  color: #d1d1d6;
+  word-break: break-all;
+}
+.eo-selection-box.has-selection .eo-selected-name {
+  color: #ffd60a;
+  font-weight: 600;
+}
+.eo-obj-list {
+  margin-top: 10px;
+  max-height: 130px;
+  overflow-y: auto;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.eo-chip {
+  background: #242429;
+  color: #e5e5ea;
+  border: 1px solid #383840;
+  border-radius: 8px;
+  padding: 5px 9px;
+  font-size: 12px;
+  cursor: pointer;
+  width: auto;
+  margin: 0;
+}
+.eo-chip.is-current {
+  border-color: #0a84ff;
+  color: #64d2ff;
+}
+.eo-chip.is-excluded {
+  border-color: rgba(255, 69, 58, 0.45);
+  color: #ff8a80;
+  text-decoration: line-through;
+  opacity: 0.75;
+}
+.eo-chip.is-selected {
+  border-color: #ffd60a;
+  background: rgba(255, 214, 10, 0.16);
+  color: #ffd60a;
+}

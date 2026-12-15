@@ -443,5 +443,19 @@
   "strength_first_layer_speed": "First layer speed (mm/s)",
   "strength_help_first_layer_speed": "20–30 mm/s improves adhesion of small parts",
   "strength_bed_temp": "Bed temp (°C)",
-  "strength_help_bed_temp": "Overrides bed temperature from filament profile"
+  "strength_help_bed_temp": "Overrides bed temperature from filament profile",
+  "printer_exclude_objects": "🧩 Objects",
+  "eo_modal_title": "Build plate objects",
+  "eo_refresh": "Refresh",
+  "eo_legend_active": "Active",
+  "eo_legend_current": "Printing",
+  "eo_legend_excluded": "Excluded",
+  "eo_bed_front": "▲ FRONT OF BED (Y=0) ▲",
+  "eo_hint_select": "Tap an object on the map or list below to exclude it.",
+  "eo_confirm_btn": "Exclude object",
+  "eo_already_excluded": "already excluded",
+  "eo_active_count": "Active",
+  "eo_excluded_count": "Excluded",
+  "eo_loading": "Loading object map...",
+  "eo_excluded_toast": "Excluded object"
 }

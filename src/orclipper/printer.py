@@ -617,7 +617,7 @@ def api_printer_status():
         return JSONResponse({"enabled": False}, status_code=200)
     try:
         chamber_obj = _detect_chamber_object()
-        q = "print_stats&display_status&extruder&heater_bed&gcode_move&filament_switch_sensor%20filament_switch_sensor&box_extras"
+        q = "print_stats&display_status&extruder&heater_bed&gcode_move&filament_switch_sensor%20filament_switch_sensor&box_extras&exclude_object"
         if chamber_obj:
             q += f"&{chamber_obj}"
         r = requests.get(f"{MOONRAKER_URL}/printer/objects/query?{q}", timeout=3)
@@ -679,9 +679,15 @@ def api_printer_status():
             if pause_reason is None and printer_alert:
                 pause_reason = "alert"
 
+        eo = st.get("exclude_object") or {}
+        eo_objects = eo.get("objects") if isinstance(eo.get("objects"), list) else []
+        eo_excluded = eo.get("excluded_objects") if isinstance(eo.get("excluded_objects"), list) else []
+
         return {
             "enabled": True,
             "state": cur_state,
+            "exclude_objects_count": len(eo_objects),
+            "excluded_objects_count": len(eo_excluded),
             "pending_action": _get_pending_ctrl(cur_state),
             "filament_detected": filament_detected,
             "pause_reason": pause_reason,
@@ -706,6 +712,59 @@ def api_printer_status():
         }
     except Exception as e:
         return JSONResponse({"enabled": True, "state": "offline", "detail": str(e)}, status_code=200)
+
+
+@router.get("/api/printer/exclude-objects")
+def api_printer_exclude_objects():
+    if not MOONRAKER_URL:
+        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    try:
+        r = requests.get(f"{MOONRAKER_URL}/printer/objects/query?exclude_object&toolhead", timeout=3)
+        r.raise_for_status()
+        st = r.json().get("result", {}).get("status", {}) or {}
+        eo = st.get("exclude_object") or {}
+        th = st.get("toolhead") or {}
+        return {
+            "status": "ok",
+            "objects": eo.get("objects") if isinstance(eo.get("objects"), list) else [],
+            "excluded_objects": eo.get("excluded_objects") if isinstance(eo.get("excluded_objects"), list) else [],
+            "current_object": eo.get("current_object") or None,
+            "axis_minimum": th.get("axis_minimum") or [0, 0],
+            "axis_maximum": th.get("axis_maximum") or [270, 270],
+        }
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
+
+
+@router.post("/api/printer/exclude-object")
+def api_printer_exclude_object(payload: dict):
+    if not MOONRAKER_URL:
+        return JSONResponse({"status": "moonraker_not_configured"}, status_code=400)
+    name = str((payload or {}).get("name") or "").strip()
+    if not name or "\n" in name or "\r" in name or '"' in name:
+        return JSONResponse({"status": "invalid_name"}, status_code=400)
+    try:
+        qr = requests.get(f"{MOONRAKER_URL}/printer/objects/query?exclude_object", timeout=3)
+        qr.raise_for_status()
+        eo = (qr.json().get("result", {}).get("status", {}) or {}).get("exclude_object") or {}
+        valid_names = {
+            str(obj.get("name"))
+            for obj in (eo.get("objects") or [])
+            if isinstance(obj, dict) and obj.get("name")
+        }
+        if valid_names and name not in valid_names:
+            return JSONResponse({"status": "unknown_object", "name": name}, status_code=404)
+
+        cmd = f'EXCLUDE_OBJECT NAME="{name}"' if " " in name else f"EXCLUDE_OBJECT NAME={name}"
+        sr = requests.post(
+            f"{MOONRAKER_URL}/printer/gcode/script",
+            json={"script": cmd},
+            timeout=10,
+        )
+        sr.raise_for_status()
+        return {"status": "ok", "excluded": name}
+    except Exception as e:
+        return JSONResponse({"status": "error", "detail": str(e)}, status_code=502)
 
 
 @router.post("/api/printer/control/{action}")
