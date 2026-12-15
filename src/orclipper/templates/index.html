@@ -358,7 +358,7 @@
             </select>
             <small class="strength-help" data-i18n="strength_help_pattern">Geometria kratownicy w środku modelu</small>
           </label>
-            <label class="strength-field">
+            <label class="strength-field strength-field-wide">
               <span data-i18n="label_wall_generator">Generator ścianek</span>
               <select id="wallGeneratorSelect" name="wall_generator">
                 <option value="" data-i18n="opt_wall_gen_profile">Z profilu</option>
@@ -367,54 +367,6 @@
               </select>
               <small class="strength-help" data-i18n="strength_help_wall_gen">Sposób generowania ścieżek ścianek</small>
             </label>
-          <label class="strength-field">
-            <span data-i18n="strength_first_layer_speed">Prędkość 1. warstwy (mm/s)</span>
-            <input type="number" id="firstLayerSpeedInput" name="first_layer_speed" min="5" max="150" step="5" placeholder="Z profilu">
-            <small class="strength-help" data-i18n="strength_help_first_layer_speed">20–30 mm/s poprawia przyczepność drobnych detali</small>
-          </label>
-          <label class="strength-field">
-            <span data-i18n="strength_bed_temp">Temp. stołu (°C)</span>
-            <input type="number" id="bedTempInput" name="bed_temp" min="0" max="120" step="1" placeholder="Z profilu">
-            <small class="strength-help" data-i18n="strength_help_bed_temp">Nadpisuje temperaturę stołu z profilu filamentu</small>
-          </label>
-          <label class="strength-field">
-            <span data-i18n="strength_z_hop">Z-hop (mm)</span>
-            <input type="number" id="zHopInput" name="z_hop" min="0" max="5" step="0.1" placeholder="Z profilu">
-            <small class="strength-help" data-i18n="strength_help_z_hop">Podnoszenie dyszy przy przejazdach (np. 0.4 mm)</small>
-          </label>
-          <label class="strength-field">
-            <span data-i18n="strength_z_hop_type">Typ Z-hop</span>
-            <select id="zHopTypeSelect" name="z_hop_type">
-              <option value="" data-i18n="strength_from_profile">Z profilu</option>
-              <option value="Spiral Lift">Spiral</option>
-              <option value="Slope Lift">Slope</option>
-              <option value="Normal Lift">Normal</option>
-              <option value="Auto Lift">Auto</option>
-            </select>
-            <small class="strength-help" data-i18n="strength_help_z_hop_type">Spiral lub Slope ogranicza nitkowanie PETG</small>
-          </label>
-          <label class="strength-field">
-            <span data-i18n="strength_no_cooling_layers">Bez nadmuchu (warstwy)</span>
-            <input type="number" id="noCoolingLayersInput" name="no_cooling_first_layers" min="0" max="10" step="1" placeholder="Z profilu">
-            <small class="strength-help" data-i18n="strength_help_no_cooling_layers">0% wentylatora przez pierwsze N warstw (np. 2–3 dla PETG)</small>
-          </label>
-          <label class="strength-field">
-            <span data-i18n="strength_travel_speed">Prędkość przejazdów (mm/s)</span>
-            <input type="number" id="travelSpeedInput" name="travel_speed" min="20" max="1000" step="10" placeholder="Z profilu">
-            <small class="strength-help" data-i18n="strength_help_travel_speed">Wolniejsze przejazdy zmniejszają ryzyko strącenia detali</small>
-          </label>
-          <label class="strength-field">
-            <span data-i18n="strength_travel_accel">Akceleracja przejazdów (mm/s²)</span>
-            <input type="number" id="travelAccelInput" name="travel_acceleration" min="100" max="50000" step="500" placeholder="Z profilu">
-            <small class="strength-help" data-i18n="strength_help_travel_accel">Niższa akceleracja łagodzi szarpnięcia między elementami</small>
-          </label>
-          <label class="strength-field strength-field-check">
-            <span class="strength-check-row">
-              <input type="checkbox" id="disableReduceInfillRetractInput" name="disable_reduce_infill_retraction" value="true">
-              <span data-i18n="strength_force_infill_retract">Wymuś retrakcję nad wypełnieniem</span>
-            </span>
-            <small class="strength-help" data-i18n="strength_help_force_infill_retract">Wyłącza Reduce infill retraction — zmniejsza haczenie dyszy o ścieżki</small>
-          </label>
           </div>
 
         <div class="infill-preview">
@@ -438,6 +390,74 @@
           <button type="button" class="strength-chip" data-lh="0.12" data-wl="" data-tl="5" data-bl="4" data-id="" data-ip="" data-i18n="strength_preset_detail">Detal (0.12 mm)</button>
           <button type="button" class="strength-chip" data-lh="" data-wl="4" data-tl="5" data-bl="4" data-id="35" data-ip="gyroid" data-i18n="strength_preset_strong">Mocny (4 / 35% Gyroid)</button>
           <button type="button" class="strength-chip" data-lh="" data-wl="5" data-tl="6" data-bl="5" data-id="40" data-ip="gyroid" data-i18n="strength_preset_heavy">Pancerny (5 / 40% Gyroid)</button>
+        </div>
+      </details>
+
+      <details id="adhesionDetails" class="strength-box">
+        <summary>
+          <span data-i18n="adhesion_title">Pierwsza warstwa i chłodzenie</span>
+          <span id="adhesionBadge" class="strength-badge" data-i18n="strength_from_profile">Z profilu</span>
+        </summary>
+
+        <div class="strength-grid">
+          <label class="strength-field">
+            <span data-i18n="strength_first_layer_speed">Prędkość 1. warstwy (mm/s)</span>
+            <input type="number" id="firstLayerSpeedInput" name="first_layer_speed" min="5" max="150" step="5" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_first_layer_speed">20–30 mm/s poprawia przyczepność drobnych detali</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_bed_temp">Temp. stołu (°C)</span>
+            <input type="number" id="bedTempInput" name="bed_temp" min="0" max="120" step="1" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_bed_temp">Nadpisuje temperaturę stołu z profilu filamentu</small>
+          </label>
+          <label class="strength-field strength-field-wide">
+            <span data-i18n="strength_no_cooling_layers">Bez nadmuchu (warstwy)</span>
+            <input type="number" id="noCoolingLayersInput" name="no_cooling_first_layers" min="0" max="10" step="1" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_no_cooling_layers">0% wentylatora przez pierwsze N warstw (np. 2–3 dla PETG)</small>
+          </label>
+        </div>
+      </details>
+
+      <details id="travelDetails" class="strength-box">
+        <summary>
+          <span data-i18n="travel_title">Przejazdy i Z-hop</span>
+          <span id="travelBadge" class="strength-badge" data-i18n="strength_from_profile">Z profilu</span>
+        </summary>
+
+        <div class="strength-grid">
+          <label class="strength-field">
+            <span data-i18n="strength_z_hop">Z-hop (mm)</span>
+            <input type="number" id="zHopInput" name="z_hop" min="0" max="5" step="0.1" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_z_hop">Podnoszenie dyszy przy przejazdach (np. 0.4 mm)</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_z_hop_type">Typ Z-hop</span>
+            <select id="zHopTypeSelect" name="z_hop_type">
+              <option value="" data-i18n="strength_from_profile">Z profilu</option>
+              <option value="Spiral Lift">Spiral</option>
+              <option value="Slope Lift">Slope</option>
+              <option value="Normal Lift">Normal</option>
+              <option value="Auto Lift">Auto</option>
+            </select>
+            <small class="strength-help" data-i18n="strength_help_z_hop_type">Spiral lub Slope ogranicza nitkowanie PETG</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_travel_speed">Prędkość przejazdów (mm/s)</span>
+            <input type="number" id="travelSpeedInput" name="travel_speed" min="20" max="1000" step="10" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_travel_speed">Wolniejsze przejazdy zmniejszają ryzyko strącenia detali</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_travel_accel">Akceleracja przejazdów (mm/s²)</span>
+            <input type="number" id="travelAccelInput" name="travel_acceleration" min="100" max="50000" step="500" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_travel_accel">Niższa akceleracja łagodzi szarpnięcia między elementami</small>
+          </label>
+          <label class="strength-field strength-field-check">
+            <span class="strength-check-row">
+              <input type="checkbox" id="disableReduceInfillRetractInput" name="disable_reduce_infill_retraction" value="true">
+              <span data-i18n="strength_force_infill_retract">Wymuś retrakcję nad wypełnieniem</span>
+            </span>
+            <small class="strength-help" data-i18n="strength_help_force_infill_retract">Wyłącza Reduce infill retraction — zmniejsza haczenie dyszy o ścieżki</small>
+          </label>
         </div>
       </details>
 

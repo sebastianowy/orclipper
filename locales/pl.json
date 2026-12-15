@@ -469,5 +469,7 @@
   "strength_travel_accel": "Akceleracja przejazdów (mm/s²)",
   "strength_help_travel_accel": "Niższa akceleracja łagodzi szarpnięcia między elementami",
   "strength_force_infill_retract": "Wymuś retrakcję nad wypełnieniem",
-  "strength_help_force_infill_retract": "Wyłącza Reduce infill retraction — zmniejsza haczenie dyszy o ścieżki"
+  "strength_help_force_infill_retract": "Wyłącza Reduce infill retraction — zmniejsza haczenie dyszy o ścieżki",
+  "adhesion_title": "Pierwsza warstwa i chłodzenie",
+  "travel_title": "Przejazdy i Z-hop"
 }

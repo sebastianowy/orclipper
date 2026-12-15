@@ -469,5 +469,7 @@
   "strength_travel_accel": "Travel acceleration (mm/s²)",
   "strength_help_travel_accel": "Lower acceleration softens jerks between parts",
   "strength_force_infill_retract": "Force retraction over infill",
-  "strength_help_force_infill_retract": "Disables Reduce infill retraction — prevents nozzle scraping"
+  "strength_help_force_infill_retract": "Disables Reduce infill retraction — prevents nozzle scraping",
+  "adhesion_title": "First layer & cooling",
+  "travel_title": "Travel & Z-hop"
 }

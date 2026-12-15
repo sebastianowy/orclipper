@@ -2313,6 +2313,8 @@ sliceForm.addEventListener('submit', async (e) => {
   const idInp = document.getElementById('infillDensityInput');
   const ipSel = document.getElementById('infillPatternSelect');
   const badge = document.getElementById('strengthBadge');
+  const adhesionBadge = document.getElementById('adhesionBadge');
+  const travelBadge = document.getElementById('travelBadge');
   const details = document.getElementById('strengthDetails');
   const prevSvg = document.getElementById('infillPreviewSvg');
   const prevName = document.getElementById('infillPreviewName');
@@ -2403,29 +2405,39 @@ sliceForm.addEventListener('submit', async (e) => {
       const wgTxt = wgSel.options[wgSel.selectedIndex]?.textContent || wg;
       parts.push(wgTxt);
     }
-    const fls = (flsInp?.value || '').trim();
-    if (fls) parts.push(`${fls} mm/s`);
-    const bt = (btInp?.value || '').trim();
-    if (bt) parts.push(`${bt}°C`);
-    const zh = (zhInp?.value || '').trim();
-    if (zh) parts.push(`Z-hop ${zh} mm`);
-    const zht = (zhtSel?.value || '').trim();
-    if (zht) parts.push(zht.replace(' Lift', ''));
-    const nc = (ncInp?.value || '').trim();
-    if (nc) parts.push(`0% fan ${nc}w`);
-    const ts = (tsInp?.value || '').trim();
-    if (ts) parts.push(`T:${ts}`);
-    const ta = (taInp?.value || '').trim();
-    if (ta) parts.push(`A:${ta}`);
-    if (frChk?.checked) parts.push('Retr.');
+    const setBadge = (el, items) => {
+      if (!el) return;
+      if (items.length) {
+        el.textContent = items.join(' · ');
+        el.classList.add('active');
+      } else {
+        el.textContent = placeholderTxt;
+        el.classList.remove('active');
+      }
+    };
 
-    if (parts.length) {
-      badge.textContent = parts.join(' · ');
-      badge.classList.add('active');
-    } else {
-      badge.textContent = placeholderTxt;
-      badge.classList.remove('active');
-    }
+    const adhesionParts = [];
+    const fls = (flsInp?.value || '').trim();
+    if (fls) adhesionParts.push(`${fls} mm/s`);
+    const bt = (btInp?.value || '').trim();
+    if (bt) adhesionParts.push(`${bt}°C`);
+    const nc = (ncInp?.value || '').trim();
+    if (nc) adhesionParts.push(`0% fan ${nc}w`);
+
+    const travelParts = [];
+    const zh = (zhInp?.value || '').trim();
+    if (zh) travelParts.push(`Z-hop ${zh} mm`);
+    const zht = (zhtSel?.value || '').trim();
+    if (zht) travelParts.push(zht.replace(' Lift', ''));
+    const ts = (tsInp?.value || '').trim();
+    if (ts) travelParts.push(`T:${ts}`);
+    const ta = (taInp?.value || '').trim();
+    if (ta) travelParts.push(`A:${ta}`);
+    if (frChk?.checked) travelParts.push('Retr.');
+
+    setBadge(badge, parts);
+    setBadge(adhesionBadge, adhesionParts);
+    setBadge(travelBadge, travelParts);
 
     if (prevSvg) prevSvg.innerHTML = PATTERN_SVGS[ip] || PATTERN_SVGS[''];
     if (prevName) {
