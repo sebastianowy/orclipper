@@ -520,8 +520,10 @@ async def slice_model(
     rot_y: int = Form(0),
     rot_z: int = Form(0),
     enable_support: bool = Form(False),
+    support_on_build_plate_only: bool = Form(False),
     variable_layer_height: bool = Form(False),
     wall_loops: str = Form(""),
+    wall_generator: str = Form(""),
     infill_density: str = Form(""),
     infill_pattern: str = Form(""),
     layer_height: str = Form(""),
@@ -529,6 +531,15 @@ async def slice_model(
     bottom_shell_layers: str = Form(""),
     brim_mode: str = Form("auto"),
     brim_width: float = Form(5.0),
+    brim_object_gap: str = Form(""),
+    first_layer_speed: str = Form(""),
+    bed_temp: str = Form(""),
+    z_hop: str = Form(""),
+    z_hop_type: str = Form(""),
+    no_cooling_first_layers: str = Form(""),
+    travel_speed: str = Form(""),
+    travel_acceleration: str = Form(""),
+    disable_reduce_infill_retraction: bool = Form(False),
     files: list[UploadFile] = File(default=[]),
     items_meta: str = Form(""),
     async_mode: bool = Form(False),
@@ -723,9 +734,18 @@ async def slice_model(
                 proc_cfg["enable_support"] = "1" if enable_support else "0"
                 if enable_support:
                     proc_cfg["support_type"] = "tree(auto)"
+                    proc_cfg["support_on_build_plate_only"] = "1" if support_on_build_plate_only else "0"
                 if brim_mode == "on":
                     proc_cfg["brim_type"] = "outer_only"
                     proc_cfg["brim_width"] = str(max(1.0, min(float(brim_width), 30.0)))
+                    _bg_raw = (brim_object_gap or "").strip().replace(",", ".")
+                    if _bg_raw:
+                        try:
+                            _bg_val = float(_bg_raw)
+                            if 0.0 <= _bg_val <= 2.0:
+                                proc_cfg["brim_object_gap"] = f"{_bg_val:.2f}".rstrip("0").rstrip(".")
+                        except ValueError:
+                            pass
                 elif brim_mode == "off":
                     proc_cfg["brim_type"] = "no_brim"
                 else:
@@ -737,12 +757,33 @@ async def slice_model(
                     or "Textured PEI Plate"
                 )
                 m_cfg["support_multi_bed_types"] = "1"
+                _zh_s = ""
+                _zh_raw = (z_hop or "").strip().replace(",", ".")
+                if _zh_raw:
+                    try:
+                        _zh_val = float(_zh_raw)
+                        if 0.0 <= _zh_val <= 5.0:
+                            _zh_s = f"{_zh_val:.2f}".rstrip("0").rstrip(".")
+                    except ValueError:
+                        pass
+                _zht_val = (z_hop_type or "").strip()
+                if _zht_val not in {"Auto Lift", "Normal Lift", "Slope Lift", "Spiral Lift"}:
+                    _zht_val = ""
+                if _zh_s:
+                    _cur_zh = m_cfg.get("z_hop")
+                    m_cfg["z_hop"] = [_zh_s] * max(1, len(_cur_zh)) if isinstance(_cur_zh, list) else [_zh_s]
+                if _zht_val:
+                    _cur_zht = m_cfg.get("z_hop_types")
+                    m_cfg["z_hop_types"] = [_zht_val] * max(1, len(_cur_zht)) if isinstance(_cur_zht, list) else [_zht_val]
                 eff_machine_path = os.path.join(workdir, "machine_override.json")
                 pathlib.Path(eff_machine_path).write_text(json.dumps(m_cfg), encoding="utf-8")
 
                 _wl = (wall_loops or "").strip()
                 if _wl.isdigit():
                     proc_cfg["wall_loops"] = str(max(1, min(20, int(_wl))))
+                _wg = (wall_generator or "").strip().lower()
+                if _wg in ("classic", "arachne"):
+                    proc_cfg["wall_generator"] = _wg
                 _ipat = (infill_pattern or "").strip().lower()
                 if _ipat in {"gyroid", "grid", "cubic", "adaptivecubic", "crosshatch", "rectilinear", "alignedrectilinear", "triangles", "3dhoneycomb", "lightning"}:
                     proc_cfg["sparse_infill_pattern"] = _ipat
@@ -770,15 +811,87 @@ async def slice_model(
                 if _bl.isdigit():
                     proc_cfg["bottom_shell_layers"] = str(max(0, min(50, int(_bl))))
                     proc_cfg["bottom_shell_thickness"] = "0"
+                _fls_raw = (first_layer_speed or "").strip().replace(",", ".")
+                if _fls_raw:
+                    try:
+                        _fls_val = float(_fls_raw)
+                        if 5.0 <= _fls_val <= 150.0:
+                            _fls_str = f"{_fls_val:.1f}".rstrip("0").rstrip(".")
+                            proc_cfg["initial_layer_speed"] = _fls_str
+                            proc_cfg["initial_layer_infill_speed"] = _fls_str
+                    except ValueError:
+                        pass
+                _ts_raw = (travel_speed or "").strip().replace(",", ".")
+                if _ts_raw:
+                    try:
+                        _ts_val = float(_ts_raw)
+                        if 20.0 <= _ts_val <= 1000.0:
+                            proc_cfg["travel_speed"] = f"{_ts_val:.1f}".rstrip("0").rstrip(".")
+                    except ValueError:
+                        pass
+                _ta_raw = (travel_acceleration or "").strip()
+                if _ta_raw.isdigit():
+                    _ta_val = int(_ta_raw)
+                    if 100 <= _ta_val <= 50000:
+                        proc_cfg["travel_acceleration"] = str(_ta_val)
+                if disable_reduce_infill_retraction:
+                    proc_cfg["reduce_infill_retraction"] = "0"
                 if variable_layer_height and not _lh_set and "layer_height" in proc_cfg:
                     proc_cfg.setdefault("adaptive_layer_height", "1")
                 proc_cfg.setdefault("curr_bed_type", bed_type)
                 eff_proc_path = os.path.join(workdir, "process_override.json")
                 pathlib.Path(eff_proc_path).write_text(json.dumps(proc_cfg), encoding="utf-8")
+                eff_fil_path = str(fil_path)
+                _bt_val = None
+                _bt_raw = (bed_temp or "").strip().replace(",", ".")
+                if _bt_raw:
+                    try:
+                        _tmp_bt = int(round(float(_bt_raw)))
+                        if 0 <= _tmp_bt <= 120:
+                            _bt_val = _tmp_bt
+                    except ValueError:
+                        pass
+                _nc_val = None
+                _nc_raw = (no_cooling_first_layers or "").strip()
+                if _nc_raw.isdigit():
+                    _tmp_nc = int(_nc_raw)
+                    if 0 <= _tmp_nc <= 10:
+                        _nc_val = _tmp_nc
+                if _bt_val is not None or _nc_val is not None or _zh_s or _zht_val:
+                    try:
+                        fil_cfg = json.loads(pathlib.Path(fil_path).read_text(encoding="utf-8"))
+                        if _bt_val is not None:
+                            _bt_s = str(_bt_val)
+                            _bed_keys = [
+                                "textured_plate_temp", "textured_plate_temp_initial_layer",
+                                "hot_plate_temp", "hot_plate_temp_initial_layer",
+                                "cool_plate_temp", "cool_plate_temp_initial_layer",
+                                "eng_plate_temp", "eng_plate_temp_initial_layer",
+                            ]
+                            for _bk in ("supertack_plate_temp", "supertack_plate_temp_initial_layer"):
+                                if _bk in fil_cfg:
+                                    _bed_keys.append(_bk)
+                            for _bk in _bed_keys:
+                                _cur = fil_cfg.get(_bk)
+                                fil_cfg[_bk] = [_bt_s] * max(1, len(_cur)) if isinstance(_cur, list) else [_bt_s]
+                        if _nc_val is not None:
+                            _nc_s = str(_nc_val)
+                            _cur_nc = fil_cfg.get("close_fan_the_first_x_layers")
+                            fil_cfg["close_fan_the_first_x_layers"] = [_nc_s] * max(1, len(_cur_nc)) if isinstance(_cur_nc, list) else [_nc_s]
+                        if _zh_s:
+                            _cur_fzh = fil_cfg.get("filament_z_hop")
+                            fil_cfg["filament_z_hop"] = [_zh_s] * max(1, len(_cur_fzh)) if isinstance(_cur_fzh, list) else [_zh_s]
+                        if _zht_val:
+                            _cur_fzht = fil_cfg.get("filament_z_hop_types")
+                            fil_cfg["filament_z_hop_types"] = [_zht_val] * max(1, len(_cur_fzht)) if isinstance(_cur_fzht, list) else [_zht_val]
+                        eff_fil_path = os.path.join(workdir, "filament_override.json")
+                        pathlib.Path(eff_fil_path).write_text(json.dumps(fil_cfg), encoding="utf-8")
+                    except Exception:
+                        pass
                 base_cmd = cmd + [
                     "--slice", "0",
                     "--load-settings", f"{eff_machine_path};{eff_proc_path}",
-                    "--load-filaments", str(fil_path),
+                    "--load-filaments", eff_fil_path,
                 ]
 
                 def _run_orca(inp_list, target_dir):
@@ -786,7 +899,7 @@ async def slice_model(
                     run_cmd = base_cmd + ["--outputdir", target_dir] + inp_list
                     return _exec_orca_streaming(run_cmd, task_id=task_id, capture_output=True, text=True, cwd=(ORCA_CONFIG_DIR if (os.path.isdir(ORCA_CONFIG_DIR) and os.access(ORCA_CONFIG_DIR, os.R_OK | os.X_OK)) else workdir)), run_cmd
 
-                _slice_cache_key = _compute_slice_cache_key(workdir, cmd, all_inputs, slot, copies, safe_name)
+                _slice_cache_key = _compute_slice_cache_key(workdir, base_cmd, all_inputs, slot, copies, safe_name)
                 _cached_res = _get_cached_slice(_slice_cache_key)
                 if _cached_res is not None:
                     print(f"[SLICE_CACHE_HIT] key={_slice_cache_key} job={_cached_res.get('job_id')}", flush=True)
@@ -897,8 +1010,10 @@ async def slice_model(
                             "auto_orient": bool(auto_orient),
                             "auto_arrange": bool(auto_arrange),
                             "enable_support": bool(enable_support),
+                            "support_on_build_plate_only": bool(support_on_build_plate_only),
                             "variable_layer_height": bool(variable_layer_height),
                             "wall_loops": wall_loops,
+                            "wall_generator": wall_generator,
                             "infill_density": infill_density,
                             "infill_pattern": infill_pattern,
                             "layer_height": layer_height,
@@ -906,6 +1021,15 @@ async def slice_model(
                             "bottom_shell_layers": bottom_shell_layers,
                             "brim_mode": brim_mode,
                             "brim_width": float(brim_width),
+                            "brim_object_gap": brim_object_gap,
+                            "first_layer_speed": first_layer_speed,
+                            "bed_temp": bed_temp,
+                            "z_hop": z_hop,
+                            "z_hop_type": z_hop_type,
+                            "no_cooling_first_layers": no_cooling_first_layers,
+                            "travel_speed": travel_speed,
+                            "travel_acceleration": travel_acceleration,
+                            "disable_reduce_infill_retraction": bool(disable_reduce_infill_retraction),
                         },
                         items=recipe_items,
                         job_id=job_id,

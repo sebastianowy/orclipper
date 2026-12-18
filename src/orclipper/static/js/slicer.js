@@ -2082,7 +2082,7 @@ previewScadBtn.addEventListener('click', async () => {
       document.querySelectorAll('.help-tip.open').forEach(el => el.classList.remove('open'));
       if (!wasOpen) tip.classList.add('open');
     });
-    if (name === 'brim_mode') field.before(tip);
+    if (name === 'brim_mode') { const bl = document.querySelector('label[for="brimEnable"]'); if (bl) bl.appendChild(tip); else field.before(tip); }
     else host.appendChild(tip);
   }
   document.addEventListener('click', () => {
@@ -2091,17 +2091,19 @@ previewScadBtn.addEventListener('click', async () => {
 })();
 
 const brimEnableEl = document.getElementById('brimEnable');
+const brimSubWrap = document.getElementById('brimSubWrap');
 const brimModeEl = document.getElementById('brimMode');
 const brimModeOffEl = document.getElementById('brimModeOff');
 const brimWidthWrap = document.getElementById('brimWidthWrap');
 if (brimEnableEl && brimModeEl && brimModeOffEl && brimWidthWrap) {
   const syncBrim = () => {
     const on = brimEnableEl.checked;
-    brimModeEl.style.display = on ? '' : 'none';
+    if (brimSubWrap) brimSubWrap.style.display = on ? 'flex' : 'none';
     brimModeEl.disabled = !on;
     brimModeOffEl.disabled = on;
     brimWidthWrap.style.display = (on && brimModeEl.value === 'on') ? 'inline-flex' : 'none';
   };
+  window._syncBrimSubOpt = syncBrim;
   brimEnableEl.addEventListener('change', syncBrim);
   brimModeEl.addEventListener('change', syncBrim);
   syncBrim();
@@ -2248,6 +2250,8 @@ sliceForm.addEventListener('submit', async (e) => {
     const _ip = document.getElementById('infillPatternSelect')?.value?.trim() || '';
     if (_lh) fd.set('layer_height', _lh); else fd.delete('layer_height');
     if (_wl) fd.set('wall_loops', _wl); else fd.delete('wall_loops');
+    const _wg = (document.getElementById('wallGeneratorSelect')?.value || '').trim();
+    if (_wg) fd.set('wall_generator', _wg); else fd.delete('wall_generator');
     if (_tl) fd.set('top_shell_layers', _tl); else fd.delete('top_shell_layers');
     if (_bl) fd.set('bottom_shell_layers', _bl); else fd.delete('bottom_shell_layers');
     if (_id) fd.set('infill_density', _id); else fd.delete('infill_density');
@@ -2309,10 +2313,24 @@ sliceForm.addEventListener('submit', async (e) => {
   const idInp = document.getElementById('infillDensityInput');
   const ipSel = document.getElementById('infillPatternSelect');
   const badge = document.getElementById('strengthBadge');
+  const adhesionBadge = document.getElementById('adhesionBadge');
+  const travelBadge = document.getElementById('travelBadge');
   const details = document.getElementById('strengthDetails');
   const prevSvg = document.getElementById('infillPreviewSvg');
   const prevName = document.getElementById('infillPreviewName');
   const prevDesc = document.getElementById('infillPreviewDesc');
+  const wgSel = document.getElementById('wallGeneratorSelect');
+  const wgPrevSvg = document.getElementById('wallGenPreviewSvg');
+  const wgPrevName = document.getElementById('wallGenPreviewName');
+  const wgPrevDesc = document.getElementById('wallGenPreviewDesc');
+  const flsInp = document.getElementById('firstLayerSpeedInput');
+  const btInp = document.getElementById('bedTempInput');
+  const zhInp = document.getElementById('zHopInput');
+  const zhtSel = document.getElementById('zHopTypeSelect');
+  const ncInp = document.getElementById('noCoolingLayersInput');
+  const tsInp = document.getElementById('travelSpeedInput');
+  const taInp = document.getElementById('travelAccelInput');
+  const frChk = document.getElementById('disableReduceInfillRetractInput');
   if (!lhInp || !wlInp || !tlInp || !blInp || !idInp || !ipSel || !badge || !details) return;
 
   const PATTERN_SVGS = {
@@ -2344,12 +2362,24 @@ sliceForm.addEventListener('submit', async (e) => {
   };
 
   const chips = details.querySelectorAll('.strength-chip');
-  const allInputs = [lhInp, wlInp, tlInp, blInp, idInp, ipSel];
+  const WALL_GEN_SVGS = {
+    '': '<svg viewBox="0 0 64 64"><rect x="10" y="10" width="44" height="44" rx="6" fill="none" stroke="#52525b" stroke-dasharray="5 4" stroke-width="2"/><path d="M20 26 H44 M20 38 H36" fill="none" stroke="#8e8e93" stroke-width="2.4" stroke-linecap="round"/></svg>',
+    classic: '<svg viewBox="0 0 64 64"><path d="M8 54 L32 10 L56 54" fill="none" stroke="#7cc4ff" stroke-width="4" stroke-linejoin="round"/><path d="M18 54 L32 28 L46 54" fill="none" stroke="#38bdf8" stroke-width="4" stroke-linejoin="round"/><circle cx="32" cy="19" r="2.2" fill="#f87171"/></svg>',
+    arachne: '<svg viewBox="0 0 64 64"><path d="M8 54 L32 10 L56 54" fill="none" stroke="#7cc4ff" stroke-width="4" stroke-linejoin="round"/><path d="M18 54 L32 26 L46 54" fill="none" stroke="#38bdf8" stroke-width="5.2" stroke-linejoin="round"/><path d="M27 54 L32 38 L37 54" fill="none" stroke="#7cc4ff" stroke-width="3.2" stroke-linecap="round" stroke-linejoin="round"/></svg>',
+  };
+
+  const WALL_GEN_FALLBACK_DESC = {
+    '': 'Używa generatora ścianek zapisanego w wybranym profilu procesu.',
+    classic: 'Stała szerokość linii — przewidywalne wymiary, ale w cienkich miejscach i narożnikach może zostawiać mikroszczeliny.',
+    arachne: 'Zmienna szerokość ścieżek — dokładnie wypełnia cienkie ścianki, zaokrąglenia i detale bez mikroszczelin.',
+  };
+
+  const allInputs = [lhInp, wlInp, tlInp, blInp, idInp, ipSel, wgSel, flsInp, btInp, zhInp, zhtSel, ncInp, tsInp, taInp, frChk].filter(Boolean);
 
   function updateStrengthUI() {
     const tr = (k, fb, vars) => (window.t ? window.t(k, vars) : fb);
     const placeholderTxt = tr('strength_from_profile', 'Z profilu');
-    [lhInp, wlInp, tlInp, blInp, idInp].forEach((el) => { el.placeholder = placeholderTxt; });
+    [lhInp, wlInp, tlInp, blInp, idInp, flsInp, btInp, zhInp, ncInp, tsInp, taInp].forEach((el) => { if (el) el.placeholder = placeholderTxt; });
 
     const lh = lhInp.value.trim();
     const wl = wlInp.value.trim();
@@ -2370,14 +2400,44 @@ sliceForm.addEventListener('submit', async (e) => {
       const optTxt = ipSel.options[ipSel.selectedIndex]?.textContent || ip;
       parts.push(optTxt);
     }
-
-    if (parts.length) {
-      badge.textContent = parts.join(' · ');
-      badge.classList.add('active');
-    } else {
-      badge.textContent = placeholderTxt;
-      badge.classList.remove('active');
+    const wg = (wgSel?.value || '').trim();
+    if (wg) {
+      const wgTxt = wgSel.options[wgSel.selectedIndex]?.textContent || wg;
+      parts.push(wgTxt);
     }
+    const setBadge = (el, items) => {
+      if (!el) return;
+      if (items.length) {
+        el.textContent = items.join(' · ');
+        el.classList.add('active');
+      } else {
+        el.textContent = placeholderTxt;
+        el.classList.remove('active');
+      }
+    };
+
+    const adhesionParts = [];
+    const fls = (flsInp?.value || '').trim();
+    if (fls) adhesionParts.push(`${fls} mm/s`);
+    const bt = (btInp?.value || '').trim();
+    if (bt) adhesionParts.push(`${bt}°C`);
+    const nc = (ncInp?.value || '').trim();
+    if (nc) adhesionParts.push(`0% fan ${nc}w`);
+
+    const travelParts = [];
+    const zh = (zhInp?.value || '').trim();
+    if (zh) travelParts.push(`Z-hop ${zh} mm`);
+    const zht = (zhtSel?.value || '').trim();
+    if (zht) travelParts.push(zht.replace(' Lift', ''));
+    const ts = (tsInp?.value || '').trim();
+    if (ts) travelParts.push(`T:${ts}`);
+    const ta = (taInp?.value || '').trim();
+    if (ta) travelParts.push(`A:${ta}`);
+    if (frChk?.checked) travelParts.push('Retr.');
+
+    setBadge(badge, parts);
+    setBadge(adhesionBadge, adhesionParts);
+    setBadge(travelBadge, travelParts);
 
     if (prevSvg) prevSvg.innerHTML = PATTERN_SVGS[ip] || PATTERN_SVGS[''];
     if (prevName) {
@@ -2388,6 +2448,17 @@ sliceForm.addEventListener('submit', async (e) => {
     if (prevDesc) {
       const descKey = ip ? `infill_desc_${ip}` : 'infill_desc_default';
       prevDesc.textContent = tr(descKey, PATTERN_FALLBACK_DESC[ip] || PATTERN_FALLBACK_DESC['']);
+    }
+
+    if (wgPrevSvg) wgPrevSvg.innerHTML = WALL_GEN_SVGS[wg] || WALL_GEN_SVGS[''];
+    if (wgPrevName) {
+      wgPrevName.textContent = wg
+        ? (wgSel?.options[wgSel.selectedIndex]?.textContent || wg)
+        : tr('wall_gen_name_profile', 'Generator z profilu');
+    }
+    if (wgPrevDesc) {
+      const wgKey = wg ? `wall_gen_desc_${wg}` : 'wall_gen_desc_default';
+      wgPrevDesc.textContent = tr(wgKey, WALL_GEN_FALLBACK_DESC[wg] || WALL_GEN_FALLBACK_DESC['']);
     }
 
     chips.forEach((ch) => {
@@ -2725,6 +2796,8 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
     setChk('input[name="auto_orient"]', s.auto_orient);
     setChk('input[name="auto_arrange"]', s.auto_arrange);
     setChk('input[name="enable_support"]', s.enable_support);
+    setChk('#supportBuildPlateOnly', s.support_on_build_plate_only !== undefined ? Boolean(s.support_on_build_plate_only) : true);
+    if (typeof window._syncSupportSubOpt === 'function') window._syncSupportSubOpt();
     setChk('#varLayerEnable', s.variable_layer_height);
     if (s.brim_mode === 'off') {
       setChk('#brimEnable', false);
@@ -2732,13 +2805,24 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
       setChk('#brimEnable', true);
       setVal('#brimMode', s.brim_mode || 'auto');
       if (s.brim_width) setVal('#brimWidth', s.brim_width);
+      setVal('#brimGap', s.brim_object_gap ?? '');
     }
+    if (typeof window._syncBrimSubOpt === 'function') window._syncBrimSubOpt();
     setVal('#layerHeightInput', s.layer_height ?? '');
     setVal('#wallLoopsInput', s.wall_loops ?? '');
+    setVal('#wallGeneratorSelect', s.wall_generator ?? '');
     setVal('#topShellsInput', s.top_shell_layers ?? '');
     setVal('#bottomShellsInput', s.bottom_shell_layers ?? '');
     setVal('#infillDensityInput', s.infill_density ?? '');
     setVal('#infillPatternSelect', s.infill_pattern ?? '');
+    setVal('#firstLayerSpeedInput', s.first_layer_speed ?? '');
+    setVal('#bedTempInput', s.bed_temp ?? '');
+    setVal('#zHopInput', s.z_hop ?? '');
+    setVal('#zHopTypeSelect', s.z_hop_type ?? '');
+    setVal('#noCoolingLayersInput', s.no_cooling_first_layers ?? '');
+    setVal('#travelSpeedInput', s.travel_speed ?? '');
+    setVal('#travelAccelInput', s.travel_acceleration ?? '');
+    setChk('#disableReduceInfillRetractInput', Boolean(s.disable_reduce_infill_retraction));
 
     const rawItems = Array.isArray(proj.items) ? proj.items : [];
     const hydrated = [];
@@ -3264,4 +3348,130 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
   const observer = new MutationObserver(scheduleLayoutPass);
   observer.observe(document.body, { childList: true, subtree: true });
   scheduleLayoutPass();
+})();
+
+
+// --- Podpory: widoczność "Tylko od stołu" ---
+(function initSupportSubOption() {
+  const supChk = document.querySelector('input[name="enable_support"]');
+  const wrap = document.getElementById('supportBuildPlateWrap');
+  if (!supChk || !wrap) return;
+  const sync = () => { wrap.style.display = supChk.checked ? 'flex' : 'none'; };
+  window._syncSupportSubOpt = sync;
+  supChk.addEventListener('change', sync);
+  sync();
+})();
+
+// --- Zoom i przesuwanie podglądu z kamery (scroll, touchpad pinch, mobile pinch) ---
+(function initCameraZoom() {
+  document.querySelectorAll('.cam-frame').forEach((frame) => {
+    const img = frame.querySelector('img');
+    if (!img || frame.dataset.zoomBound) return;
+    frame.dataset.zoomBound = '1';
+
+    let scale = 1, tx = 0, ty = 0;
+    let dragging = false, dragX = 0, dragY = 0;
+    let pinchDist = 0, pinchMidX = 0, pinchMidY = 0;
+    let lastTap = 0;
+
+    const clamp = () => {
+      const r = frame.getBoundingClientRect();
+      if (scale <= 1.001) {
+        scale = 1; tx = 0; ty = 0;
+      } else {
+        const minX = r.width * (1 - scale);
+        const minY = r.height * (1 - scale);
+        tx = Math.min(0, Math.max(minX, tx));
+        ty = Math.min(0, Math.max(minY, ty));
+      }
+      img.style.transform = scale === 1 ? '' : `translate(${tx}px, ${ty}px) scale(${scale})`;
+      frame.classList.toggle('is-zoomed', scale > 1);
+    };
+
+    const zoomAt = (factor, clientX, clientY) => {
+      const r = frame.getBoundingClientRect();
+      const cx = clientX - r.left;
+      const cy = clientY - r.top;
+      const ix = (cx - tx) / scale;
+      const iy = (cy - ty) / scale;
+      scale = Math.min(5, Math.max(1, scale * factor));
+      tx = cx - ix * scale;
+      ty = cy - iy * scale;
+      clamp();
+    };
+
+    const reset = () => { scale = 1; tx = 0; ty = 0; clamp(); };
+
+    frame.addEventListener('wheel', (e) => {
+      e.preventDefault();
+      const factor = e.ctrlKey ? Math.exp(-e.deltaY * 0.012) : (e.deltaY < 0 ? 1.15 : 1 / 1.15);
+      zoomAt(factor, e.clientX, e.clientY);
+    }, { passive: false });
+
+    frame.addEventListener('dblclick', reset);
+
+    frame.addEventListener('mousedown', (e) => {
+      if (scale <= 1) return;
+      dragging = true; dragX = e.clientX; dragY = e.clientY;
+      frame.classList.add('is-dragging');
+      e.preventDefault();
+    });
+    window.addEventListener('mousemove', (e) => {
+      if (!dragging) return;
+      tx += e.clientX - dragX; ty += e.clientY - dragY;
+      dragX = e.clientX; dragY = e.clientY;
+      clamp();
+    });
+    window.addEventListener('mouseup', () => {
+      if (!dragging) return;
+      dragging = false;
+      frame.classList.remove('is-dragging');
+    });
+
+    const dist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    frame.addEventListener('touchstart', (e) => {
+      if (e.touches.length === 2) {
+        pinchDist = dist(e.touches[0], e.touches[1]);
+        pinchMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        pinchMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      } else if (e.touches.length === 1) {
+        const now = Date.now();
+        if (now - lastTap < 300) { reset(); lastTap = 0; return; }
+        lastTap = now;
+        if (scale > 1) {
+          dragging = true; dragX = e.touches[0].clientX; dragY = e.touches[0].clientY;
+        }
+      }
+    }, { passive: true });
+
+    frame.addEventListener('touchmove', (e) => {
+      if (e.touches.length === 2 && pinchDist > 0) {
+        e.preventDefault();
+        const d = dist(e.touches[0], e.touches[1]);
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        tx += midX - pinchMidX; ty += midY - pinchMidY;
+        zoomAt(d / pinchDist, midX, midY);
+        pinchDist = d; pinchMidX = midX; pinchMidY = midY;
+      } else if (e.touches.length === 1 && dragging && scale > 1) {
+        e.preventDefault();
+        tx += e.touches[0].clientX - dragX; ty += e.touches[0].clientY - dragY;
+        dragX = e.touches[0].clientX; dragY = e.touches[0].clientY;
+        clamp();
+      }
+    }, { passive: false });
+
+    frame.addEventListener('touchend', (e) => {
+      if (e.touches.length < 2) pinchDist = 0;
+      if (e.touches.length === 0) dragging = false;
+    });
+
+    const modal = frame.closest('.modal-bg');
+    if (modal) {
+      new MutationObserver(() => {
+        if (!modal.classList.contains('open')) reset();
+      }).observe(modal, { attributes: true, attributeFilter: ['class'] });
+    }
+  });
 })();

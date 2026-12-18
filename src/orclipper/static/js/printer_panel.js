@@ -11,6 +11,7 @@
   const jobBar = document.getElementById("pJobBar");
   const pauseBtn = document.getElementById("pPauseBtn");
   const progress3dBtn = document.getElementById("pProgress3dBtn");
+  const excludeObjBtn = document.getElementById("pExcludeObjBtn");
   const jobTrack = document.getElementById("pJobTrack");
   let currentJobFile = "";
   let currentJobProgress = 0;
@@ -119,8 +120,63 @@
       badge.dataset.state = badgeState;
       const stKey = "state_" + badgeState;
       const stTr = window.t ? window.t(stKey) : badgeState;
-      badge.textContent = (stTr && stTr !== stKey) ? stTr : badgeState;
+      let badgeText = (stTr && stTr !== stKey) ? stTr : badgeState;
+      const pauseReason = d.pause_reason || null;
+      const printerAlert = d.printer_alert && typeof d.printer_alert === "object" ? d.printer_alert : null;
+      const tr = (k, fb) => (window.t ? (window.t(k) !== k ? window.t(k) : fb) : fb);
+
+      if (st === "paused") {
+        if (pauseReason === "filament") {
+          badgeText += ` · ${tr("pause_reason_filament", "Oczekuje na filament")}`;
+          badgeCss += " state-paused-alert";
+        } else if (printerAlert?.code) {
+          badgeText += ` · ${printerAlert.code}`;
+          badgeCss += " state-paused-alert";
+        }
+      }
+      badge.textContent = badgeText;
       badge.className = "state-badge " + badgeCss;
+
+      // Baner i powiadomienie przy pauzie z brakiem filamentu / błędem QDE_*
+      let alertBanner = document.getElementById("printerAlertBanner");
+      if (!alertBanner && bar) {
+        alertBanner = document.createElement("div");
+        alertBanner.id = "printerAlertBanner";
+        alertBanner.className = "printer-alert-banner";
+        alertBanner.style.display = "none";
+        bar.appendChild(alertBanner);
+      }
+      const alertKey = st === "paused" && (pauseReason || printerAlert)
+        ? `${pauseReason || ""}:${printerAlert?.code || ""}:${printerAlert?.message || ""}`
+        : "";
+      if (alertBanner) {
+        if (alertKey) {
+          let title = pauseReason === "filament"
+            ? tr("alert_filament_title", "Brak filamentu — oczekuje na wymianę")
+            : tr("alert_printer_title", "Drukarka wstrzymana — wymaga uwagi");
+          let detail = "";
+          if (printerAlert?.code) {
+            detail = `${printerAlert.code}: ${printerAlert.message || ""}`.trim();
+          } else if (pauseReason === "filament") {
+            detail = tr("alert_filament_desc", "Załaduj nowy filament do slotu i kliknij Wznów.");
+          }
+          alertBanner.innerHTML = `<span class="printer-alert-ico">⚠️</span><div class="printer-alert-body"><strong>${title}</strong>${detail ? `<span>${detail}</span>` : ""}</div>`;
+          alertBanner.style.display = "flex";
+
+          if (window._orclipperLastAlertKey !== alertKey) {
+            window._orclipperLastAlertKey = alertKey;
+            if ("Notification" in window && Notification.permission === "granted") {
+              try {
+                new Notification(`Orclipper · ${title}`, { body: detail || badgeText });
+              } catch {}
+            }
+          }
+        } else {
+          alertBanner.style.display = "none";
+          alertBanner.innerHTML = "";
+          window._orclipperLastAlertKey = "";
+        }
+      }
       if (d.extruder && extBtn) {
         lastExtTarget = d.extruder.target || 0;
         extBtn.textContent = `🔥 ${d.extruder.temp}/${d.extruder.target}°`;
@@ -149,9 +205,22 @@
         currentJobFile = d.filename || "";
         currentJobProgress = Number(d.progress || 0);
         if (progress3dBtn) progress3dBtn.style.display = currentJobFile ? "inline-flex" : "none";
+        if (excludeObjBtn) {
+          const eoTotal = Number(d.exclude_objects_count || 0);
+          const eoExcl = Number(d.excluded_objects_count || 0);
+          if (eoTotal > 1) {
+            excludeObjBtn.style.display = "inline-flex";
+            const baseLbl = window.t ? window.t("printer_exclude_objects") : "🧩 Obiekty";
+            excludeObjBtn.textContent = eoExcl > 0 ? `${baseLbl} (${eoTotal - eoExcl}/${eoTotal})` : `${baseLbl} (${eoTotal})`;
+          } else {
+            excludeObjBtn.style.display = "none";
+          }
+        }
+        const rawLayer = typeof d.current_layer === "number" ? d.current_layer : null;
+        const isNotStartedYet = currentJobProgress <= 0 && !(rawLayer !== null && rawLayer > 0);
         currentJobMeta = {
-          z: typeof d.current_z === "number" ? d.current_z : null,
-          layer: typeof d.current_layer === "number" ? d.current_layer : null,
+          z: isNotStartedYet ? null : (typeof d.current_z === "number" ? d.current_z : null),
+          layer: isNotStartedYet ? 0 : rawLayer,
           totalLayers: typeof d.total_layer === "number" ? d.total_layer : null,
         };
         window.orclipperUpdatePrintProgress3D?.(currentJobProgress, currentJobFile, currentJobMeta);
@@ -484,6 +553,386 @@
   progress3dBtn?.addEventListener("click", openCurrentPrint3D);
   jobTrack?.addEventListener("click", openCurrentPrint3D);
 
+  // --- Wizualna mapa Exclude Object (z zoomem, etykietami bbox i odświeżaniem live) ---
+  const excludeObjModal = document.getElementById("excludeObjModal");
+  const eoCloseBtn = document.getElementById("eoCloseBtn");
+  const eoRefreshBtn = document.getElementById("eoRefreshBtn");
+  const eoZoomResetBtn = document.getElementById("eoZoomResetBtn");
+  const eoSummary = document.getElementById("eoSummary");
+  const eoSvgViewport = document.getElementById("eoSvgViewport");
+  const eoBedSvg = document.getElementById("eoBedSvg");
+  const eoSelectionBox = document.getElementById("eoSelectionBox");
+  const eoSelectedName = document.getElementById("eoSelectedName");
+  const eoConfirmExcludeBtn = document.getElementById("eoConfirmExcludeBtn");
+  const eoObjList = document.getElementById("eoObjList");
+
+  let eoState = { objects: [], excluded: new Set(), current: null, bedMin: [0, 0], bedMax: [270, 270] };
+  let eoSelected = "";
+  let eoBusy = false;
+  let eoPollTimer = null;
+  let eoLastDragAt = 0;
+
+  let eoScale = 1, eoTx = 0, eoTy = 0;
+
+  const eoTr = (k, fb) => (window.t && window.t(k) !== k ? window.t(k) : fb);
+
+  function clampEoZoom() {
+    if (!eoSvgViewport || !eoBedSvg) return;
+    const r = eoSvgViewport.getBoundingClientRect();
+    if (eoScale <= 1.001) {
+      eoScale = 1; eoTx = 0; eoTy = 0;
+    } else {
+      const minX = r.width * (1 - eoScale);
+      const minY = r.height * (1 - eoScale);
+      eoTx = Math.min(0, Math.max(minX, eoTx));
+      eoTy = Math.min(0, Math.max(minY, eoTy));
+    }
+    eoBedSvg.style.transform = eoScale === 1 ? "" : `translate(${eoTx}px, ${eoTy}px) scale(${eoScale})`;
+    eoSvgViewport.classList.toggle("is-zoomed", eoScale > 1);
+    if (eoZoomResetBtn) {
+      eoZoomResetBtn.style.display = eoScale > 1 ? "inline-flex" : "none";
+      eoZoomResetBtn.textContent = `${eoScale.toFixed(1)}× ↺`;
+    }
+  }
+
+  function zoomEoAt(factor, clientX, clientY) {
+    if (!eoSvgViewport) return;
+    const r = eoSvgViewport.getBoundingClientRect();
+    const cx = clientX - r.left;
+    const cy = clientY - r.top;
+    const ix = (cx - eoTx) / eoScale;
+    const iy = (cy - eoTy) / eoScale;
+    eoScale = Math.min(6, Math.max(1, eoScale * factor));
+    eoTx = cx - ix * eoScale;
+    eoTy = cy - iy * eoScale;
+    clampEoZoom();
+  }
+
+  function resetEoZoom() {
+    eoScale = 1; eoTx = 0; eoTy = 0;
+    clampEoZoom();
+  }
+
+  if (eoSvgViewport && eoBedSvg && !eoSvgViewport.dataset.zoomBound) {
+    eoSvgViewport.dataset.zoomBound = "1";
+    let dragging = false, dragX = 0, dragY = 0, downX = 0, downY = 0;
+    let pinchDist = 0, pinchMidX = 0, pinchMidY = 0;
+    let lastTap = 0;
+
+    eoSvgViewport.addEventListener("wheel", (e) => {
+      e.preventDefault();
+      const factor = e.ctrlKey ? Math.exp(-e.deltaY * 0.012) : (e.deltaY < 0 ? 1.18 : 1 / 1.18);
+      zoomEoAt(factor, e.clientX, e.clientY);
+    }, { passive: false });
+
+    eoSvgViewport.addEventListener("dblclick", (e) => {
+      if (eoScale > 1) {
+        e.preventDefault();
+        resetEoZoom();
+      }
+    });
+
+    eoSvgViewport.addEventListener("mousedown", (e) => {
+      if (eoScale <= 1 || e.button !== 0) return;
+      dragging = true;
+      downX = dragX = e.clientX;
+      downY = dragY = e.clientY;
+    });
+
+    window.addEventListener("mousemove", (e) => {
+      if (!dragging) return;
+      const dx = e.clientX - dragX;
+      const dy = e.clientY - dragY;
+      if (Math.hypot(e.clientX - downX, e.clientY - downY) > 4) {
+        eoLastDragAt = Date.now();
+        eoSvgViewport.classList.add("is-dragging");
+      }
+      eoTx += dx; eoTy += dy;
+      dragX = e.clientX; dragY = e.clientY;
+      clampEoZoom();
+    });
+
+    window.addEventListener("mouseup", () => {
+      if (!dragging) return;
+      dragging = false;
+      eoSvgViewport.classList.remove("is-dragging");
+    });
+
+    const tDist = (t1, t2) => Math.hypot(t2.clientX - t1.clientX, t2.clientY - t1.clientY);
+
+    eoSvgViewport.addEventListener("touchstart", (e) => {
+      if (e.touches.length === 2) {
+        dragging = false;
+        pinchDist = tDist(e.touches[0], e.touches[1]);
+        pinchMidX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        pinchMidY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+      } else if (e.touches.length === 1) {
+        const now = Date.now();
+        if (eoScale > 1 && now - lastTap < 280) {
+          resetEoZoom();
+          eoLastDragAt = now;
+          lastTap = 0;
+          return;
+        }
+        lastTap = now;
+        if (eoScale > 1) {
+          dragging = true;
+          downX = dragX = e.touches[0].clientX;
+          downY = dragY = e.touches[0].clientY;
+        }
+      }
+    }, { passive: true });
+
+    eoSvgViewport.addEventListener("touchmove", (e) => {
+      if (e.touches.length === 2 && pinchDist > 0) {
+        e.preventDefault();
+        eoLastDragAt = Date.now();
+        const d = tDist(e.touches[0], e.touches[1]);
+        const midX = (e.touches[0].clientX + e.touches[1].clientX) / 2;
+        const midY = (e.touches[0].clientY + e.touches[1].clientY) / 2;
+        eoTx += midX - pinchMidX;
+        eoTy += midY - pinchMidY;
+        zoomEoAt(d / pinchDist, midX, midY);
+        pinchDist = d; pinchMidX = midX; pinchMidY = midY;
+      } else if (e.touches.length === 1 && dragging && eoScale > 1) {
+        e.preventDefault();
+        const txNow = e.touches[0].clientX;
+        const tyNow = e.touches[0].clientY;
+        if (Math.hypot(txNow - downX, tyNow - downY) > 5) {
+          eoLastDragAt = Date.now();
+        }
+        eoTx += txNow - dragX;
+        eoTy += tyNow - dragY;
+        dragX = txNow; dragY = tyNow;
+        clampEoZoom();
+      }
+    }, { passive: false });
+
+    eoSvgViewport.addEventListener("touchend", (e) => {
+      if (e.touches.length < 2) pinchDist = 0;
+      if (e.touches.length === 0) dragging = false;
+    });
+  }
+
+  eoZoomResetBtn?.addEventListener("click", resetEoZoom);
+
+  function updateEoSelectionUI() {
+    if (!eoSelectedName || !eoConfirmExcludeBtn) return;
+    if (!eoSelected) {
+      eoSelectedName.textContent = eoTr("eo_hint_select", "Dotknij obiekt na mapie lub liście poniżej, aby go wykluczyć.");
+      eoConfirmExcludeBtn.style.display = "none";
+      eoSelectionBox?.classList.remove("has-selection");
+      return;
+    }
+    const isExcluded = eoState.excluded.has(eoSelected);
+    eoSelectionBox?.classList.add("has-selection");
+    if (isExcluded) {
+      eoSelectedName.textContent = `${eoSelected} — ${eoTr("eo_already_excluded", "już wykluczony")}`;
+      eoConfirmExcludeBtn.style.display = "none";
+    } else {
+      eoSelectedName.textContent = eoSelected;
+      eoConfirmExcludeBtn.style.display = "inline-flex";
+      eoConfirmExcludeBtn.disabled = eoBusy;
+    }
+  }
+
+  function renderExcludeObjectsMap() {
+    if (!eoBedSvg || !eoObjList) return;
+    const minX = Number(eoState.bedMin[0] || 0);
+    const minY = Number(eoState.bedMin[1] || 0);
+    const maxX = Math.max(minX + 10, Number(eoState.bedMax[0] || window.BED_X || 270));
+    const maxY = Math.max(minY + 10, Number(eoState.bedMax[1] || window.BED_Y || 270));
+    const w = maxX - minX;
+    const h = maxY - minY;
+    eoBedSvg.setAttribute("viewBox", `0 0 ${w} ${h}`);
+
+    const parts = [];
+    const step = 30;
+    for (let gx = step; gx < w; gx += step) {
+      parts.push(`<line x1="${gx}" y1="0" x2="${gx}" y2="${h}" stroke="#26262d" stroke-width="0.6" />`);
+    }
+    for (let gy = step; gy < h; gy += step) {
+      parts.push(`<line x1="0" y1="${gy}" x2="${w}" y2="${gy}" stroke="#26262d" stroke-width="0.6" />`);
+    }
+
+    eoState.objects.forEach((obj, idx) => {
+      const name = String(obj.name || `obj_${idx + 1}`);
+      const escName = name.replace(/"/g, "&quot;");
+      const isExcl = eoState.excluded.has(name);
+      const isCur = eoState.current === name;
+      const isSel = eoSelected === name;
+      const poly = Array.isArray(obj.polygon) ? obj.polygon : [];
+      const center = Array.isArray(obj.center) && obj.center.length >= 2 ? obj.center : null;
+
+      let fill = "rgba(48, 209, 88, 0.28)";
+      let stroke = "#30d158";
+      if (isExcl) {
+        fill = "rgba(255, 69, 58, 0.16)";
+        stroke = "#ff453a";
+      } else if (isCur) {
+        fill = "rgba(10, 132, 255, 0.38)";
+        stroke = "#0a84ff";
+      }
+      if (isSel) {
+        stroke = "#ffd60a";
+      }
+      const sw = isSel ? Math.max(1.4, w * 0.007) : Math.max(0.7, w * 0.0038);
+
+      let cx = 0, cy = 0, span = 0;
+      if (poly.length >= 3) {
+        let minPx = Infinity, maxPx = -Infinity, minPy = Infinity, maxPy = -Infinity;
+        const pts = poly.map((pt) => {
+          const sx = Number(pt[0]) - minX;
+          const sy = maxY - Number(pt[1]);
+          if (sx < minPx) minPx = sx;
+          if (sx > maxPx) maxPx = sx;
+          if (sy < minPy) minPy = sy;
+          if (sy > maxPy) maxPy = sy;
+          return `${sx.toFixed(1)},${sy.toFixed(1)}`;
+        }).join(" ");
+        cx = (minPx + maxPx) / 2;
+        cy = (minPy + maxPy) / 2;
+        span = Math.min(maxPx - minPx, maxPy - minPy);
+        parts.push(
+          `<polygon class="eo-poly" data-eo-name="${escName}" points="${pts}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" stroke-linejoin="round"${isExcl ? ' stroke-dasharray="2.5 1.8"' : ''} />`
+        );
+      } else if (center) {
+        cx = Number(center[0]) - minX;
+        cy = maxY - Number(center[1]);
+        const r = Math.max(3.5, w * 0.02);
+        span = r * 1.8;
+        parts.push(
+          `<circle class="eo-poly" data-eo-name="${escName}" cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="${r}" fill="${fill}" stroke="${stroke}" stroke-width="${sw}" />`
+        );
+      }
+      if (span >= 3.5) {
+        const digits = String(idx + 1).length;
+        const fs = Math.max(2.4, Math.min(8.5, (span * 0.52) / (digits > 1 ? 1.25 : 1.0)));
+        parts.push(
+          `<text x="${cx.toFixed(1)}" y="${(cy + fs * 0.35).toFixed(1)}" text-anchor="middle" font-size="${fs.toFixed(2)}" fill="${isExcl ? '#ff8a80' : '#f2f2f7'}" stroke="#121215" stroke-width="${(fs * 0.24).toFixed(2)}" paint-order="stroke" pointer-events="none" font-weight="700">${idx + 1}</text>`
+        );
+      }
+    });
+
+    eoBedSvg.innerHTML = parts.join("");
+    eoBedSvg.querySelectorAll(".eo-poly").forEach((el) => {
+      el.addEventListener("click", () => {
+        if (Date.now() - eoLastDragAt < 250) return;
+        eoSelected = el.getAttribute("data-eo-name") || "";
+        renderExcludeObjectsMap();
+        updateEoSelectionUI();
+      });
+    });
+
+    eoObjList.innerHTML = "";
+    eoState.objects.forEach((obj, idx) => {
+      const name = String(obj.name || `obj_${idx + 1}`);
+      const isExcl = eoState.excluded.has(name);
+      const isCur = eoState.current === name;
+      const chip = document.createElement("button");
+      chip.type = "button";
+      chip.className = "eo-chip" + (isExcl ? " is-excluded" : "") + (isCur ? " is-current" : "") + (eoSelected === name ? " is-selected" : "");
+      chip.textContent = `#${idx + 1} ${name}`;
+      chip.addEventListener("click", () => {
+        eoSelected = name;
+        renderExcludeObjectsMap();
+        updateEoSelectionUI();
+      });
+      eoObjList.appendChild(chip);
+    });
+
+    if (eoSummary) {
+      const tot = eoState.objects.length;
+      const excl = eoState.excluded.size;
+      eoSummary.textContent = `${eoTr("eo_active_count", "Aktywne")}: ${tot - excl} / ${tot}` + (excl > 0 ? ` · ${eoTr("eo_excluded_count", "Wykluczone")}: ${excl}` : "");
+    }
+    updateEoSelectionUI();
+  }
+
+  async function loadExcludeObjects(silent = false) {
+    if (!excludeObjModal) return;
+    if (!silent && eoSummary) eoSummary.textContent = eoTr("eo_loading", "Wczytywanie mapy obiektów...");
+    try {
+      const r = await fetch("/api/printer/exclude-objects", { cache: "no-store" });
+      const data = await r.json();
+      if (!r.ok || data.status !== "ok") {
+        if (!silent && eoSummary) eoSummary.textContent = data.detail || "Błąd pobierania obiektów";
+        return;
+      }
+      eoState = {
+        objects: Array.isArray(data.objects) ? data.objects : [],
+        excluded: new Set(Array.isArray(data.excluded_objects) ? data.excluded_objects : []),
+        current: data.current_object || null,
+        bedMin: Array.isArray(data.axis_minimum) ? data.axis_minimum : [0, 0],
+        bedMax: Array.isArray(data.axis_maximum) ? data.axis_maximum : [window.BED_X || 270, window.BED_Y || 270],
+      };
+      renderExcludeObjectsMap();
+    } catch (err) {
+      if (!silent && eoSummary) eoSummary.textContent = String(err);
+    }
+  }
+
+  function closeExcludeObjModal() {
+    if (eoPollTimer) {
+      clearInterval(eoPollTimer);
+      eoPollTimer = null;
+    }
+    excludeObjModal?.classList.remove("open");
+    resetEoZoom();
+  }
+
+  excludeObjBtn?.addEventListener("click", () => {
+    if (!excludeObjModal) return;
+    eoSelected = "";
+    resetEoZoom();
+    excludeObjModal.classList.add("open");
+    loadExcludeObjects(false);
+    if (eoPollTimer) clearInterval(eoPollTimer);
+    eoPollTimer = setInterval(() => {
+      if (excludeObjModal.classList.contains("open")) {
+        loadExcludeObjects(true);
+      } else {
+        closeExcludeObjModal();
+      }
+    }, 3000);
+  });
+  eoRefreshBtn?.addEventListener("click", () => loadExcludeObjects(false));
+  eoCloseBtn?.addEventListener("click", closeExcludeObjModal);
+  excludeObjModal?.addEventListener("click", (e) => {
+    if (e.target === excludeObjModal) closeExcludeObjModal();
+  });
+  document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && excludeObjModal?.classList.contains("open")) {
+      closeExcludeObjModal();
+    }
+  });
+
+  eoConfirmExcludeBtn?.addEventListener("click", async () => {
+    if (!eoSelected || eoBusy || eoState.excluded.has(eoSelected)) return;
+    eoBusy = true;
+    eoConfirmExcludeBtn.disabled = true;
+    try {
+      const r = await fetch("/api/printer/exclude-object", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: eoSelected }),
+      });
+      const data = await r.json();
+      if (r.ok && data.status === "ok") {
+        eoState.excluded.add(eoSelected);
+        renderExcludeObjectsMap();
+        if (window.setStatus) window.setStatus("ok", `${eoTr("eo_excluded_toast", "Wykluczono obiekt")}: ${eoSelected}`);
+      } else {
+        alert(data.detail || data.status || "Nie udało się wykluczyć obiektu");
+      }
+    } catch (err) {
+      alert(String(err));
+    } finally {
+      eoBusy = false;
+      updateEoSelectionUI();
+    }
+  });
+
   liveCamRefreshBtn?.addEventListener("click", () => startLiveCamStream());
   liveCamCloseBtn?.addEventListener("click", closeLiveCam);
   liveCamModal?.addEventListener("click", (e) => { if (e.target === liveCamModal) closeLiveCam(); });
@@ -614,7 +1063,34 @@
       };
       const r = await fetch("/api/printer/gcodes");
       const d = await r.json();
-      const arr = d.files || [];
+      const fSortSel = document.getElementById("filesSortSelect");
+      if (fSortSel && !fSortSel.dataset.bound) {
+        fSortSel.dataset.bound = "1";
+        const saved = localStorage.getItem("orclipper_files_sort");
+        if (saved) fSortSel.value = saved;
+        fSortSel.addEventListener("change", () => {
+          localStorage.setItem("orclipper_files_sort", fSortSel.value);
+          loadPrinterFiles();
+        });
+      }
+      const arr = Array.isArray(d.files) ? [...d.files] : [];
+      const fSortMode = fSortSel?.value || "date_desc";
+      const fileBytes = (f) => Number.isFinite(Number(f.size_bytes)) ? Number(f.size_bytes) : (Number(f.size_mb) || 0) * 1024 * 1024;
+      if (fSortMode === "size_desc") {
+        arr.sort((a, b) => fileBytes(b) - fileBytes(a));
+      } else if (fSortMode === "size_asc") {
+        arr.sort((a, b) => fileBytes(a) - fileBytes(b));
+      } else if (fSortMode === "name_asc") {
+        arr.sort((a, b) => String(a.path || "").localeCompare(String(b.path || ""), undefined, { numeric: true, sensitivity: "base" }));
+      } else if (fSortMode === "date_asc") {
+        if (arr.some((f) => f.modified != null)) {
+          arr.sort((a, b) => (Number(a.modified) || 0) - (Number(b.modified) || 0));
+        } else {
+          arr.reverse();
+        }
+      } else if (arr.some((f) => f.modified != null)) {
+        arr.sort((a, b) => (Number(b.modified) || 0) - (Number(a.modified) || 0));
+      }
       let totalFileBytes = Number(d.total_bytes || 0);
       let totalFileCount = Number(d.total_count ?? arr.length);
       const filesSumEl = document.getElementById("filesDiskSummary");

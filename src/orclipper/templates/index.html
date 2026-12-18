@@ -89,6 +89,7 @@
       </div>
       <div class="p-job-actions">
         <button type="button" id="pProgress3dBtn" class="p-btn p-btn-job p-btn-3d" style="display:none;" data-i18n="printer_progress_3d">🧊 Podgląd 3D</button>
+        <button type="button" id="pExcludeObjBtn" class="p-btn p-btn-job p-btn-eo" style="display:none;" data-i18n="printer_exclude_objects">🧩 Obiekty</button>
         <button type="button" id="pPauseBtn" class="p-btn p-btn-job" style="display:none;" data-i18n="printer_pause">Pauza</button>
         <button type="button" id="pResumeBtn" class="p-btn p-btn-job p-btn-resume" style="display:none;" data-i18n="printer_resume">Wznów</button>
         <button type="button" id="pCancelBtn" class="p-btn p-btn-job p-btn-cancel" style="display:none;" data-i18n="printer_cancel">Anuluj</button>
@@ -121,6 +122,8 @@
         <span data-i18n="printer_spools">Szpule</span>
       </button>
     </div>
+  
+    <div id="printerAlertBanner" class="printer-alert-banner" style="display:none;"></div>
   </div>
 
   <!-- Pasek 3 kroków -->
@@ -282,10 +285,22 @@
           <input type="checkbox" name="auto_arrange" value="true" checked>
           <span data-i18n="auto_arrange">Auto-rozłożenie</span>
         </label>
-        <label for="brimEnable" class="brim-box"><input type="checkbox" id="brimEnable" checked /><span data-i18n="brim">Rondo (Brim)</span><select id="brimMode" name="brim_mode"><option value="auto" selected data-i18n="brim_auto">Auto</option><option value="on" data-i18n="brim_manual">Ręczny</option></select><input type="hidden" id="brimModeOff" name="brim_mode" value="off" disabled /><span id="brimWidthWrap" class="brim-width-wrap"><input type="number" id="brimWidth" name="brim_width" value="5" min="1" max="30" step="0.5" /><span>mm</span></span></label>
+        <label for="brimEnable" class="check-item">
+          <input type="checkbox" id="brimEnable" checked />
+          <span data-i18n="brim">Rondo (Brim)</span>
+        </label>
+        <div id="brimSubWrap" class="check-item brim-sub-row sub-option-row">
+          <select id="brimMode" name="brim_mode"><option value="auto" selected data-i18n="brim_auto">Auto</option><option value="on" data-i18n="brim_manual">Ręczny</option></select>
+          <input type="hidden" id="brimModeOff" name="brim_mode" value="off" disabled />
+          <span id="brimWidthWrap" class="brim-width-wrap"><span class="brim-param-group"><input type="number" id="brimWidth" name="brim_width" value="5" min="1" max="30" step="0.5" /><span>mm</span></span><span class="brim-param-group"><span class="brim-gap-label" data-i18n="brim_gap_label">Odstęp</span><input type="number" id="brimGap" name="brim_object_gap" min="0" max="2" step="0.05" placeholder="0.1" /><span>mm</span></span></span>
+        </div>
         <label class="check-item">
           <input type="checkbox" name="enable_support" value="true">
           <span data-i18n="supports">Podpory (Tree)</span>
+        </label>
+        <label class="check-item sub-option-row" id="supportBuildPlateWrap" style="display:none;">
+          <input type="checkbox" id="supportBuildPlateOnly" name="support_on_build_plate_only" value="true" checked>
+          <span data-i18n="support_build_plate_only">Tylko od stołu (On build plate only)</span>
         </label>
         <div id="overhangHint" class="overhang-hint"></div>
         <label class="check-item" id="varLayerLabel" style="display:none;">
@@ -343,7 +358,16 @@
             </select>
             <small class="strength-help" data-i18n="strength_help_pattern">Geometria kratownicy w środku modelu</small>
           </label>
-        </div>
+            <label class="strength-field strength-field-wide">
+              <span data-i18n="label_wall_generator">Generator ścianek</span>
+              <select id="wallGeneratorSelect" name="wall_generator">
+                <option value="" data-i18n="opt_wall_gen_profile">Z profilu</option>
+                <option value="classic">Classic</option>
+                <option value="arachne">Arachne</option>
+              </select>
+              <small class="strength-help" data-i18n="strength_help_wall_gen">Sposób generowania ścieżek ścianek</small>
+            </label>
+          </div>
 
         <div class="infill-preview">
           <div id="infillPreviewSvg" class="infill-preview-svg" aria-hidden="true"></div>
@@ -353,11 +377,87 @@
           </div>
         </div>
 
+          <div class="infill-preview">
+            <div id="wallGenPreviewSvg" class="infill-preview-svg" aria-hidden="true"></div>
+            <div class="infill-preview-meta">
+              <div id="wallGenPreviewName" class="infill-preview-name">Generator z profilu</div>
+              <div id="wallGenPreviewDesc" class="infill-preview-desc">Używa generatora ścianek zapisanego w wybranym profilu procesu.</div>
+            </div>
+          </div>
+
         <div class="strength-presets">
           <button type="button" class="strength-chip" data-lh="" data-wl="" data-tl="" data-bl="" data-id="" data-ip="" data-i18n="strength_preset_reset">Z profilu</button>
           <button type="button" class="strength-chip" data-lh="0.12" data-wl="" data-tl="5" data-bl="4" data-id="" data-ip="" data-i18n="strength_preset_detail">Detal (0.12 mm)</button>
           <button type="button" class="strength-chip" data-lh="" data-wl="4" data-tl="5" data-bl="4" data-id="35" data-ip="gyroid" data-i18n="strength_preset_strong">Mocny (4 / 35% Gyroid)</button>
           <button type="button" class="strength-chip" data-lh="" data-wl="5" data-tl="6" data-bl="5" data-id="40" data-ip="gyroid" data-i18n="strength_preset_heavy">Pancerny (5 / 40% Gyroid)</button>
+        </div>
+      </details>
+
+      <details id="adhesionDetails" class="strength-box">
+        <summary>
+          <span data-i18n="adhesion_title">Pierwsza warstwa i chłodzenie</span>
+          <span id="adhesionBadge" class="strength-badge" data-i18n="strength_from_profile">Z profilu</span>
+        </summary>
+
+        <div class="strength-grid">
+          <label class="strength-field">
+            <span data-i18n="strength_first_layer_speed">Prędkość 1. warstwy (mm/s)</span>
+            <input type="number" id="firstLayerSpeedInput" name="first_layer_speed" min="5" max="150" step="5" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_first_layer_speed">20–30 mm/s poprawia przyczepność drobnych detali</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_bed_temp">Temp. stołu (°C)</span>
+            <input type="number" id="bedTempInput" name="bed_temp" min="0" max="120" step="1" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_bed_temp">Nadpisuje temperaturę stołu z profilu filamentu</small>
+          </label>
+          <label class="strength-field strength-field-wide">
+            <span data-i18n="strength_no_cooling_layers">Bez nadmuchu (warstwy)</span>
+            <input type="number" id="noCoolingLayersInput" name="no_cooling_first_layers" min="0" max="10" step="1" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_no_cooling_layers">0% wentylatora przez pierwsze N warstw (np. 2–3 dla PETG)</small>
+          </label>
+        </div>
+      </details>
+
+      <details id="travelDetails" class="strength-box">
+        <summary>
+          <span data-i18n="travel_title">Przejazdy i Z-hop</span>
+          <span id="travelBadge" class="strength-badge" data-i18n="strength_from_profile">Z profilu</span>
+        </summary>
+
+        <div class="strength-grid">
+          <label class="strength-field">
+            <span data-i18n="strength_z_hop">Z-hop (mm)</span>
+            <input type="number" id="zHopInput" name="z_hop" min="0" max="5" step="0.1" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_z_hop">Podnoszenie dyszy przy przejazdach (np. 0.4 mm)</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_z_hop_type">Typ Z-hop</span>
+            <select id="zHopTypeSelect" name="z_hop_type">
+              <option value="" data-i18n="strength_from_profile">Z profilu</option>
+              <option value="Spiral Lift">Spiral</option>
+              <option value="Slope Lift">Slope</option>
+              <option value="Normal Lift">Normal</option>
+              <option value="Auto Lift">Auto</option>
+            </select>
+            <small class="strength-help" data-i18n="strength_help_z_hop_type">Spiral lub Slope ogranicza nitkowanie PETG</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_travel_speed">Prędkość przejazdów (mm/s)</span>
+            <input type="number" id="travelSpeedInput" name="travel_speed" min="20" max="1000" step="10" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_travel_speed">Wolniejsze przejazdy zmniejszają ryzyko strącenia detali</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_travel_accel">Akceleracja przejazdów (mm/s²)</span>
+            <input type="number" id="travelAccelInput" name="travel_acceleration" min="100" max="50000" step="500" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_travel_accel">Niższa akceleracja łagodzi szarpnięcia między elementami</small>
+          </label>
+          <label class="strength-field strength-field-check">
+            <span class="strength-check-row">
+              <input type="checkbox" id="disableReduceInfillRetractInput" name="disable_reduce_infill_retraction" value="true">
+              <span data-i18n="strength_force_infill_retract">Wymuś retrakcję nad wypełnieniem</span>
+            </span>
+            <small class="strength-help" data-i18n="strength_help_force_infill_retract">Wyłącza Reduce infill retraction — zmniejsza haczenie dyszy o ścieżki</small>
+          </label>
         </div>
       </details>
 
@@ -482,6 +582,31 @@
     </div>
   </div>
 
+    <div id="excludeObjModal" class="modal-bg">
+    <div class="modal" style="max-width:520px;">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;margin-bottom:8px;">
+        <h3 style="margin:0;" data-i18n="eo_modal_title">Obiekty na stole</h3>
+        <div style="display:flex;gap:6px;align-items:center;"><button type="button" id="eoZoomResetBtn" class="btn-secondary" style="display:none;width:auto;margin:0;padding:6px 10px;font-size:12px;">1×</button><button type="button" id="eoRefreshBtn" class="btn-secondary" style="width:auto;margin:0;padding:6px 12px;font-size:12px;" data-i18n="eo_refresh">Odśwież</button></div>
+      </div>
+      <div id="eoSummary" class="modal-disk-summary"></div>
+      <div class="eo-legend">
+        <span><i class="eo-dot eo-dot-active"></i><span data-i18n="eo_legend_active">Aktywny</span></span>
+        <span><i class="eo-dot eo-dot-current"></i><span data-i18n="eo_legend_current">Drukowany</span></span>
+        <span><i class="eo-dot eo-dot-excluded"></i><span data-i18n="eo_legend_excluded">Wykluczony</span></span>
+      </div>
+      <div class="eo-map-wrap">
+        <div id="eoSvgViewport" class="eo-svg-viewport"><svg id="eoBedSvg" class="eo-bed-svg" viewBox="0 0 270 270" preserveAspectRatio="xMidYMid meet"></svg></div>
+        <div class="eo-bed-front" data-i18n="eo_bed_front">▲ PRZÓD STOŁU (Y=0) ▲</div>
+      </div>
+      <div id="eoSelectionBox" class="eo-selection-box">
+        <span id="eoSelectedName" class="eo-selected-name" data-i18n="eo_hint_select">Dotknij obiekt na mapie lub liście poniżej, aby go wykluczyć.</span>
+        <button type="button" id="eoConfirmExcludeBtn" class="p-btn p-btn-cancel" style="display:none;width:auto;margin:0;padding:8px 14px;" data-i18n="eo_confirm_btn">Wyklucz obiekt</button>
+      </div>
+      <div id="eoObjList" class="eo-obj-list"></div>
+      <button type="button" id="eoCloseBtn" class="btn-secondary" style="margin-top:12px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
+    </div>
+  </div>
+
   <div id="liveCamModal" class="modal-bg">
     <div class="modal" style="max-width:560px;">
       <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
@@ -500,6 +625,7 @@
     <div class="modal" style="max-width:480px;">
       <h3 data-i18n="files_modal_title">Pliki G-code na drukarce</h3>
       <div id="filesDiskSummary" class="modal-disk-summary" style="display:none;"></div>
+      <div class="modal-sort-bar"><label for="filesSortSelect" data-i18n="sort_label">Sortuj:</label><select id="filesSortSelect" class="modal-sort-select"><option value="date_desc" data-i18n="sort_date_desc">Najnowsze</option><option value="date_asc" data-i18n="sort_date_asc">Najstarsze</option><option value="size_desc" data-i18n="sort_size_desc">Największe</option><option value="size_asc" data-i18n="sort_size_asc">Najmniejsze</option><option value="name_asc" data-i18n="sort_name_asc">Nazwa A–Z</option></select></div>
       <div id="printerFilesList" style="display:flex;flex-direction:column;gap:6px;max-height:55vh;overflow-y:auto;margin:12px 0;"></div>
       <button type="button" id="filesCloseBtn" class="btn-secondary" style="margin-top:4px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
     </div>
@@ -509,6 +635,7 @@
     <div class="modal" style="max-width:480px;">
       <h3 style="margin:0 0 6px;" data-i18n="projects_modal_title">Zapisane projekty</h3>
       <div id="projectsDiskSummary" class="modal-disk-summary" style="display:none;"></div>
+      <div class="modal-sort-bar"><label for="projectsSortSelect" data-i18n="sort_label">Sortuj:</label><select id="projectsSortSelect" class="modal-sort-select"><option value="date_desc" data-i18n="sort_date_desc">Najnowsze</option><option value="date_asc" data-i18n="sort_date_asc">Najstarsze</option><option value="size_desc" data-i18n="sort_size_desc">Największe</option><option value="size_asc" data-i18n="sort_size_asc">Najmniejsze</option><option value="name_asc" data-i18n="sort_name_asc">Nazwa A–Z</option></select></div>
       <div id="projectsList" class="queue-list" style="max-height:58vh;overflow-y:auto;"></div>
       <button type="button" id="projectsCloseBtn" class="btn-secondary" style="margin-top:12px;min-height:42px;" data-i18n="btn_close">Zamknij</button>
     </div>
@@ -701,5 +828,7 @@
   <script src="/static/js/printer_panel.js?v=__ASSET_V__"></script>
   <script type="module" src="/static/js/slicer.js?v=__ASSET_V__"></script>
   <script type="module" src="/static/js/scad_editor.js?v=__ASSET_V__"></script>
+
+  <script>if ('serviceWorker' in navigator) { window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {})); }</script>
 </body>
 </html>
