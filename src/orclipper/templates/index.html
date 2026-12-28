@@ -379,7 +379,7 @@
             </select>
             <small class="strength-help" data-i18n="strength_help_pattern">Geometria kratownicy w środku modelu</small>
           </label>
-            <label class="strength-field strength-field-wide">
+            <label class="strength-field">
               <span data-i18n="label_wall_generator">Generator ścianek</span>
               <select id="wallGeneratorSelect" name="wall_generator">
                 <option value="" data-i18n="opt_wall_gen_profile">Z profilu</option>
@@ -397,6 +397,17 @@
             <span data-i18n="strength_outer_wall_speed">Prędkość zewn. ścianki (mm/s)</span>
             <input type="number" id="outerWallSpeedInput" name="outer_wall_speed" min="10" max="500" step="5" placeholder="Z profilu">
             <small class="strength-help" data-i18n="strength_help_outer_wall_speed">45–60 mm/s poprawia jakość powierzchni i zgrzanie warstw</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_seam_position">Pozycja szwu (Seam)</span>
+            <select id="seamPositionSelect" name="seam_position">
+              <option value="" data-i18n="strength_from_profile">Z profilu</option>
+              <option value="aligned" data-i18n="seam_aligned">Aligned (wyrównany)</option>
+              <option value="back" data-i18n="seam_back">Back (z tyłu)</option>
+              <option value="nearest" data-i18n="seam_nearest">Nearest (najbliższy)</option>
+              <option value="random" data-i18n="seam_random">Random (losowy)</option>
+            </select>
+            <small class="strength-help" data-i18n="strength_help_seam_position">Miejsce łączenia obrysów (Back chowa szew z tyłu)</small>
           </label>
           </div>
 

@@ -166,6 +166,20 @@ def _build_override_metadata_lines(overrides: dict | None) -> list[str]:
         meta.append(("enable_support", "1"))
         meta.append(("support_type", "tree(auto)"))
         meta.append(("support_on_build_plate_only", "1"))
+    elif sup == "normal_snug_plate":
+        meta.append(("enable_support", "1"))
+        meta.append(("support_type", "normal(auto)"))
+        meta.append(("support_style", "snug"))
+        meta.append(("support_on_build_plate_only", "1"))
+    elif sup == "normal_snug":
+        meta.append(("enable_support", "1"))
+        meta.append(("support_type", "normal(auto)"))
+        meta.append(("support_style", "snug"))
+        meta.append(("support_on_build_plate_only", "0"))
+
+    seam = str(overrides.get("seam_position") or "").strip().lower()
+    if seam in {"aligned", "back", "nearest", "random"}:
+        meta.append(("seam_position", seam))
 
     brim = str(overrides.get("brim") or "").strip().lower()
     if brim == "off":

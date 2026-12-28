@@ -512,5 +512,13 @@
   "plan_tool_change_1": "1 zmiana filamentu",
   "plan_tool_changes_n": "zmian filamentu",
   "plan_clearance_warn": "⚠️ Uwaga — ryzyko kolizji karetki (> 47 mm przed wyższym obiektem)",
-  "plan_many_changes_warn": "⚠️ Wiele zmian filamentu w trybie Warstwa po warstwie — rozważ Obiekt po obiekcie, aby zredukować czas i odpady."
+  "plan_many_changes_warn": "⚠️ Wiele zmian filamentu w trybie Warstwa po warstwie — rozważ Obiekt po obiekcie, aby zredukować czas i odpady.",
+  "strength_seam_position": "Pozycja szwu (Seam)",
+  "strength_help_seam_position": "Miejsce łączenia obrysów (Back chowa szew z tyłu)",
+  "seam_aligned": "Aligned (wyrównany)",
+  "seam_back": "Back (z tyłu)",
+  "seam_nearest": "Nearest (najbliższy)",
+  "seam_random": "Random (losowy)",
+  "queue_sup_snug_plate": "Normal (Snug) — tylko od stołu",
+  "queue_sup_snug_auto": "Normal (Snug) — wszędzie"
 }

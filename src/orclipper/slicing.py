@@ -549,6 +549,7 @@ async def slice_model(
     fan_speed: str = Form(""),
     overhang_fan_speed: str = Form(""),
     print_sequence: str = Form("by_layer"),
+    seam_position: str = Form(""),
     files: list[UploadFile] = File(default=[]),
     items_meta: str = Form(""),
     async_mode: bool = Form(False),
@@ -957,6 +958,9 @@ async def slice_model(
                             proc_cfg["outer_wall_speed"] = f"{_ows_val:.1f}".rstrip("0").rstrip(".")
                     except ValueError:
                         pass
+                _seam = (seam_position or "").strip().lower()
+                if _seam in {"aligned", "back", "nearest", "random"}:
+                    proc_cfg["seam_position"] = _seam
                 if variable_layer_height and not _lh_set and "layer_height" in proc_cfg:
                     proc_cfg.setdefault("adaptive_layer_height", "1")
                 proc_cfg.setdefault("curr_bed_type", bed_type)
@@ -1231,6 +1235,7 @@ async def slice_model(
                             "fan_speed": fan_speed,
                             "overhang_fan_speed": overhang_fan_speed,
                             "print_sequence": print_sequence,
+                            "seam_position": seam_position,
                         },
                         items=recipe_items,
                         job_id=job_id,

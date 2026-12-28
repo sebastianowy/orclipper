@@ -512,5 +512,13 @@
   "plan_tool_change_1": "1 filament change",
   "plan_tool_changes_n": "filament changes",
   "plan_clearance_warn": "⚠️ Warning — gantry collision risk (> 47 mm before a taller object)",
-  "plan_many_changes_warn": "⚠️ Many filament changes in By layer mode — consider By object to reduce time and waste."
+  "plan_many_changes_warn": "⚠️ Many filament changes in By layer mode — consider By object to reduce time and waste.",
+  "strength_seam_position": "Seam position",
+  "strength_help_seam_position": "Where perimeter loops join (Back hides seam in rear)",
+  "seam_aligned": "Aligned",
+  "seam_back": "Back",
+  "seam_nearest": "Nearest",
+  "seam_random": "Random",
+  "queue_sup_snug_plate": "Normal (Snug) — build plate only",
+  "queue_sup_snug_auto": "Normal (Snug) — everywhere"
 }

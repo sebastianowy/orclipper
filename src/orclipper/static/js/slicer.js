@@ -2353,6 +2353,12 @@ function _summarizeItemOverrides(item) {
   if (o.support === 'off') pills.push('Bez podpór');
   else if (o.support === 'build_plate') pills.push('Podpory: stół');
   else if (o.support === 'auto') pills.push('Podpory: auto');
+  else if (o.support === 'normal_snug_plate') pills.push('Snug: stół');
+  else if (o.support === 'normal_snug') pills.push('Snug: wszędzie');
+  if (o.seam_position) {
+    const smMap = { aligned: 'Aligned', back: 'Back', nearest: 'Nearest', random: 'Random' };
+    pills.push(`Szew: ${smMap[o.seam_position] || o.seam_position}`);
+  }
   if (o.brim === 'off') pills.push('Bez brimu');
   else if (o.brim === 'auto') pills.push('Brim: auto');
   else if (o.brim === 'on') {
@@ -2470,6 +2476,60 @@ function updateQueueSeqBanner(orderInfo) {
   }
 }
 
+const QUEUE_INFILL_PATTERNS = [
+  ['gyroid', 'Gyroid'],
+  ['grid', 'Grid'],
+  ['cubic', 'Cubic'],
+  ['adaptivecubic', 'Adaptive Cubic'],
+  ['crosshatch', 'Cross Hatch'],
+  ['rectilinear', 'Rectilinear'],
+  ['alignedrectilinear', 'Aligned Rectilinear'],
+  ['triangles', 'Triangles'],
+  ['3dhoneycomb', '3D Honeycomb'],
+  ['lightning', 'Lightning'],
+];
+
+function _getQueueInfillPreviewData(pat) {
+  const tr = (k, fb) => (window.t && window.t(k) !== k ? window.t(k) : fb);
+  const pv = window._orclipperInfillPreview || {};
+  const svgs = pv.svgs || {};
+  const descs = pv.descs || {};
+  const globalPat = (document.getElementById('infillPatternSelect')?.value || '').trim();
+  const effPat = pat || globalPat;
+  const found = QUEUE_INFILL_PATTERNS.find(([v]) => v === effPat);
+  const effLabel = found ? found[1] : '';
+  const name = pat
+    ? (effLabel || pat)
+    : (effLabel
+        ? `${tr('queue_global_ph', 'Globalne')} (${effLabel})`
+        : tr('infill_name_profile', 'Wzór z profilu'));
+  const descKey = effPat ? `infill_desc_${effPat}` : 'infill_desc_default';
+  const fallbackDesc = descs[effPat] || descs[''] || 'Używa wzoru zapisanego w wybranym profilu procesu.';
+  const desc = tr(descKey, fallbackDesc);
+  const svg = svgs[effPat] || svgs[''] || '';
+  return { svg, name, desc };
+}
+
+function _applyQueueInfillPreviewEl(wrapEl, pat) {
+  if (!wrapEl) return;
+  const d = _getQueueInfillPreviewData(pat);
+  const svgEl = wrapEl.querySelector('.q-infill-preview-svg');
+  const nameEl = wrapEl.querySelector('.q-infill-preview-name');
+  const descEl = wrapEl.querySelector('.q-infill-preview-desc');
+  if (svgEl) svgEl.innerHTML = d.svg;
+  if (nameEl) nameEl.textContent = d.name;
+  if (descEl) descEl.textContent = d.desc;
+}
+
+window._syncOpenQueueInfillPreviews = function() {
+  if (!plateQueueList) return;
+  plateQueueList.querySelectorAll('.q-infill-preview[data-qprev]').forEach((wrap) => {
+    const idx = Number(wrap.dataset.qprev);
+    const it = plateQueue[idx];
+    if (it) _applyQueueInfillPreviewEl(wrap, (it.overrides && it.overrides.infill_pattern) || '');
+  });
+};
+
 function renderPlateQueue() {
   if (!plateQueueList || !queueCountEl) return;
   queueCountEl.textContent = String(plateQueue.length);
@@ -2510,6 +2570,7 @@ function renderPlateQueue() {
     const fallbackScale = (sx === 100 && sy === 100 && sz === 100) ? '' : (sx === sy && sy === sz ? ` · ${sx}%` : ` · ${sx}/${sy}/${sz}%`);
     const scaleTxt = item.dims ? ` · ${item.dims}` : fallbackScale;
     const ordBadge = seq === 'by_object' ? `<span class="q-ord-badge">#${ordNum}</span>` : '';
+    const infillPv = _getQueueInfillPreviewData(o.infill_pattern || '');
     const pillsHtml = (!item._open && pills.length)
       ? `<div class="q-override-pills">${pills.map((p) => `<span class="q-ovr-pill">${_escHtml(p)}</span>`).join('')}</div>`
       : '';
@@ -2539,23 +2600,39 @@ function renderPlateQueue() {
           `<label class="q-ovr-field"><span>${_escHtml(tr('strength_infill', 'Wypełnienie (%)'))}</span><input type="number" min="0" max="100" step="5" placeholder="${_escHtml(tr('queue_global_ph', 'Globalne'))}" value="${_escHtml(o.infill_density || '')}" data-qovr="infill_density" data-qi="${idx}"></label>` +
           `<label class="q-ovr-field"><span>${_escHtml(tr('strength_pattern', 'Wzór'))}</span><select data-qovr="infill_pattern" data-qi="${idx}">` +
             `<option value=""${!o.infill_pattern ? ' selected' : ''}>${_escHtml(tr('queue_global_ph', 'Globalne'))}</option>` +
-            ['gyroid','grid','cubic','adaptivecubic','crosshatch','rectilinear','alignedrectilinear','triangles','3dhoneycomb','lightning'].map((pat) => `<option value="${pat}"${o.infill_pattern === pat ? ' selected' : ''}>${pat}</option>`).join('') +
+            QUEUE_INFILL_PATTERNS.map(([pat, lbl]) => `<option value="${pat}"${o.infill_pattern === pat ? ' selected' : ''}>${_escHtml(lbl)}</option>`).join('') +
           `</select></label>` +
+          `<div class="q-infill-preview q-ovr-wide" data-qprev="${idx}">` +
+            `<div class="q-infill-preview-svg" aria-hidden="true">${infillPv.svg}</div>` +
+            `<div class="q-infill-preview-meta">` +
+              `<div class="q-infill-preview-name">${_escHtml(infillPv.name)}</div>` +
+              `<div class="q-infill-preview-desc">${_escHtml(infillPv.desc)}</div>` +
+            `</div>` +
+          `</div>` +
           `<label class="q-ovr-field"><span>${_escHtml(tr('strength_walls', 'Obrysy'))}</span><input type="number" min="1" max="20" step="1" placeholder="${_escHtml(tr('queue_global_ph', 'Globalne'))}" value="${_escHtml(o.wall_loops || '')}" data-qovr="wall_loops" data-qi="${idx}"></label>` +
           `<label class="q-ovr-field"><span>${_escHtml(tr('queue_ovr_support', 'Podpory'))}</span><select data-qovr="support" data-qi="${idx}">` +
             `<option value=""${!o.support ? ' selected' : ''}>${_escHtml(tr('queue_global_ph', 'Globalne'))}</option>` +
             `<option value="off"${o.support === 'off' ? ' selected' : ''}>${_escHtml(tr('queue_sup_off', 'Wyłącz (brak)'))}</option>` +
             `<option value="build_plate"${o.support === 'build_plate' ? ' selected' : ''}>${_escHtml(tr('queue_sup_plate', 'Tree — tylko od stołu'))}</option>` +
             `<option value="auto"${o.support === 'auto' ? ' selected' : ''}>${_escHtml(tr('queue_sup_auto', 'Tree — wszędzie'))}</option>` +
+            `<option value="normal_snug_plate"${o.support === 'normal_snug_plate' ? ' selected' : ''}>${_escHtml(tr('queue_sup_snug_plate', 'Normal (Snug) — tylko od stołu'))}</option>` +
+            `<option value="normal_snug"${o.support === 'normal_snug' ? ' selected' : ''}>${_escHtml(tr('queue_sup_snug_auto', 'Normal (Snug) — wszędzie'))}</option>` +
           `</select></label>` +
-          `<label class="q-ovr-field${o.brim === 'on' ? '' : ' q-ovr-wide'}"><span>${_escHtml(tr('queue_ovr_brim', 'Rondo (Brim)'))}</span><select data-qovr="brim" data-qi="${idx}">` +
+          `<label class="q-ovr-field"><span>${_escHtml(tr('strength_seam_position', 'Pozycja szwu (Seam)'))}</span><select data-qovr="seam_position" data-qi="${idx}">` +
+            `<option value=""${!o.seam_position ? ' selected' : ''}>${_escHtml(tr('queue_global_ph', 'Globalne'))}</option>` +
+            `<option value="aligned"${o.seam_position === 'aligned' ? ' selected' : ''}>${_escHtml(tr('seam_aligned', 'Aligned (wyrównany)'))}</option>` +
+            `<option value="back"${o.seam_position === 'back' ? ' selected' : ''}>${_escHtml(tr('seam_back', 'Back (z tyłu)'))}</option>` +
+            `<option value="nearest"${o.seam_position === 'nearest' ? ' selected' : ''}>${_escHtml(tr('seam_nearest', 'Nearest (najbliższy)'))}</option>` +
+            `<option value="random"${o.seam_position === 'random' ? ' selected' : ''}>${_escHtml(tr('seam_random', 'Random (losowy)'))}</option>` +
+          `</select></label>` +
+          `<label class="q-ovr-field"><span>${_escHtml(tr('queue_ovr_brim', 'Rondo (Brim)'))}</span><select data-qovr="brim" data-qi="${idx}">` +
             `<option value=""${!o.brim ? ' selected' : ''}>${_escHtml(tr('queue_global_ph', 'Globalne'))}</option>` +
             `<option value="off"${o.brim === 'off' ? ' selected' : ''}>${_escHtml(tr('queue_brim_off', 'Brak'))}</option>` +
             `<option value="auto"${o.brim === 'auto' ? ' selected' : ''}>Auto</option>` +
             `<option value="on"${o.brim === 'on' ? ' selected' : ''}>${_escHtml(tr('queue_brim_manual', 'Ręczny (Outer)'))}</option>` +
           `</select></label>` +
           (o.brim === 'on'
-            ? `<div class="q-ovr-field q-ovr-brim-dims"><span>${_escHtml(tr('queue_brim_dims', 'Szer. / Odstęp (mm)'))}</span><div class="q-ovr-inline2"><input type="number" min="1" max="30" step="0.5" placeholder="5" value="${_escHtml(o.brim_width || '')}" data-qovr="brim_width" data-qi="${idx}"><input type="number" min="0" max="2" step="0.05" placeholder="0.1" value="${_escHtml(o.brim_object_gap || '')}" data-qovr="brim_object_gap" data-qi="${idx}"></div></div>`
+            ? `<div class="q-ovr-field q-ovr-wide q-ovr-brim-dims"><span>${_escHtml(tr('queue_brim_dims', 'Szer. / Odstęp (mm)'))}</span><div class="q-ovr-inline2"><input type="number" min="1" max="30" step="0.5" placeholder="5" value="${_escHtml(o.brim_width || '')}" data-qovr="brim_width" data-qi="${idx}"><input type="number" min="0" max="2" step="0.05" placeholder="0.1" value="${_escHtml(o.brim_object_gap || '')}" data-qovr="brim_object_gap" data-qi="${idx}"></div></div>`
             : '') +
         `</div>` +
         (pills.length ? `<button type="button" class="q-ovr-clear" data-qclear="${idx}">${_escHtml(tr('queue_ovr_clear', 'Wyczyść nadpisania'))}</button>` : '') +
@@ -2608,6 +2685,9 @@ function renderPlateQueue() {
         renderPlateQueue();
       } else {
         const card = el.closest('.queue-item-card');
+        if (key === 'infill_pattern') {
+          _applyQueueInfillPreviewEl(card?.querySelector('.q-infill-preview'), el.value.trim());
+        }
         const tbtn = card?.querySelector('.q-ovr-toggle');
         if (tbtn) {
           const p = _summarizeItemOverrides(plateQueue[i]);
@@ -2820,6 +2900,7 @@ sliceForm.addEventListener('submit', async (e) => {
   const ntInp = document.getElementById('nozzleTempInput');
   const fsInp = document.getElementById('fanSpeedInput');
   const ofsInp = document.getElementById('overhangFanSpeedInput');
+  const spSel = document.getElementById('seamPositionSelect');
   if (!lhInp || !wlInp || !tlInp || !blInp || !idInp || !ipSel || !badge || !details) return;
 
   const PATTERN_SVGS = {
@@ -2863,7 +2944,8 @@ sliceForm.addEventListener('submit', async (e) => {
     arachne: 'Zmienna szerokość ścieżek — dokładnie wypełnia cienkie ścianki, zaokrąglenia i detale bez mikroszczelin.',
   };
 
-  const allInputs = [lhInp, wlInp, tlInp, blInp, idInp, ipSel, wgSel, lwInp, owsInp, ntInp, btInp, flsInp, ncInp, fsInp, ofsInp, zhInp, zhtSel, tsInp, taInp, frChk].filter(Boolean);
+  window._orclipperInfillPreview = { svgs: PATTERN_SVGS, descs: PATTERN_FALLBACK_DESC };
+  const allInputs = [lhInp, wlInp, tlInp, blInp, idInp, ipSel, wgSel, lwInp, owsInp, spSel, ntInp, btInp, flsInp, ncInp, fsInp, ofsInp, zhInp, zhtSel, tsInp, taInp, frChk].filter(Boolean);
 
   function updateStrengthUI() {
     const tr = (k, fb, vars) => (window.t ? window.t(k, vars) : fb);
@@ -2898,6 +2980,11 @@ sliceForm.addEventListener('submit', async (e) => {
     if (lw) parts.push(`W:${lw}`);
     const ows = (owsInp?.value || '').trim();
     if (ows) parts.push(`${ows} mm/s`);
+    const sp = (spSel?.value || '').trim();
+    if (sp) {
+      const spMap = { aligned: 'Szew: Aligned', back: 'Szew: Back', nearest: 'Szew: Nearest', random: 'Szew: Random' };
+      parts.push(spMap[sp] || sp);
+    }
 
     const setBadge = (el, items) => {
       if (!el) return;
@@ -2945,6 +3032,7 @@ sliceForm.addEventListener('submit', async (e) => {
         ? (ipSel.options[ipSel.selectedIndex]?.textContent || ip)
         : tr('infill_name_profile', 'Wzór z profilu');
     }
+    if (typeof window._syncOpenQueueInfillPreviews === 'function') window._syncOpenQueueInfillPreviews();
     if (prevDesc) {
       const descKey = ip ? `infill_desc_${ip}` : 'infill_desc_default';
       prevDesc.textContent = tr(descKey, PATTERN_FALLBACK_DESC[ip] || PATTERN_FALLBACK_DESC['']);
@@ -3345,6 +3433,7 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
     setVal('#fanSpeedInput', s.fan_speed ?? '');
     setVal('#overhangFanSpeedInput', s.overhang_fan_speed ?? '');
     setPrintSequence(s.print_sequence === 'by_object' ? 'by_object' : 'by_layer');
+    setVal('#seamPositionSelect', s.seam_position ?? '');
 
     const rawItems = Array.isArray(proj.items) ? proj.items : [];
     const hydrated = [];
