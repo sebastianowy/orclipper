@@ -256,6 +256,15 @@
           <span style="font-size:13px;font-weight:600;"><span data-i18n="build_plate">Projekt roboczy</span> (<span id="queueCount">0</span>)</span>
           <button type="button" id="addToPlateBtn" class="btn-secondary" style="width:auto;margin:0;padding:6px 10px;font-size:12px;" data-i18n="btn_add_to_plate">+ Dodaj do projektu</button>
         </div>
+        <div id="queueSeqBar" class="queue-seq-bar">
+          <input type="hidden" id="printSequenceInput" name="print_sequence" value="by_layer">
+          <span class="queue-seq-label" data-i18n="seq_label">Kolejność druku</span>
+          <div class="seq-seg" role="group" aria-label="Print sequence">
+            <button type="button" class="seq-seg-btn active" data-seq="by_layer" data-i18n="seq_by_layer">Warstwa po warstwie</button>
+            <button type="button" class="seq-seg-btn" data-seq="by_object" data-i18n="seq_by_object">Obiekt po obiekcie</button>
+          </div>
+        </div>
+        <div id="queueSeqBanner" class="queue-seq-banner" style="display:none;"></div>
         <div id="plateQueueList" class="queue-list"></div>
       </div>
 
@@ -538,10 +547,26 @@
       </div>
     </div>
 
+    <div id="step2PlatePlanBox" class="step-card step2-plan-box" style="display:none;">
+      <div class="step2-plan-head">
+        <span class="step2-plan-title" data-i18n="step2_plate_plan_title">Plan stołu i kolejność druku</span>
+        <div id="step2PlanBadges" class="step2-plan-badges"></div>
+      </div>
+      <div id="step2PlanWarn" class="warn-box" style="display:none;margin:8px 0 0;"></div>
+      <div class="step2-plan-body">
+        <div class="step2-plan-map-col">
+          <svg id="step2PlanSvg" class="step2-plan-svg" viewBox="0 0 270 270" preserveAspectRatio="xMidYMid meet"></svg>
+          <div class="eo-bed-front" data-i18n="eo_bed_front">▲ PRZÓD STOŁU (Y=0) ▲</div>
+        </div>
+        <div id="step2PlanList" class="step2-plan-list"></div>
+      </div>
+    </div>
+
     <div id="step2MetaGrid" class="meta-grid"></div>
 
     <div id="step2SlotBox" class="step-card">
       <label for="step2SlotSelect" style="margin-top:0;font-size:13px;" data-i18n="file_slot_label">Slot / filament do druku</label>
+      <div id="step2MultiSlotSummary" class="step2-multislot-box" style="display:none;"></div>
       <div class="slot-row" style="margin-top:6px;">
         <span id="step2SlotColor" class="color-swatch" style="width:38px;height:38px;"></span>
         <select id="step2SlotSelect" style="font-size:13px;padding:9px;"></select>

@@ -295,8 +295,35 @@ def _run_upload_print_bg(
     slot: int | None,
     active_spool_id: int | None,
     slot_info: dict,
+    used_slots: list[int] | None = None,
 ) -> None:
     try:
+        if used_slots and len(used_slots) > 1 and MOONRAKER_URL:
+            try:
+                all_slots_info = fetch_slots_info() or {}
+                sync_lines = []
+                for _us in used_slots:
+                    _si = all_slots_info.get(int(_us)) or {}
+                    _usid = _si.get("spool_id")
+                    _snum = int(_us) + 1
+                    if _usid is not None:
+                        sync_lines.append(f"SAVE_VARIABLE VARIABLE=box1_slot{_snum}__spool_id VALUE={int(_usid)}")
+                        sync_lines.append(f"SET_GCODE_VARIABLE MACRO=BOX1_SLOT{_snum} VARIABLE=spool_id VALUE={int(_usid)}")
+                    _mid = QIDI_MATERIAL_IDS.get((_si.get("material") or "").upper())
+                    if _mid is not None:
+                        sync_lines.append(f"SAVE_VARIABLE VARIABLE=filament_slot{int(_us)} VALUE={_mid}")
+                    _cid = _nearest_qidi_color_id(_si.get("color") or "")
+                    if _cid is not None:
+                        sync_lines.append(f"SAVE_VARIABLE VARIABLE=color_slot{int(_us)} VALUE={_cid}")
+                if sync_lines:
+                    requests.post(
+                        f"{MOONRAKER_URL}/printer/gcode/script",
+                        json={"script": "\n".join(sync_lines)},
+                        timeout=15,
+                    ).raise_for_status()
+            except Exception:
+                pass
+
         if slot is not None and active_spool_id is not None and MOONRAKER_URL:
             old_spool_id = _get_moonraker_active_spool_id()
             if old_spool_id != active_spool_id:
@@ -389,15 +416,31 @@ def upload_gcode(
         idx = max(0, min(plate - 1, len(files) - 1))
         gcode_path = files[idx]
 
-    if slot is not None and 0 <= int(slot) < 4:
-        try:
-            raw_gc = gcode_path.read_text(encoding="utf-8", errors="ignore")
+    detected_used_slots: list[int] = []
+    detected_first_slot: int | None = None
+    try:
+        raw_gc = gcode_path.read_text(encoding="utf-8", errors="ignore")
+        _tc_set: set[int] = set()
+        _m_ext = re.search(r"\bEXTRUDER=(\d+)\b", raw_gc[:25000])
+        if _m_ext:
+            detected_first_slot = max(0, min(3, int(_m_ext.group(1))))
+            _tc_set.add(detected_first_slot)
+        for _mt in re.finditer(r"(?m)^T([0-3])(?=\s*(?:;.*)?$)", raw_gc):
+            _tc_set.add(int(_mt.group(1)))
+        for _mtc in re.finditer(r"TOOL_CHANGE_START\s+F=([0-3])\s+T=([0-3])", raw_gc):
+            _tc_set.add(int(_mtc.group(1)))
+            _tc_set.add(int(_mtc.group(2)))
+        detected_used_slots = sorted(_tc_set)
+        is_multi_slot_gc = len(detected_used_slots) > 1
+        if not is_multi_slot_gc and slot is not None and 0 <= int(slot) < 4:
             patched_gc = re.sub(r"EXTRUDER=\d+\b", f"EXTRUDER={int(slot)}", raw_gc)
             patched_gc = re.sub(r"(?m)^T\d+(?=\s*(?:;.*)?$)", f"T{int(slot)}", patched_gc)
             if patched_gc != raw_gc:
                 gcode_path.write_text(patched_gc, encoding="utf-8")
-        except Exception:
-            pass
+        elif is_multi_slot_gc:
+            slot = detected_first_slot if detected_first_slot is not None else detected_used_slots[0]
+    except Exception:
+        pass
 
     slot_info = fetch_slots_info().get(slot, {}) if slot is not None else {}
     active_spool_id = spool_id if spool_id is not None else slot_info.get("spool_id")
@@ -430,7 +473,7 @@ def upload_gcode(
             })
         _print_threading.Thread(
             target=_run_upload_print_bg,
-            args=(task_id, gcode_path, job_dir, uploaded_name, slot, active_spool_id, slot_info),
+            args=(task_id, gcode_path, job_dir, uploaded_name, slot, active_spool_id, slot_info, detected_used_slots),
             daemon=True,
         ).start()
         return {"status": "started", "task_id": task_id, "file": uploaded_name, "printing": True}

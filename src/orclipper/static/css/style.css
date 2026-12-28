@@ -1612,3 +1612,387 @@ details.scad-params-box > summary > span:first-child {
     max-height: 32px;
   }
 }
+
+/* Print sequence segmented toggle + Per-object Plate Queue cards + Step 2 Plate Plan */
+.queue-seq-bar {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 8px 0 8px;
+}
+@media (min-width: 520px) {
+  .queue-seq-bar {
+    flex-direction: row;
+    align-items: center;
+    justify-content: space-between;
+  }
+}
+.queue-seq-label {
+  font-size: 12px;
+  font-weight: 600;
+  color: #aeaeb2;
+}
+.seq-seg {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  background: #141418;
+  border: 1px solid #2e2e36;
+  border-radius: 9px;
+  padding: 2px;
+  gap: 2px;
+}
+.seq-seg-btn {
+  width: auto;
+  margin: 0;
+  padding: 6px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  border: none;
+  border-radius: 7px;
+  background: transparent;
+  color: #8e8e93;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.seq-seg-btn.active {
+  background: #2c2c34;
+  color: #f2f2f7;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.35);
+}
+.queue-seq-banner {
+  font-size: 12px;
+  line-height: 1.4;
+  padding: 8px 10px;
+  border-radius: 9px;
+  margin-bottom: 8px;
+  word-break: break-word;
+}
+.queue-seq-banner.is-ok {
+  background: rgba(48, 209, 88, 0.12);
+  border: 1px solid rgba(48, 209, 88, 0.35);
+  color: #86efac;
+}
+.queue-seq-banner.is-warn {
+  background: rgba(255, 159, 10, 0.12);
+  border: 1px solid rgba(255, 159, 10, 0.4);
+  color: #ffd080;
+}
+.queue-seq-banner.is-info {
+  background: rgba(10, 132, 255, 0.1);
+  border: 1px solid rgba(10, 132, 255, 0.3);
+  color: #93c5fd;
+}
+
+.queue-item.queue-item-card {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 8px;
+  padding: 10px 11px;
+  background: #1b1b20;
+  border: 1px solid #2e2e36;
+  border-radius: 11px;
+}
+.q-card-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.q-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.q-title-row strong {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.q-ord-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: rgba(10, 132, 255, 0.22);
+  border: 1px solid rgba(10, 132, 255, 0.45);
+  color: #7cc4ff;
+  font-size: 11px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+.q-slot-dot,
+.ms-slot-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  flex-shrink: 0;
+}
+.q-card-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+.q-slot-wrap {
+  flex: 1 1 160px;
+  margin: 0;
+  min-width: 0;
+}
+.q-slot-sel {
+  width: 100%;
+  height: 32px;
+  margin: 0;
+  padding: 0 26px 0 9px;
+  font-size: 12px;
+  border-radius: 8px;
+  background-color: #24242b;
+  border: 1px solid #383842;
+  color: #f2f2f7;
+}
+.q-ovr-toggle {
+  width: auto;
+  margin: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid #383842;
+  background: #24242b;
+  color: #d1d1d6;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.q-ovr-toggle.has-ovr {
+  border-color: rgba(10, 132, 255, 0.55);
+  background: rgba(10, 132, 255, 0.16);
+  color: #7cc4ff;
+}
+.q-override-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.q-ovr-pill {
+  font-size: 11px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: #26262e;
+  border: 1px solid #363640;
+  color: #c7c7cc;
+}
+.q-ovr-drawer {
+  padding-top: 8px;
+  border-top: 1px solid #2b2b33;
+}
+.q-ovr-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+@media (min-width: 480px) {
+  .q-ovr-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .q-ovr-wide {
+    grid-column: 1 / -1;
+  }
+}
+.q-ovr-field {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  margin: 0;
+  min-width: 0;
+}
+.q-ovr-field > span {
+  font-size: 11px;
+  color: #aeaeb2;
+  font-weight: 500;
+}
+.q-ovr-field input,
+.q-ovr-field select {
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 32px;
+  margin: 0;
+  padding: 0 8px;
+  font-size: 12px;
+  border-radius: 7px;
+  background-color: #24242b;
+  border: 1px solid #383842;
+  color: #f2f2f7;
+}
+.q-ovr-inline2 {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.q-ovr-clear {
+  width: auto;
+  margin: 8px 0 0;
+  padding: 4px 10px;
+  border-radius: 7px;
+  border: 1px solid rgba(255, 69, 58, 0.35);
+  background: rgba(255, 69, 58, 0.1);
+  color: #ff8a80;
+  font-size: 11px;
+  cursor: pointer;
+}
+@media (max-width: 519px) {
+  .q-slot-sel,
+  .q-ovr-field input,
+  .q-ovr-field select {
+    font-size: 16px;
+    height: 36px;
+  }
+}
+
+/* Step 2 Plate Plan SVG + Multi-slot summary */
+.step2-plan-box {
+  margin-top: 10px;
+}
+.step2-plan-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+}
+.step2-plan-title {
+  font-size: 13px;
+  font-weight: 700;
+  color: #f2f2f7;
+}
+.step2-plan-badges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.plan-pill {
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: #26262e;
+  border: 1px solid #3a3a44;
+  color: #d1d1d6;
+}
+.plan-pill.is-byobj {
+  background: rgba(10, 132, 255, 0.18);
+  border-color: rgba(10, 132, 255, 0.45);
+  color: #7cc4ff;
+}
+.plan-pill.is-ok {
+  background: rgba(48, 209, 88, 0.16);
+  border-color: rgba(48, 209, 88, 0.4);
+  color: #86efac;
+}
+.plan-pill.is-warn {
+  background: rgba(255, 159, 10, 0.16);
+  border-color: rgba(255, 159, 10, 0.45);
+  color: #ffd080;
+}
+.step2-plan-body {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+  margin-top: 10px;
+}
+@media (min-width: 540px) {
+  .step2-plan-body {
+    grid-template-columns: 200px minmax(0, 1fr);
+    align-items: start;
+  }
+}
+.step2-plan-map-col {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  background: #121216;
+  border: 1px solid #2c2c34;
+  border-radius: 10px;
+  padding: 8px 8px 5px;
+}
+.step2-plan-svg {
+  width: 100%;
+  max-width: 210px;
+  aspect-ratio: 1 / 1;
+  background: #18181d;
+  border: 1px solid #35353e;
+  border-radius: 7px;
+  display: block;
+}
+.step2-plan-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 225px;
+  overflow-y: auto;
+}
+.step2-plan-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 9px;
+  border-radius: 8px;
+  background: #1c1c22;
+  border: 1px solid #2d2d36;
+}
+.step2-plan-ord {
+  font-size: 11px;
+  font-weight: 800;
+  color: #7cc4ff;
+  min-width: 22px;
+}
+.step2-plan-item-txt {
+  min-width: 0;
+  flex: 1;
+}
+.step2-plan-item-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: #f2f2f7;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.step2-plan-item-sub {
+  font-size: 11px;
+  color: #8e8e93;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.step2-multislot-box {
+  margin-top: 8px;
+}
+.ms-slot-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.ms-slot-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border-radius: 8px;
+  background: #222228;
+  border: 1px solid #363640;
+  font-size: 12px;
+  color: #f2f2f7;
+}
+.ms-slot-note {
+  margin-top: 7px;
+  font-size: 12px;
+  line-height: 1.4;
+  color: #aeaeb2;
+}
