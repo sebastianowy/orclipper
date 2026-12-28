@@ -647,6 +647,7 @@ async def slice_model(
                 _item_fil = str(item.get("filament") or "").strip()
                 _item_ovr = item.get("overrides") if isinstance(item.get("overrides"), dict) else {}
                 _item_dz = item.get("dims_z")
+                _item_orig_dims = item.get("orig_dims") if isinstance(item.get("orig_dims"), dict) else None
                 _item_label = orig_name if itype == "file" else str(item.get("name") or base)
 
                 if itype == "file":
@@ -666,6 +667,7 @@ async def slice_model(
                         "filament": _item_fil,
                         "overrides": _item_ovr,
                         "dims_z": _item_dz,
+                        "orig_dims": _item_orig_dims,
                     })
                 elif itype == "scad":
                     recipe_items.append({
@@ -683,6 +685,7 @@ async def slice_model(
                         "filament": _item_fil,
                         "overrides": _item_ovr,
                         "dims_z": _item_dz,
+                        "orig_dims": _item_orig_dims,
                     })
                 in_path = _maybe_transform(in_path, item.get("scale_x", 1.0), item.get("scale_y", 1.0), item.get("scale_z", 1.0), item.get("rot_x", 0), item.get("rot_y", 0), item.get("rot_z", 0))
                 all_inputs.extend([in_path] * icopies)

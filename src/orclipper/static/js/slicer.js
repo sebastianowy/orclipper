@@ -2382,6 +2382,63 @@ function _getGlobalBaseline() {
   };
 }
 
+function _isItemScaled(item) {
+  const sx = Number(item?.scale_x) || 1;
+  const sy = Number(item?.scale_y) || 1;
+  const sz = Number(item?.scale_z) || 1;
+  return Math.abs(sx - 1) > 0.001 || Math.abs(sy - 1) > 0.001 || Math.abs(sz - 1) > 0.001;
+}
+
+function _isItemUniformScale(item) {
+  if (typeof item?._uniform_scale === 'boolean') return item._uniform_scale;
+  const sx = Number(item?.scale_x) || 1;
+  const sy = Number(item?.scale_y) || 1;
+  const sz = Number(item?.scale_z) || 1;
+  return Math.abs(sx - sy) < 0.001 && Math.abs(sy - sz) < 0.001;
+}
+
+function _fmtScalePct(factor) {
+  const pct = Math.round((Number(factor) || 1) * 1000) / 10;
+  return Number.isInteger(pct) ? String(pct) : pct.toFixed(1);
+}
+
+function _syncItemDimsFromOrig(item) {
+  if (!item) return;
+  const od = item.orig_dims;
+  if (od && Number(od.x) > 0 && Number(od.y) > 0 && Number(od.z) > 0) {
+    const sx = Number(item.scale_x) || 1;
+    const sy = Number(item.scale_y) || 1;
+    const sz = Number(item.scale_z) || 1;
+    const dx = Math.round(Number(od.x) * sx * 10) / 10;
+    const dy = Math.round(Number(od.y) * sy * 10) / 10;
+    const dz = Math.round(Number(od.z) * sz * 10) / 10;
+    item.dims = `${dx}×${dy}×${dz} mm`;
+    item.dims_z = dz;
+  }
+}
+
+function _formatQueueItemMeta(item) {
+  const sx = Math.round((Number(item.scale_x) || 1) * 100);
+  const sy = Math.round((Number(item.scale_y) || 1) * 100);
+  const sz = Math.round((Number(item.scale_z) || 1) * 100);
+  const fallbackScale = (sx === 100 && sy === 100 && sz === 100)
+    ? ''
+    : (sx === sy && sy === sz ? ` · ${sx}%` : ` · ${sx}/${sy}/${sz}%`);
+  const scaleTxt = item.dims ? ` · ${item.dims}` : fallbackScale;
+  return `${item.type === 'scad' ? 'SCAD' : 'Plik'}${scaleTxt}`;
+}
+
+function _syncQueueOrderLive() {
+  const orderInfo = _computeByObjectOrder();
+  updateQueueSeqBanner(orderInfo);
+  if (!plateQueueList) return;
+  const cards = plateQueueList.querySelectorAll('.queue-item-card');
+  cards.forEach((c, idx) => {
+    const b = c.querySelector('.q-ord-badge');
+    if (b) b.textContent = `#${orderInfo.orderMap.get(idx) || (idx + 1)}`;
+  });
+}
+
 function _getItemDiffFlags(item) {
   const g = _getGlobalBaseline();
   const o = (item && item.overrides) || {};
@@ -2409,7 +2466,9 @@ function _getItemDiffFlags(item) {
     brim_width: brim === 'on' && Boolean(bw) && (g.brim !== 'on' || !_sameNumStr(bw, g.brim_width)),
     brim_object_gap: brim === 'on' && Boolean(bg) && (g.brim !== 'on' || !_sameNumStr(bg, g.brim_object_gap)),
   };
+  diff.scale = _isItemScaled(item);
   diff.ovrDiffCount = [
+    diff.scale,
     diff.filament,
     diff.infill_density,
     diff.infill_pattern,
@@ -2426,6 +2485,13 @@ function _summarizeItemOverrides(item) {
   const pills = [];
   const o = item.overrides || {};
   const diff = _getItemDiffFlags(item);
+  if (diff.scale) {
+    const sx = _fmtScalePct(item.scale_x);
+    const sy = _fmtScalePct(item.scale_y);
+    const sz = _fmtScalePct(item.scale_z);
+    const lbl = (sx === sy && sy === sz) ? `${sx}%` : `${sx}/${sy}/${sz}%`;
+    pills.push({ text: lbl, isDiff: true });
+  }
   if (item.filament) {
     const shortFil = String(item.filament).replace(/\.json$/i, '').slice(0, 22);
     pills.push({ text: shortFil, isDiff: diff.filament });
@@ -2491,6 +2557,28 @@ function _syncCardDiffHighlights(card, item) {
     const lbl = field?.querySelector(':scope > span');
     if (lbl) lbl.dataset.sameLbl = sameLbl;
   });
+
+  const scaleGrp = card.querySelector('.q-scale-group');
+  if (scaleGrp) {
+    const sx = Number(item.scale_x) || 1;
+    const sy = Number(item.scale_y) || 1;
+    const sz = Number(item.scale_z) || 1;
+    const axisDiff = {
+      all: diff.scale,
+      x: Math.abs(sx - 1) > 0.001,
+      y: Math.abs(sy - 1) > 0.001,
+      z: Math.abs(sz - 1) > 0.001,
+    };
+    scaleGrp.querySelector('.q-scale-title')?.classList.toggle('is-diff', diff.scale);
+    const rstBtn = scaleGrp.querySelector('.q-scale-reset');
+    if (rstBtn) rstBtn.disabled = !diff.scale;
+    scaleGrp.querySelectorAll('[data-qspct]').forEach((el) => {
+      el.closest('.q-ovr-field')?.classList.toggle('is-diff', Boolean(axisDiff[el.dataset.qspct]));
+    });
+    scaleGrp.querySelectorAll('[data-qsdim]').forEach((el) => {
+      el.closest('.q-ovr-field')?.classList.toggle('is-diff', Boolean(axisDiff[el.dataset.qsdim]));
+    });
+  }
 
   card.querySelectorAll('.q-ovr-group').forEach((grp) => {
     grp.classList.toggle('has-diff', Boolean(grp.querySelector('.q-ovr-field.is-diff')));
@@ -2715,11 +2803,12 @@ function renderPlateQueue() {
     const row = document.createElement('div');
     row.className = 'queue-item queue-item-card' + (item._open ? ' is-open' : '');
 
-    const sx = Math.round(item.scale_x * 100);
-    const sy = Math.round(item.scale_y * 100);
-    const sz = Math.round(item.scale_z * 100);
-    const fallbackScale = (sx === 100 && sy === 100 && sz === 100) ? '' : (sx === sy && sy === sz ? ` · ${sx}%` : ` · ${sx}/${sy}/${sz}%`);
-    const scaleTxt = item.dims ? ` · ${item.dims}` : fallbackScale;
+    const itemMetaTxt = _formatQueueItemMeta(item);
+    const isUniform = _isItemUniformScale(item);
+    const isScaled = _isItemScaled(item);
+    const od = item.orig_dims;
+    const hasOrigDims = Boolean(od && Number(od.x) > 0 && Number(od.y) > 0 && Number(od.z) > 0);
+    const hasPrintOvr = Boolean(item.filament || Object.values(o).some((v) => String(v || '').trim() !== ''));
     const ordBadge = seq === 'by_object' ? `<span class="q-ord-badge">#${ordNum}</span>` : '';
     const infillPv = _getQueueInfillPreviewData(o.infill_pattern || '');
     const pillsHtml = (!item._open && pills.length)
@@ -2730,7 +2819,7 @@ function renderPlateQueue() {
       `<div class="q-card-top">` +
         `<div class="queue-item-info">` +
           `<div class="q-title-row">${ordBadge}<i class="q-slot-dot" style="background:${_escHtml(slotMeta.color)};"></i><strong title="${_escHtml(item.name)}">${_escHtml(item.name)}</strong></div>` +
-          `<span class="queue-item-meta">${item.type === 'scad' ? 'SCAD' : 'Plik'}${_escHtml(scaleTxt)}</span>` +
+          `<span class="queue-item-meta">${_escHtml(itemMetaTxt)}</span>` +
         `</div>` +
         `<div class="queue-item-actions">` +
           `<span style="font-size:12px;color:#aeaeb2;">×</span>` +
@@ -2747,6 +2836,29 @@ function renderPlateQueue() {
       pillsHtml +
       `<div class="q-ovr-drawer" style="display:${item._open ? 'block' : 'none'};">` +
         `<div class="q-ovr-grid">` +
+          `<div class="q-ovr-group q-ovr-wide q-scale-group">` +
+            `<div class="q-scale-head">` +
+              `<span class="q-scale-title">${_escHtml(tr('queue_scale_title', 'Wymiary i skalowanie'))}</span>` +
+              `<div class="q-scale-tools">` +
+                `<label class="q-scale-lock"><input type="checkbox" data-qsuniform="${idx}"${isUniform ? ' checked' : ''}><span>${_escHtml(tr('queue_scale_uniform', 'Proporcje'))}</span></label>` +
+                `<button type="button" class="q-scale-reset" data-qsreset="${idx}"${isScaled ? '' : ' disabled'}>↺ 100%</button>` +
+              `</div>` +
+            `</div>` +
+            (isUniform
+              ? `<label class="q-ovr-field"><span>${_escHtml(tr('queue_scale_pct', 'Skala (%)'))}</span><input type="number" min="5" max="1000" step="1" value="${_escHtml(_fmtScalePct(item.scale_x))}" data-qspct="all" data-qi="${idx}"></label>`
+              : `<div class="q-scale-3col">` +
+                  `<label class="q-ovr-field"><span>X (%)</span><input type="number" min="5" max="1000" step="1" value="${_escHtml(_fmtScalePct(item.scale_x))}" data-qspct="x" data-qi="${idx}"></label>` +
+                  `<label class="q-ovr-field"><span>Y (%)</span><input type="number" min="5" max="1000" step="1" value="${_escHtml(_fmtScalePct(item.scale_y))}" data-qspct="y" data-qi="${idx}"></label>` +
+                  `<label class="q-ovr-field"><span>Z (%)</span><input type="number" min="5" max="1000" step="1" value="${_escHtml(_fmtScalePct(item.scale_z))}" data-qspct="z" data-qi="${idx}"></label>` +
+                `</div>`) +
+            (hasOrigDims
+              ? `<div class="q-scale-3col">` +
+                  `<label class="q-ovr-field"><span>X (mm)</span><input type="number" min="0.5" max="500" step="0.5" value="${(Number(od.x) * (Number(item.scale_x) || 1)).toFixed(1)}" data-qsdim="x" data-qi="${idx}"></label>` +
+                  `<label class="q-ovr-field"><span>Y (mm)</span><input type="number" min="0.5" max="500" step="0.5" value="${(Number(od.y) * (Number(item.scale_y) || 1)).toFixed(1)}" data-qsdim="y" data-qi="${idx}"></label>` +
+                  `<label class="q-ovr-field"><span>Z (mm)</span><input type="number" min="0.5" max="500" step="0.5" value="${(Number(od.z) * (Number(item.scale_z) || 1)).toFixed(1)}" data-qsdim="z" data-qi="${idx}"></label>` +
+                `</div>`
+              : `<div class="q-scale-no-dims">${_escHtml(tr('queue_scale_no_dims', 'Brak wymiarów bazowych w mm — użyj skali % lub edytuj model w podglądzie 3D.'))}</div>`) +
+          `</div>` +
           `<label class="q-ovr-field q-ovr-wide"><span>${_escHtml(tr('queue_ovr_filament', 'Profil filamentu'))}</span><select data-qfil="${idx}">${_buildFilamentOptionsHtml(item.filament || '')}</select></label>` +
           `<div class="q-ovr-group q-ovr-wide">` +
             `<div class="q-ovr-group-grid">` +
@@ -2796,7 +2908,7 @@ function renderPlateQueue() {
               : '') +
           `</div>` +
         `</div>` +
-        (pills.length ? `<button type="button" class="q-ovr-clear" data-qclear="${idx}">${_escHtml(tr('queue_ovr_clear', 'Wyczyść nadpisania'))}</button>` : '') +
+        (hasPrintOvr ? `<button type="button" class="q-ovr-clear" data-qclear="${idx}">${_escHtml(tr('queue_ovr_clear', 'Wyczyść nadpisania'))}</button>` : '') +
       `</div>`;
 
     plateQueueList.appendChild(row);
@@ -2856,7 +2968,114 @@ function renderPlateQueue() {
     el.addEventListener('change', syncOvr);
     if (el.tagName === 'INPUT') el.addEventListener('input', syncOvr);
   });
-  plateQueueList.querySelectorAll('button[data-qclear]').forEach((btn) => {
+  plateQueueList.querySelectorAll('input[data-qsuniform]').forEach((chk) => {
+    chk.addEventListener('change', () => {
+      const i = Number(chk.dataset.qsuniform);
+      const it = plateQueue[i];
+      if (!it) return;
+      it._uniform_scale = chk.checked;
+      if (chk.checked) {
+        const f = Number(it.scale_x) || 1;
+        it.scale_x = f;
+        it.scale_y = f;
+        it.scale_z = f;
+        _syncItemDimsFromOrig(it);
+      }
+      renderPlateQueue();
+    });
+  });
+  plateQueueList.querySelectorAll('button[data-qsreset]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.qsreset);
+      const it = plateQueue[i];
+      if (!it) return;
+      it.scale_x = 1;
+      it.scale_y = 1;
+      it.scale_z = 1;
+      _syncItemDimsFromOrig(it);
+      renderPlateQueue();
+    });
+  });
+  const _syncCardScaleInputs = (card, it, skipEl) => {
+    const od = it.orig_dims;
+    const hasOd = Boolean(od && Number(od.x) > 0 && Number(od.y) > 0 && Number(od.z) > 0);
+    card.querySelectorAll('input[data-qspct]').forEach((inp) => {
+      if (inp === skipEl) return;
+      const ax = inp.dataset.qspct;
+      const f = ax === 'all' ? it.scale_x : it[`scale_${ax}`];
+      inp.value = _fmtScalePct(f);
+    });
+    if (hasOd) {
+      card.querySelectorAll('input[data-qsdim]').forEach((inp) => {
+        if (inp === skipEl) return;
+        const ax = inp.dataset.qsdim;
+        inp.value = (Number(od[ax]) * (Number(it[`scale_${ax}`]) || 1)).toFixed(1);
+      });
+    }
+    const metaEl = card.querySelector('.queue-item-meta');
+    if (metaEl) metaEl.textContent = _formatQueueItemMeta(it);
+    _syncCardDiffHighlights(card, it);
+    _syncQueueOrderLive();
+  };
+  plateQueueList.querySelectorAll('input[data-qspct]').forEach((inp) => {
+    const applyPct = () => {
+      const i = Number(inp.dataset.qi);
+      const it = plateQueue[i];
+      if (!it) return;
+      const v = parseFloat(String(inp.value).replace(',', '.'));
+      if (!Number.isFinite(v) || v < 5 || v > 1000) return;
+      const f = v / 100;
+      const ax = inp.dataset.qspct;
+      if (ax === 'all') {
+        it.scale_x = f;
+        it.scale_y = f;
+        it.scale_z = f;
+      } else {
+        it[`scale_${ax}`] = f;
+      }
+      _syncItemDimsFromOrig(it);
+      _syncCardScaleInputs(inp.closest('.queue-item-card'), it, inp);
+    };
+    inp.addEventListener('input', applyPct);
+    inp.addEventListener('change', applyPct);
+    inp.addEventListener('blur', () => {
+      const it = plateQueue[Number(inp.dataset.qi)];
+      if (!it) return;
+      const ax = inp.dataset.qspct;
+      inp.value = _fmtScalePct(ax === 'all' ? it.scale_x : it[`scale_${ax}`]);
+    });
+  });
+  plateQueueList.querySelectorAll('input[data-qsdim]').forEach((inp) => {
+    const applyDim = () => {
+      const i = Number(inp.dataset.qi);
+      const it = plateQueue[i];
+      const od = it?.orig_dims;
+      const ax = inp.dataset.qsdim;
+      if (!it || !od || !(Number(od[ax]) > 0)) return;
+      const mm = parseFloat(String(inp.value).replace(',', '.'));
+      if (!Number.isFinite(mm) || mm < 0.5 || mm > 500) return;
+      const f = Math.max(0.05, Math.min(10, mm / Number(od[ax])));
+      if (_isItemUniformScale(it)) {
+        it.scale_x = f;
+        it.scale_y = f;
+        it.scale_z = f;
+      } else {
+        it[`scale_${ax}`] = f;
+      }
+      _syncItemDimsFromOrig(it);
+      _syncCardScaleInputs(inp.closest('.queue-item-card'), it, inp);
+    };
+    inp.addEventListener('input', applyDim);
+    inp.addEventListener('change', applyDim);
+    inp.addEventListener('blur', () => {
+      const it = plateQueue[Number(inp.dataset.qi)];
+      const od = it?.orig_dims;
+      const ax = inp.dataset.qsdim;
+      if (!it || !od || !(Number(od[ax]) > 0)) return;
+      inp.value = (Number(od[ax]) * (Number(it[`scale_${ax}`]) || 1)).toFixed(1);
+    });
+  });
+    plateQueueList.querySelectorAll('button[data-qclear]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const i = Number(btn.dataset.qclear);
       plateQueue[i].overrides = {};
@@ -2902,6 +3121,16 @@ addToPlateBtn?.addEventListener('click', () => {
   const dx = fmtDim('dimX'), dy = fmtDim('dimY'), dz = fmtDim('dimZ');
   const dims = (dx && dy && dz) ? `${dx}×${dy}×${dz} mm` : '';
   const dzVal = dz ? Number(dz) : null;
+  const _curOrigDims = (origDims && origDims.x > 0 && origDims.y > 0 && origDims.z > 0)
+    ? { x: Math.round(origDims.x * 100) / 100, y: Math.round(origDims.y * 100) / 100, z: Math.round(origDims.z * 100) / 100 }
+    : ((dx && dy && dz)
+        ? {
+            x: Math.round((Number(dx) / (scaleFactors.x || 1)) * 100) / 100,
+            y: Math.round((Number(dy) / (scaleFactors.y || 1)) * 100) / 100,
+            z: Math.round((Number(dz) / (scaleFactors.z || 1)) * 100) / 100,
+          }
+        : null);
+  const _curUniform = Math.abs(scaleFactors.x - scaleFactors.y) < 1e-4 && Math.abs(scaleFactors.y - scaleFactors.z) < 1e-4;
   if (activeTab === 'file') {
     if (!fileInput.files.length) {
       setStatus('err', 'status_select_model');
@@ -2912,13 +3141,13 @@ addToPlateBtn?.addEventListener('click', () => {
       setStatus('err', 'status_gcode_no_plate');
       return;
     }
-    plateQueue.push({ type: 'file', name: f.name, file: f, copies, dims, dims_z: dzVal, scale_x: scaleFactors.x, scale_y: scaleFactors.y, scale_z: scaleFactors.z, rot_x: rotAngles.x, rot_y: rotAngles.y, rot_z: rotAngles.z, slot: null, filament: '', overrides: {} });
+    plateQueue.push({ type: 'file', name: f.name, file: f, copies, dims, dims_z: dzVal, orig_dims: _curOrigDims, _uniform_scale: _curUniform, scale_x: scaleFactors.x, scale_y: scaleFactors.y, scale_z: scaleFactors.z, rot_x: rotAngles.x, rot_y: rotAngles.y, rot_z: rotAngles.z, slot: null, filament: '', overrides: {} });
   } else {
     if (!scadCode.value.trim() || !scadName.value.trim()) {
       setStatus('err', 'status_scad_name_required');
       return;
     }
-    plateQueue.push({ type: 'scad', name: scadName.value.trim(), scad_code: scadCode.value, copies, dims, dims_z: dzVal, scale_x: scaleFactors.x, scale_y: scaleFactors.y, scale_z: scaleFactors.z, rot_x: rotAngles.x, rot_y: rotAngles.y, rot_z: rotAngles.z, slot: null, filament: '', overrides: {} });
+    plateQueue.push({ type: 'scad', name: scadName.value.trim(), scad_code: scadCode.value, copies, dims, dims_z: dzVal, orig_dims: _curOrigDims, _uniform_scale: _curUniform, scale_x: scaleFactors.x, scale_y: scaleFactors.y, scale_z: scaleFactors.z, rot_x: rotAngles.x, rot_y: rotAngles.y, rot_z: rotAngles.z, slot: null, filament: '', overrides: {} });
   }
   renderPlateQueue();
   setStatus('info', 'status_added_to_plate', { count: plateQueue.length });
@@ -2958,6 +3187,7 @@ sliceForm.addEventListener('submit', async (e) => {
           filament: item.filament || '',
           overrides: item.overrides || {},
           dims_z: item.dims_z ?? null,
+          orig_dims: item.orig_dims || null,
         };
         if (item.type === 'file') {
           fd.append('files', item.file, item.file.name);
@@ -3504,8 +3734,13 @@ addToPlateBtn?.addEventListener('click', (e) => {
   const dims = origDims
     ? `${(origDims.x * scaleFactors.x).toFixed(0)}×${(origDims.y * scaleFactors.y).toFixed(0)}×${(origDims.z * scaleFactors.z).toFixed(0)} mm`
     : (prev.dims || '');
+  const nextOrigDims = (origDims && origDims.x > 0 && origDims.y > 0 && origDims.z > 0)
+    ? { x: Math.round(origDims.x * 100) / 100, y: Math.round(origDims.y * 100) / 100, z: Math.round(origDims.z * 100) / 100 }
+    : (prev.orig_dims || null);
   const keepMeta = {
     dims_z,
+    orig_dims: nextOrigDims,
+    _uniform_scale: Math.abs(scaleFactors.x - scaleFactors.y) < 1e-4 && Math.abs(scaleFactors.y - scaleFactors.z) < 1e-4,
     slot: prev.slot ?? null,
     filament: prev.filament || '',
     overrides: prev.overrides || {},
@@ -3643,13 +3878,18 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
       || Object.values(hydrated[0].overrides || {}).some((v) => String(v || '').trim() !== '')
     );
     if (hydrated.length > 1 || hasSingleCustom) {
-      hydrated.forEach((h) => plateQueue.push({
-        ...h,
-        slot: h.slot ?? null,
-        filament: h.filament || '',
-        overrides: h.overrides || {},
-        dims_z: h.dims_z ?? null,
-      }));
+      hydrated.forEach((h) => {
+        const entry = {
+          ...h,
+          slot: h.slot ?? null,
+          filament: h.filament || '',
+          overrides: h.overrides || {},
+          dims_z: h.dims_z ?? null,
+          orig_dims: h.orig_dims || null,
+        };
+        _syncItemDimsFromOrig(entry);
+        plateQueue.push(entry);
+      });
       renderPlateQueue();
       await loadPlateItemIntoEditor(hydrated[0]);
     } else if (hydrated.length === 1) {

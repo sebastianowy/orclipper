@@ -531,5 +531,9 @@
   "preview_kicker_wall_gen": "Preview · Wall generator",
   "queue_brim_width_label": "Brim width (mm)",
   "queue_brim_gap_label": "Brim gap (mm)",
-  "queue_same_as_global": "same as global"
+  "queue_same_as_global": "same as global",
+  "queue_scale_title": "Dimensions & scaling",
+  "queue_scale_uniform": "Proportional",
+  "queue_scale_pct": "Scale (%)",
+  "queue_scale_no_dims": "No base mm dimensions — use % scale or edit the model in 3D preview."
 }

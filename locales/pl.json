@@ -531,5 +531,9 @@
   "preview_kicker_wall_gen": "Podgląd · Generator ścianek",
   "queue_brim_width_label": "Szerokość brimu (mm)",
   "queue_brim_gap_label": "Odstęp brimu (mm)",
-  "queue_same_as_global": "jak globalne"
+  "queue_same_as_global": "jak globalne",
+  "queue_scale_title": "Wymiary i skalowanie",
+  "queue_scale_uniform": "Proporcje",
+  "queue_scale_pct": "Skala (%)",
+  "queue_scale_no_dims": "Brak wymiarów bazowych w mm — użyj skali % lub edytuj model w podglądzie 3D."
 }
