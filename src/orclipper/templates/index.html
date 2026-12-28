@@ -308,6 +308,13 @@
           <span data-i18n="supports">Podpory (Tree)</span>
         </label>
         <div class="check-item sub-option-row support-sub-row" id="supportBuildPlateWrap" style="display:none;">
+          <span class="support-param-group">
+            <span class="support-param-label" data-i18n="support_type_label">Typ</span>
+            <select id="supportType" name="support_type" class="support-type-sel">
+              <option value="tree" data-i18n="support_type_tree">Tree (auto)</option>
+              <option value="normal_snug" data-i18n="support_type_normal_snug">Normal (Snug)</option>
+            </select>
+          </span>
           <label class="support-sub-chk">
             <input type="checkbox" id="supportBuildPlateOnly" name="support_on_build_plate_only" value="true" checked>
             <span data-i18n="support_build_plate_only">Tylko od stołu</span>
@@ -315,6 +322,11 @@
           <span class="support-param-group">
             <span class="support-param-label" data-i18n="support_top_z_label">Top Z</span>
             <input type="number" id="supportTopZ" name="support_top_z_distance" min="0" max="1" step="0.02" placeholder="0.20" />
+            <span>mm</span>
+          </span>
+          <span class="support-param-group">
+            <span class="support-param-label" data-i18n="support_interface_spacing_label">Interface</span>
+            <input type="number" id="supportInterfaceSpacing" name="support_interface_spacing" min="0" max="2" step="0.05" placeholder="0.20" />
             <span>mm</span>
           </span>
           <span class="support-param-group">
@@ -357,7 +369,9 @@
             <input type="number" id="bottomShellsInput" name="bottom_shell_layers" min="0" max="50" step="1" placeholder="Z profilu">
             <small class="strength-help" data-i18n="strength_help_bottom">Pełne warstwy podstawy przy stole</small>
           </label>
-          <label class="strength-field">
+          <div class="strength-preview-group strength-field-wide">
+            <div class="strength-preview-group-grid">
+              <label class="strength-field">
             <span data-i18n="strength_infill">Wypełnienie (%)</span>
             <input type="number" id="infillDensityInput" name="infill_density" min="0" max="100" step="5" placeholder="Z profilu">
             <small class="strength-help" data-i18n="strength_help_infill">Gęstość wnętrza (0% puste, 100% pełne)</small>
@@ -379,6 +393,17 @@
             </select>
             <small class="strength-help" data-i18n="strength_help_pattern">Geometria kratownicy w środku modelu</small>
           </label>
+            </div>
+            <div class="infill-preview infill-preview-attached">
+              <div id="infillPreviewSvg" class="infill-preview-svg" aria-hidden="true"></div>
+              <div class="infill-preview-meta">
+                <div class="preview-kicker" data-i18n="preview_kicker_infill">Podgląd · Wzór wypełnienia</div>
+                <div id="infillPreviewName" class="infill-preview-name">Z profilu</div>
+                <div id="infillPreviewDesc" class="infill-preview-desc">Używa wzoru zapisanego w wybranym profilu procesu.</div>
+              </div>
+            </div>
+          </div>
+            <div class="strength-preview-group strength-field-wide">
             <label class="strength-field">
               <span data-i18n="label_wall_generator">Generator ścianek</span>
               <select id="wallGeneratorSelect" name="wall_generator">
@@ -388,6 +413,15 @@
               </select>
               <small class="strength-help" data-i18n="strength_help_wall_gen">Sposób generowania ścieżek ścianek</small>
             </label>
+            <div class="infill-preview infill-preview-attached">
+              <div id="wallGenPreviewSvg" class="infill-preview-svg" aria-hidden="true"></div>
+              <div class="infill-preview-meta">
+                <div class="preview-kicker" data-i18n="preview_kicker_wall_gen">Podgląd · Generator ścianek</div>
+                <div id="wallGenPreviewName" class="infill-preview-name">Generator z profilu</div>
+                <div id="wallGenPreviewDesc" class="infill-preview-desc">Używa generatora ścianek zapisanego w wybranym profilu procesu.</div>
+              </div>
+            </div>
+          </div>
           <label class="strength-field">
             <span data-i18n="strength_line_width">Szerokość ścieżki (mm)</span>
             <input type="number" id="lineWidthInput" name="line_width" min="0.20" max="1.20" step="0.02" placeholder="Z profilu">
@@ -398,7 +432,7 @@
             <input type="number" id="outerWallSpeedInput" name="outer_wall_speed" min="10" max="500" step="5" placeholder="Z profilu">
             <small class="strength-help" data-i18n="strength_help_outer_wall_speed">45–60 mm/s poprawia jakość powierzchni i zgrzanie warstw</small>
           </label>
-          <label class="strength-field">
+          <label class="strength-field strength-field-wide">
             <span data-i18n="strength_seam_position">Pozycja szwu (Seam)</span>
             <select id="seamPositionSelect" name="seam_position">
               <option value="" data-i18n="strength_from_profile">Z profilu</option>
@@ -409,22 +443,6 @@
             </select>
             <small class="strength-help" data-i18n="strength_help_seam_position">Miejsce łączenia obrysów (Back chowa szew z tyłu)</small>
           </label>
-          </div>
-
-        <div class="infill-preview">
-          <div id="infillPreviewSvg" class="infill-preview-svg" aria-hidden="true"></div>
-          <div class="infill-preview-meta">
-            <div id="infillPreviewName" class="infill-preview-name">Z profilu</div>
-            <div id="infillPreviewDesc" class="infill-preview-desc">Używa wzoru zapisanego w wybranym profilu procesu.</div>
-          </div>
-        </div>
-
-          <div class="infill-preview">
-            <div id="wallGenPreviewSvg" class="infill-preview-svg" aria-hidden="true"></div>
-            <div class="infill-preview-meta">
-              <div id="wallGenPreviewName" class="infill-preview-name">Generator z profilu</div>
-              <div id="wallGenPreviewDesc" class="infill-preview-desc">Używa generatora ścianek zapisanego w wybranym profilu procesu.</div>
-            </div>
           </div>
 
         <div class="strength-presets">
@@ -471,6 +489,11 @@
             <span data-i18n="strength_overhang_fan_speed">Nawiew na nawisach (%)</span>
             <input type="number" id="overhangFanSpeedInput" name="overhang_fan_speed" min="0" max="100" step="5" placeholder="Z profilu">
             <small class="strength-help" data-i18n="strength_help_overhang_fan_speed">Podbicie wentylatora na mostach i nawisach (np. 45–50%)</small>
+          </label>
+          <label class="strength-field strength-field-wide">
+            <span data-i18n="strength_elephant_foot">Kompensacja stopy słonia (mm)</span>
+            <input type="number" id="elephantFootInput" name="elefant_foot_compensation" min="0" max="1" step="0.05" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_elephant_foot">0.15–0.20 mm zapobiega sklejaniu 1. warstwy w wąskich szczelinach</small>
           </label>
         </div>
       </details>

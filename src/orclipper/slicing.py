@@ -550,6 +550,9 @@ async def slice_model(
     overhang_fan_speed: str = Form(""),
     print_sequence: str = Form("by_layer"),
     seam_position: str = Form(""),
+    support_type: str = Form("tree"),
+    support_interface_spacing: str = Form(""),
+    elefant_foot_compensation: str = Form(""),
     files: list[UploadFile] = File(default=[]),
     items_meta: str = Form(""),
     async_mode: bool = Form(False),
@@ -790,23 +793,42 @@ async def slice_model(
                     proc_cfg["enable_prime_tower"] = "0"
                 proc_cfg["enable_support"] = "1" if enable_support else "0"
                 if enable_support:
-                    proc_cfg["support_type"] = "tree(auto)"
+                    _st_mode = (support_type or "tree").strip().lower()
+                    if _st_mode in ("normal_snug", "normal", "snug"):
+                        proc_cfg["support_type"] = "normal(auto)"
+                        proc_cfg["support_style"] = "snug"
+                    else:
+                        proc_cfg["support_type"] = "tree(auto)"
                     proc_cfg["support_on_build_plate_only"] = "1" if support_on_build_plate_only else "0"
-                    _stz_raw = (support_top_z_distance or "").strip().replace(",", ".")
-                    if _stz_raw:
-                        try:
-                            _stz_val = float(_stz_raw)
-                            if 0.0 <= _stz_val <= 1.0:
-                                proc_cfg["support_top_z_distance"] = f"{_stz_val:.2f}".rstrip("0").rstrip(".")
-                                proc_cfg["support_interface_top_layers"] = "2"
-                                proc_cfg["support_interface_pattern"] = "rectilinear"
-                        except ValueError:
-                            pass
-                    _sta_raw = (support_threshold_angle or "").strip()
-                    if _sta_raw.isdigit():
-                        _sta_val = int(_sta_raw)
-                        if 1 <= _sta_val <= 89:
-                            proc_cfg["support_threshold_angle"] = str(_sta_val)
+                _stz_set = False
+                _stz_raw = (support_top_z_distance or "").strip().replace(",", ".")
+                if _stz_raw:
+                    try:
+                        _stz_val = float(_stz_raw)
+                        if 0.0 <= _stz_val <= 1.0:
+                            proc_cfg["support_top_z_distance"] = f"{_stz_val:.2f}".rstrip("0").rstrip(".")
+                            proc_cfg["support_interface_top_layers"] = "2"
+                            proc_cfg["support_interface_pattern"] = "rectilinear"
+                            _stz_set = True
+                    except ValueError:
+                        pass
+                _sis_raw = (support_interface_spacing or "").strip().replace(",", ".")
+                if _sis_raw:
+                    try:
+                        _sis_val = float(_sis_raw)
+                        if 0.0 <= _sis_val <= 2.0:
+                            proc_cfg["support_interface_spacing"] = f"{_sis_val:.2f}".rstrip("0").rstrip(".")
+                            proc_cfg["support_interface_top_layers"] = "2"
+                            proc_cfg["support_interface_pattern"] = "rectilinear"
+                    except ValueError:
+                        pass
+                elif _stz_set:
+                    proc_cfg["support_interface_spacing"] = "0.2"
+                _sta_raw = (support_threshold_angle or "").strip()
+                if _sta_raw.isdigit():
+                    _sta_val = int(_sta_raw)
+                    if 1 <= _sta_val <= 89:
+                        proc_cfg["support_threshold_angle"] = str(_sta_val)
                 if brim_mode == "on":
                     proc_cfg["brim_type"] = "outer_only"
                     proc_cfg["brim_width"] = str(max(1.0, min(float(brim_width), 30.0)))
@@ -961,6 +983,14 @@ async def slice_model(
                 _seam = (seam_position or "").strip().lower()
                 if _seam in {"aligned", "back", "nearest", "random"}:
                     proc_cfg["seam_position"] = _seam
+                _efc_raw = (elefant_foot_compensation or "").strip().replace(",", ".")
+                if _efc_raw:
+                    try:
+                        _efc_val = float(_efc_raw)
+                        if 0.0 <= _efc_val <= 1.0:
+                            proc_cfg["elefant_foot_compensation"] = f"{_efc_val:.2f}".rstrip("0").rstrip(".")
+                    except ValueError:
+                        pass
                 if variable_layer_height and not _lh_set and "layer_height" in proc_cfg:
                     proc_cfg.setdefault("adaptive_layer_height", "1")
                 proc_cfg.setdefault("curr_bed_type", bed_type)
@@ -1236,6 +1266,9 @@ async def slice_model(
                             "overhang_fan_speed": overhang_fan_speed,
                             "print_sequence": print_sequence,
                             "seam_position": seam_position,
+                            "support_type": support_type,
+                            "support_interface_spacing": support_interface_spacing,
+                            "elefant_foot_compensation": elefant_foot_compensation,
                         },
                         items=recipe_items,
                         job_id=job_id,

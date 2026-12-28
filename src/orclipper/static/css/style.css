@@ -2041,3 +2041,154 @@ details.scad-params-box > summary > span:first-child {
   line-height: 1.3;
   overflow-wrap: break-word;
 }
+
+/* Support type selector + visually grouped field/preview cards */
+#supportBuildPlateWrap .support-type-sel {
+  box-sizing: border-box;
+  width: auto;
+  min-width: 122px;
+  height: 32px;
+  min-height: 32px;
+  max-height: 32px;
+  margin: 0;
+  padding: 0 24px 0 8px;
+  border-radius: 8px;
+  border: 1px solid #3a3a42;
+  background-color: #26262b;
+  color: #f2f2f7;
+  font-size: 13px;
+  line-height: 1;
+}
+@media (max-width: 768px) {
+  #supportBuildPlateWrap .support-type-sel {
+    font-size: 16px;
+    height: 32px;
+    min-height: 32px;
+    max-height: 32px;
+  }
+}
+
+.preview-kicker {
+  font-size: 10px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: #7cc4ff;
+  line-height: 1.2;
+  margin-bottom: 2px;
+}
+.strength-preview-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 9px 10px;
+  border-radius: 10px;
+  background: #16161b;
+  border: 1px solid #2b2b34;
+}
+.strength-preview-group-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 10px;
+}
+@media (min-width: 520px) {
+  .strength-preview-group-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 12px;
+  }
+}
+.infill-preview.infill-preview-attached {
+  margin-top: 0;
+  border-left: 3px solid rgba(10, 132, 255, 0.55);
+}
+
+.q-ovr-group {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 8px 9px;
+  border-radius: 9px;
+  background: #16161c;
+  border: 1px solid #2c2c36;
+}
+.q-ovr-group-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+@media (min-width: 480px) {
+  .q-ovr-group-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+.q-ovr-group .q-infill-preview {
+  border-left: 3px solid rgba(10, 132, 255, 0.55);
+}
+.q-ovr-sub-dims {
+  padding-top: 6px;
+  border-top: 1px dashed #2e2e38;
+}
+
+/* Highlight settings that actually deviate from global / profile */
+.queue-item.queue-item-card.has-any-diff {
+  border-left: 3px solid #0a84ff;
+}
+.q-slot-sel.is-diff {
+  border-color: rgba(10, 132, 255, 0.78);
+  background-color: rgba(10, 132, 255, 0.16);
+  color: #ffffff;
+  font-weight: 600;
+}
+.q-ovr-field.is-diff > span,
+.strength-field.is-overridden > span:not(.strength-check-row) {
+  color: #8fd0ff;
+  font-weight: 600;
+}
+.q-ovr-field.is-diff > span::before,
+.strength-field.is-overridden > span:not(.strength-check-row)::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #0a84ff;
+  box-shadow: 0 0 6px rgba(10, 132, 255, 0.85);
+  margin-right: 6px;
+  vertical-align: 1px;
+}
+.q-ovr-field.is-diff input,
+.q-ovr-field.is-diff select,
+.strength-field.is-overridden input:not([type="checkbox"]),
+.strength-field.is-overridden select,
+#supportBuildPlateWrap input.is-sub-overridden,
+#supportBuildPlateWrap select.is-sub-overridden,
+#brimSubWrap input.is-sub-overridden {
+  border-color: rgba(10, 132, 255, 0.72) !important;
+  background-color: rgba(10, 132, 255, 0.14) !important;
+  color: #ffffff;
+}
+.strength-field.is-overridden .strength-check-row {
+  color: #8fd0ff;
+}
+.q-ovr-field.is-same-global > span::after {
+  content: " (" attr(data-same-lbl) ")";
+  color: #8e8e93;
+  font-weight: 400;
+  font-size: 10px;
+}
+.q-ovr-group.has-diff,
+.strength-preview-group.has-overridden {
+  border-color: rgba(10, 132, 255, 0.45);
+  background: rgba(10, 132, 255, 0.06);
+}
+.q-ovr-pill.is-diff {
+  background: rgba(10, 132, 255, 0.18);
+  border-color: rgba(10, 132, 255, 0.5);
+  color: #8fd0ff;
+  font-weight: 600;
+}
+.q-ovr-pill.is-same {
+  background: #1f1f25;
+  border-color: #2f2f38;
+  color: #7c7c85;
+}

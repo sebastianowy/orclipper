@@ -520,5 +520,16 @@
   "seam_nearest": "Nearest",
   "seam_random": "Random",
   "queue_sup_snug_plate": "Normal (Snug) — build plate only",
-  "queue_sup_snug_auto": "Normal (Snug) — everywhere"
+  "queue_sup_snug_auto": "Normal (Snug) — everywhere",
+  "support_type_label": "Type",
+  "support_type_tree": "Tree (auto)",
+  "support_type_normal_snug": "Normal (Snug)",
+  "support_interface_spacing_label": "Interface",
+  "strength_elephant_foot": "Elephant foot compensation (mm)",
+  "strength_help_elephant_foot": "0.15–0.20 mm prevents 1st-layer fusing in tight gaps",
+  "preview_kicker_infill": "Preview · Infill pattern",
+  "preview_kicker_wall_gen": "Preview · Wall generator",
+  "queue_brim_width_label": "Brim width (mm)",
+  "queue_brim_gap_label": "Brim gap (mm)",
+  "queue_same_as_global": "same as global"
 }

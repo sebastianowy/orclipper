@@ -520,5 +520,16 @@
   "seam_nearest": "Nearest (najbliższy)",
   "seam_random": "Random (losowy)",
   "queue_sup_snug_plate": "Normal (Snug) — tylko od stołu",
-  "queue_sup_snug_auto": "Normal (Snug) — wszędzie"
+  "queue_sup_snug_auto": "Normal (Snug) — wszędzie",
+  "support_type_label": "Typ",
+  "support_type_tree": "Tree (auto)",
+  "support_type_normal_snug": "Normal (Snug)",
+  "support_interface_spacing_label": "Interface",
+  "strength_elephant_foot": "Kompensacja stopy słonia (mm)",
+  "strength_help_elephant_foot": "0.15–0.20 mm zapobiega sklejaniu 1. warstwy w wąskich szczelinach",
+  "preview_kicker_infill": "Podgląd · Wzór wypełnienia",
+  "preview_kicker_wall_gen": "Podgląd · Generator ścianek",
+  "queue_brim_width_label": "Szerokość brimu (mm)",
+  "queue_brim_gap_label": "Odstęp brimu (mm)",
+  "queue_same_as_global": "jak globalne"
 }
