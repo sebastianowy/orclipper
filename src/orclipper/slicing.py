@@ -540,6 +540,13 @@ async def slice_model(
     travel_speed: str = Form(""),
     travel_acceleration: str = Form(""),
     disable_reduce_infill_retraction: bool = Form(False),
+    support_top_z_distance: str = Form(""),
+    support_threshold_angle: str = Form(""),
+    line_width: str = Form(""),
+    outer_wall_speed: str = Form(""),
+    nozzle_temp: str = Form(""),
+    fan_speed: str = Form(""),
+    overhang_fan_speed: str = Form(""),
     files: list[UploadFile] = File(default=[]),
     items_meta: str = Form(""),
     async_mode: bool = Form(False),
@@ -735,6 +742,21 @@ async def slice_model(
                 if enable_support:
                     proc_cfg["support_type"] = "tree(auto)"
                     proc_cfg["support_on_build_plate_only"] = "1" if support_on_build_plate_only else "0"
+                    _stz_raw = (support_top_z_distance or "").strip().replace(",", ".")
+                    if _stz_raw:
+                        try:
+                            _stz_val = float(_stz_raw)
+                            if 0.0 <= _stz_val <= 1.0:
+                                proc_cfg["support_top_z_distance"] = f"{_stz_val:.2f}".rstrip("0").rstrip(".")
+                                proc_cfg["support_interface_top_layers"] = "2"
+                                proc_cfg["support_interface_pattern"] = "rectilinear"
+                        except ValueError:
+                            pass
+                    _sta_raw = (support_threshold_angle or "").strip()
+                    if _sta_raw.isdigit():
+                        _sta_val = int(_sta_raw)
+                        if 1 <= _sta_val <= 89:
+                            proc_cfg["support_threshold_angle"] = str(_sta_val)
                 if brim_mode == "on":
                     proc_cfg["brim_type"] = "outer_only"
                     proc_cfg["brim_width"] = str(max(1.0, min(float(brim_width), 30.0)))
@@ -836,6 +858,30 @@ async def slice_model(
                         proc_cfg["travel_acceleration"] = str(_ta_val)
                 if disable_reduce_infill_retraction:
                     proc_cfg["reduce_infill_retraction"] = "0"
+                _lw_raw = (line_width or "").strip().replace(",", ".")
+                if _lw_raw:
+                    try:
+                        _lw_val = float(_lw_raw)
+                        if 0.20 <= _lw_val <= 1.20:
+                            _lw_s = f"{_lw_val:.2f}".rstrip("0").rstrip(".")
+                            for _lwk in (
+                                "line_width",
+                                "outer_wall_line_width",
+                                "inner_wall_line_width",
+                                "sparse_infill_line_width",
+                                "internal_solid_infill_line_width",
+                            ):
+                                proc_cfg[_lwk] = _lw_s
+                    except ValueError:
+                        pass
+                _ows_raw = (outer_wall_speed or "").strip().replace(",", ".")
+                if _ows_raw:
+                    try:
+                        _ows_val = float(_ows_raw)
+                        if 10.0 <= _ows_val <= 500.0:
+                            proc_cfg["outer_wall_speed"] = f"{_ows_val:.1f}".rstrip("0").rstrip(".")
+                    except ValueError:
+                        pass
                 if variable_layer_height and not _lh_set and "layer_height" in proc_cfg:
                     proc_cfg.setdefault("adaptive_layer_height", "1")
                 proc_cfg.setdefault("curr_bed_type", bed_type)
@@ -851,15 +897,39 @@ async def slice_model(
                             _bt_val = _tmp_bt
                     except ValueError:
                         pass
+                _nt_val = None
+                _nt_raw = (nozzle_temp or "").strip().replace(",", ".")
+                if _nt_raw:
+                    try:
+                        _tmp_nt = int(round(float(_nt_raw)))
+                        if 150 <= _tmp_nt <= 350:
+                            _nt_val = _tmp_nt
+                    except ValueError:
+                        pass
                 _nc_val = None
                 _nc_raw = (no_cooling_first_layers or "").strip()
                 if _nc_raw.isdigit():
                     _tmp_nc = int(_nc_raw)
                     if 0 <= _tmp_nc <= 10:
                         _nc_val = _tmp_nc
-                if _bt_val is not None or _nc_val is not None or _zh_s or _zht_val:
+                _fs_val = None
+                _fs_raw = (fan_speed or "").strip().rstrip("%").strip()
+                if _fs_raw.isdigit():
+                    _tmp_fs = int(_fs_raw)
+                    if 0 <= _tmp_fs <= 100:
+                        _fs_val = _tmp_fs
+                _ofs_val = None
+                _ofs_raw = (overhang_fan_speed or "").strip().rstrip("%").strip()
+                if _ofs_raw.isdigit():
+                    _tmp_ofs = int(_ofs_raw)
+                    if 0 <= _tmp_ofs <= 100:
+                        _ofs_val = _tmp_ofs
+                if any(x is not None for x in (_bt_val, _nt_val, _nc_val, _fs_val, _ofs_val)) or _zh_s or _zht_val:
                     try:
                         fil_cfg = json.loads(pathlib.Path(fil_path).read_text(encoding="utf-8"))
+                        def _set_fil_arr(key: str, val_s: str):
+                            _cur = fil_cfg.get(key)
+                            fil_cfg[key] = [val_s] * max(1, len(_cur)) if isinstance(_cur, list) else [val_s]
                         if _bt_val is not None:
                             _bt_s = str(_bt_val)
                             _bed_keys = [
@@ -872,18 +942,23 @@ async def slice_model(
                                 if _bk in fil_cfg:
                                     _bed_keys.append(_bk)
                             for _bk in _bed_keys:
-                                _cur = fil_cfg.get(_bk)
-                                fil_cfg[_bk] = [_bt_s] * max(1, len(_cur)) if isinstance(_cur, list) else [_bt_s]
+                                _set_fil_arr(_bk, _bt_s)
+                        if _nt_val is not None:
+                            _nt_s = str(_nt_val)
+                            _set_fil_arr("nozzle_temperature", _nt_s)
+                            _set_fil_arr("nozzle_temperature_initial_layer", _nt_s)
                         if _nc_val is not None:
-                            _nc_s = str(_nc_val)
-                            _cur_nc = fil_cfg.get("close_fan_the_first_x_layers")
-                            fil_cfg["close_fan_the_first_x_layers"] = [_nc_s] * max(1, len(_cur_nc)) if isinstance(_cur_nc, list) else [_nc_s]
+                            _set_fil_arr("close_fan_the_first_x_layers", str(_nc_val))
+                        if _fs_val is not None:
+                            _fs_s = str(_fs_val)
+                            _set_fil_arr("fan_min_speed", _fs_s)
+                            _set_fil_arr("fan_max_speed", _fs_s)
+                        if _ofs_val is not None:
+                            _set_fil_arr("overhang_fan_speed", str(_ofs_val))
                         if _zh_s:
-                            _cur_fzh = fil_cfg.get("filament_z_hop")
-                            fil_cfg["filament_z_hop"] = [_zh_s] * max(1, len(_cur_fzh)) if isinstance(_cur_fzh, list) else [_zh_s]
+                            _set_fil_arr("filament_z_hop", _zh_s)
                         if _zht_val:
-                            _cur_fzht = fil_cfg.get("filament_z_hop_types")
-                            fil_cfg["filament_z_hop_types"] = [_zht_val] * max(1, len(_cur_fzht)) if isinstance(_cur_fzht, list) else [_zht_val]
+                            _set_fil_arr("filament_z_hop_types", _zht_val)
                         eff_fil_path = os.path.join(workdir, "filament_override.json")
                         pathlib.Path(eff_fil_path).write_text(json.dumps(fil_cfg), encoding="utf-8")
                     except Exception:
@@ -1030,6 +1105,13 @@ async def slice_model(
                             "travel_speed": travel_speed,
                             "travel_acceleration": travel_acceleration,
                             "disable_reduce_infill_retraction": bool(disable_reduce_infill_retraction),
+                            "support_top_z_distance": support_top_z_distance,
+                            "support_threshold_angle": support_threshold_angle,
+                            "line_width": line_width,
+                            "outer_wall_speed": outer_wall_speed,
+                            "nozzle_temp": nozzle_temp,
+                            "fan_speed": fan_speed,
+                            "overhang_fan_speed": overhang_fan_speed,
                         },
                         items=recipe_items,
                         job_id=job_id,
