@@ -2425,7 +2425,15 @@ function _formatQueueItemMeta(item) {
     ? ''
     : (sx === sy && sy === sz ? ` · ${sx}%` : ` · ${sx}/${sy}/${sz}%`);
   const scaleTxt = item.dims ? ` · ${item.dims}` : fallbackScale;
-  return `${item.type === 'scad' ? 'SCAD' : 'Plik'}${scaleTxt}`;
+  const rotParts = [];
+  const rx = ((Number(item.rot_x) || 0) % 360 + 360) % 360;
+  const ry = ((Number(item.rot_y) || 0) % 360 + 360) % 360;
+  const rz = ((Number(item.rot_z) || 0) % 360 + 360) % 360;
+  if (rx) rotParts.push(`X:${rx}°`);
+  if (ry) rotParts.push(`Y:${ry}°`);
+  if (rz) rotParts.push(`Z:${rz}°`);
+  const rotTxt = rotParts.length ? ` · ↻ ${rotParts.join(' ')}` : '';
+  return `${item.type === 'scad' ? 'SCAD' : 'Plik'}${scaleTxt}${rotTxt}`;
 }
 
 function _syncQueueOrderLive() {
@@ -2468,7 +2476,6 @@ function _getItemDiffFlags(item) {
   };
   diff.scale = _isItemScaled(item);
   diff.ovrDiffCount = [
-    diff.scale,
     diff.filament,
     diff.infill_density,
     diff.infill_pattern,
@@ -2557,28 +2564,6 @@ function _syncCardDiffHighlights(card, item) {
     const lbl = field?.querySelector(':scope > span');
     if (lbl) lbl.dataset.sameLbl = sameLbl;
   });
-
-  const scaleGrp = card.querySelector('.q-scale-group');
-  if (scaleGrp) {
-    const sx = Number(item.scale_x) || 1;
-    const sy = Number(item.scale_y) || 1;
-    const sz = Number(item.scale_z) || 1;
-    const axisDiff = {
-      all: diff.scale,
-      x: Math.abs(sx - 1) > 0.001,
-      y: Math.abs(sy - 1) > 0.001,
-      z: Math.abs(sz - 1) > 0.001,
-    };
-    scaleGrp.querySelector('.q-scale-title')?.classList.toggle('is-diff', diff.scale);
-    const rstBtn = scaleGrp.querySelector('.q-scale-reset');
-    if (rstBtn) rstBtn.disabled = !diff.scale;
-    scaleGrp.querySelectorAll('[data-qspct]').forEach((el) => {
-      el.closest('.q-ovr-field')?.classList.toggle('is-diff', Boolean(axisDiff[el.dataset.qspct]));
-    });
-    scaleGrp.querySelectorAll('[data-qsdim]').forEach((el) => {
-      el.closest('.q-ovr-field')?.classList.toggle('is-diff', Boolean(axisDiff[el.dataset.qsdim]));
-    });
-  }
 
   card.querySelectorAll('.q-ovr-group').forEach((grp) => {
     grp.classList.toggle('has-diff', Boolean(grp.querySelector('.q-ovr-field.is-diff')));
@@ -2801,7 +2786,7 @@ function renderPlateQueue() {
     const ordNum = orderInfo.orderMap.get(idx) || (idx + 1);
 
     const row = document.createElement('div');
-    row.className = 'queue-item queue-item-card' + (item._open ? ' is-open' : '');
+    row.className = 'queue-item queue-item-card' + (item._open ? ' is-open' : '') + (editingPlateIdx === idx ? ' is-editing' : '');
 
     const itemMetaTxt = _formatQueueItemMeta(item);
     const isUniform = _isItemUniformScale(item);
@@ -2831,34 +2816,12 @@ function renderPlateQueue() {
         `<label class="q-slot-wrap">` +
           `<select class="q-slot-sel" data-qslot="${idx}">${_buildSlotOptionsHtml(item.slot)}</select>` +
         `</label>` +
+        `<button type="button" class="q-edit-btn${editingPlateIdx === idx ? ' is-active' : ''}" data-qedit="${idx}" title="${_escHtml(tr('queue_edit_3d_title', 'Załaduj do podglądu 3D / edytora (obrót, wymiary, kod SCAD)'))}">✎ ${_escHtml(editingPlateIdx === idx ? tr('queue_editing_now', 'Edytowany') : tr('queue_edit_3d', 'Edytuj w 3D'))}</button>` +
         `<button type="button" class="q-ovr-toggle${pills.length ? ' has-ovr' : ''}" data-qtoggle="${idx}">⚙ ${pills.length ? `${tr('queue_ovr_btn', 'Ustawienia')} (${pills.length})` : tr('queue_ovr_btn', 'Ustawienia')}</button>` +
       `</div>` +
       pillsHtml +
       `<div class="q-ovr-drawer" style="display:${item._open ? 'block' : 'none'};">` +
         `<div class="q-ovr-grid">` +
-          `<div class="q-ovr-group q-ovr-wide q-scale-group">` +
-            `<div class="q-scale-head">` +
-              `<span class="q-scale-title">${_escHtml(tr('queue_scale_title', 'Wymiary i skalowanie'))}</span>` +
-              `<div class="q-scale-tools">` +
-                `<label class="q-scale-lock"><input type="checkbox" data-qsuniform="${idx}"${isUniform ? ' checked' : ''}><span>${_escHtml(tr('queue_scale_uniform', 'Proporcje'))}</span></label>` +
-                `<button type="button" class="q-scale-reset" data-qsreset="${idx}"${isScaled ? '' : ' disabled'}>↺ 100%</button>` +
-              `</div>` +
-            `</div>` +
-            (isUniform
-              ? `<label class="q-ovr-field"><span>${_escHtml(tr('queue_scale_pct', 'Skala (%)'))}</span><input type="number" min="5" max="1000" step="1" value="${_escHtml(_fmtScalePct(item.scale_x))}" data-qspct="all" data-qi="${idx}"></label>`
-              : `<div class="q-scale-3col">` +
-                  `<label class="q-ovr-field"><span>X (%)</span><input type="number" min="5" max="1000" step="1" value="${_escHtml(_fmtScalePct(item.scale_x))}" data-qspct="x" data-qi="${idx}"></label>` +
-                  `<label class="q-ovr-field"><span>Y (%)</span><input type="number" min="5" max="1000" step="1" value="${_escHtml(_fmtScalePct(item.scale_y))}" data-qspct="y" data-qi="${idx}"></label>` +
-                  `<label class="q-ovr-field"><span>Z (%)</span><input type="number" min="5" max="1000" step="1" value="${_escHtml(_fmtScalePct(item.scale_z))}" data-qspct="z" data-qi="${idx}"></label>` +
-                `</div>`) +
-            (hasOrigDims
-              ? `<div class="q-scale-3col">` +
-                  `<label class="q-ovr-field"><span>X (mm)</span><input type="number" min="0.5" max="500" step="0.5" value="${(Number(od.x) * (Number(item.scale_x) || 1)).toFixed(1)}" data-qsdim="x" data-qi="${idx}"></label>` +
-                  `<label class="q-ovr-field"><span>Y (mm)</span><input type="number" min="0.5" max="500" step="0.5" value="${(Number(od.y) * (Number(item.scale_y) || 1)).toFixed(1)}" data-qsdim="y" data-qi="${idx}"></label>` +
-                  `<label class="q-ovr-field"><span>Z (mm)</span><input type="number" min="0.5" max="500" step="0.5" value="${(Number(od.z) * (Number(item.scale_z) || 1)).toFixed(1)}" data-qsdim="z" data-qi="${idx}"></label>` +
-                `</div>`
-              : `<div class="q-scale-no-dims">${_escHtml(tr('queue_scale_no_dims', 'Brak wymiarów bazowych w mm — użyj skali % lub edytuj model w podglądzie 3D.'))}</div>`) +
-          `</div>` +
           `<label class="q-ovr-field q-ovr-wide"><span>${_escHtml(tr('queue_ovr_filament', 'Profil filamentu'))}</span><select data-qfil="${idx}">${_buildFilamentOptionsHtml(item.filament || '')}</select></label>` +
           `<div class="q-ovr-group q-ovr-wide">` +
             `<div class="q-ovr-group-grid">` +
@@ -2924,8 +2887,28 @@ function renderPlateQueue() {
   });
   plateQueueList.querySelectorAll('button[data-qdel]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      plateQueue.splice(Number(btn.dataset.qdel), 1);
-      renderPlateQueue();
+      const i = Number(btn.dataset.qdel);
+      plateQueue.splice(i, 1);
+      if (editingPlateIdx === i) {
+        setEditPlateMode(null);
+      } else {
+        if (typeof editingPlateIdx === 'number' && editingPlateIdx > i) editingPlateIdx -= 1;
+        renderPlateQueue();
+      }
+    });
+  });
+  plateQueueList.querySelectorAll('button[data-qedit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.qedit);
+      const item = plateQueue[i];
+      if (!item) return;
+      if (editingPlateIdx === i) {
+        setEditPlateMode(null);
+        setStatus('info', 'status_plate_edit_cancelled');
+        return;
+      }
+      setEditPlateMode(i);
+      loadPlateItemIntoEditor(item, { scroll: true, notify: true });
     });
   });
   plateQueueList.querySelectorAll('select[data-qslot]').forEach((sel) => {
@@ -2968,114 +2951,7 @@ function renderPlateQueue() {
     el.addEventListener('change', syncOvr);
     if (el.tagName === 'INPUT') el.addEventListener('input', syncOvr);
   });
-  plateQueueList.querySelectorAll('input[data-qsuniform]').forEach((chk) => {
-    chk.addEventListener('change', () => {
-      const i = Number(chk.dataset.qsuniform);
-      const it = plateQueue[i];
-      if (!it) return;
-      it._uniform_scale = chk.checked;
-      if (chk.checked) {
-        const f = Number(it.scale_x) || 1;
-        it.scale_x = f;
-        it.scale_y = f;
-        it.scale_z = f;
-        _syncItemDimsFromOrig(it);
-      }
-      renderPlateQueue();
-    });
-  });
-  plateQueueList.querySelectorAll('button[data-qsreset]').forEach((btn) => {
-    btn.addEventListener('click', () => {
-      const i = Number(btn.dataset.qsreset);
-      const it = plateQueue[i];
-      if (!it) return;
-      it.scale_x = 1;
-      it.scale_y = 1;
-      it.scale_z = 1;
-      _syncItemDimsFromOrig(it);
-      renderPlateQueue();
-    });
-  });
-  const _syncCardScaleInputs = (card, it, skipEl) => {
-    const od = it.orig_dims;
-    const hasOd = Boolean(od && Number(od.x) > 0 && Number(od.y) > 0 && Number(od.z) > 0);
-    card.querySelectorAll('input[data-qspct]').forEach((inp) => {
-      if (inp === skipEl) return;
-      const ax = inp.dataset.qspct;
-      const f = ax === 'all' ? it.scale_x : it[`scale_${ax}`];
-      inp.value = _fmtScalePct(f);
-    });
-    if (hasOd) {
-      card.querySelectorAll('input[data-qsdim]').forEach((inp) => {
-        if (inp === skipEl) return;
-        const ax = inp.dataset.qsdim;
-        inp.value = (Number(od[ax]) * (Number(it[`scale_${ax}`]) || 1)).toFixed(1);
-      });
-    }
-    const metaEl = card.querySelector('.queue-item-meta');
-    if (metaEl) metaEl.textContent = _formatQueueItemMeta(it);
-    _syncCardDiffHighlights(card, it);
-    _syncQueueOrderLive();
-  };
-  plateQueueList.querySelectorAll('input[data-qspct]').forEach((inp) => {
-    const applyPct = () => {
-      const i = Number(inp.dataset.qi);
-      const it = plateQueue[i];
-      if (!it) return;
-      const v = parseFloat(String(inp.value).replace(',', '.'));
-      if (!Number.isFinite(v) || v < 5 || v > 1000) return;
-      const f = v / 100;
-      const ax = inp.dataset.qspct;
-      if (ax === 'all') {
-        it.scale_x = f;
-        it.scale_y = f;
-        it.scale_z = f;
-      } else {
-        it[`scale_${ax}`] = f;
-      }
-      _syncItemDimsFromOrig(it);
-      _syncCardScaleInputs(inp.closest('.queue-item-card'), it, inp);
-    };
-    inp.addEventListener('input', applyPct);
-    inp.addEventListener('change', applyPct);
-    inp.addEventListener('blur', () => {
-      const it = plateQueue[Number(inp.dataset.qi)];
-      if (!it) return;
-      const ax = inp.dataset.qspct;
-      inp.value = _fmtScalePct(ax === 'all' ? it.scale_x : it[`scale_${ax}`]);
-    });
-  });
-  plateQueueList.querySelectorAll('input[data-qsdim]').forEach((inp) => {
-    const applyDim = () => {
-      const i = Number(inp.dataset.qi);
-      const it = plateQueue[i];
-      const od = it?.orig_dims;
-      const ax = inp.dataset.qsdim;
-      if (!it || !od || !(Number(od[ax]) > 0)) return;
-      const mm = parseFloat(String(inp.value).replace(',', '.'));
-      if (!Number.isFinite(mm) || mm < 0.5 || mm > 500) return;
-      const f = Math.max(0.05, Math.min(10, mm / Number(od[ax])));
-      if (_isItemUniformScale(it)) {
-        it.scale_x = f;
-        it.scale_y = f;
-        it.scale_z = f;
-      } else {
-        it[`scale_${ax}`] = f;
-      }
-      _syncItemDimsFromOrig(it);
-      _syncCardScaleInputs(inp.closest('.queue-item-card'), it, inp);
-    };
-    inp.addEventListener('input', applyDim);
-    inp.addEventListener('change', applyDim);
-    inp.addEventListener('blur', () => {
-      const it = plateQueue[Number(inp.dataset.qi)];
-      const od = it?.orig_dims;
-      const ax = inp.dataset.qsdim;
-      if (!it || !od || !(Number(od[ax]) > 0)) return;
-      inp.value = (Number(od[ax]) * (Number(it[`scale_${ax}`]) || 1)).toFixed(1);
-    });
-  });
-    plateQueueList.querySelectorAll('button[data-qclear]').forEach((btn) => {
+  plateQueueList.querySelectorAll('button[data-qclear]').forEach((btn) => {
     btn.addEventListener('click', () => {
       const i = Number(btn.dataset.qclear);
       plateQueue[i].overrides = {};
@@ -3648,23 +3524,77 @@ document.getElementById('step3QueueBtn')?.addEventListener('click', async () => 
 });
 
 // --- Edycja pozycji dodanych na Stół roboczy + ładowanie zapisanej receptury projektu ---
-let editingPlateIdx = null;
-function setEditPlateMode(idx) {
-  editingPlateIdx = idx;
-  if (addToPlateBtn) {
-    addToPlateBtn.textContent = idx !== null
-      ? (window.t ? window.t('btn_save_plate_item') : '✓ Zapisz zmiany')
-      : (window.t ? window.t('btn_add_to_plate') : '+ Dodaj bieżący model');
+var editingPlateIdx = null;
+
+function _ensurePlateEditBanner() {
+  let banner = document.getElementById('plateEditBanner');
+  if (banner) return banner;
+  banner = document.createElement('div');
+  banner.id = 'plateEditBanner';
+  banner.className = 'plate-edit-banner';
+  banner.style.display = 'none';
+  const anchor = document.getElementById('tabFileBtn')?.parentElement || sliceForm?.firstElementChild;
+  if (anchor && anchor.parentElement) {
+    anchor.parentElement.insertBefore(banner, anchor);
   }
+  return banner;
 }
 
-async function loadPlateItemIntoEditor(item) {
+function setEditPlateMode(idx) {
+  editingPlateIdx = (idx !== null && idx !== undefined && plateQueue[idx]) ? idx : null;
+  const tr = (k, fb) => (window.t && window.t(k) !== k ? window.t(k) : fb);
+  if (addToPlateBtn) {
+    addToPlateBtn.textContent = editingPlateIdx !== null
+      ? tr('btn_save_plate_item', '✓ Zapisz zmiany')
+      : tr('btn_add_to_plate', '+ Dodaj do projektu');
+    addToPlateBtn.classList.toggle('is-edit-save', editingPlateIdx !== null);
+  }
+  const banner = _ensurePlateEditBanner();
+  if (banner) {
+    if (editingPlateIdx !== null && plateQueue[editingPlateIdx]) {
+      const it = plateQueue[editingPlateIdx];
+      const kind = it.type === 'scad' ? 'OpenSCAD' : tr('queue_kind_file', 'Plik 3D');
+      banner.innerHTML =
+        `<div class="plate-edit-banner-txt">` +
+          `<span class="plate-edit-dot"></span>` +
+          `<div class="plate-edit-banner-copy">` +
+            `<div class="plate-edit-banner-head"><strong>${_escHtml(tr('plate_edit_banner_title', 'Edytujesz element projektu'))}:</strong> <span>${_escHtml(it.name)}</span> <em class="plate-edit-kind">(${_escHtml(kind)})</em></div>` +
+            `<div class="plate-edit-sub">${_escHtml(tr('plate_edit_banner_hint', 'Zmień kod, wymiary, skalę lub obrót i kliknij „Zapisz zmiany”.'))}</div>` +
+          `</div>` +
+        `</div>` +
+        `<div class="plate-edit-banner-actions">` +
+          `<button type="button" class="plate-edit-save-btn">${_escHtml(tr('btn_save_plate_item', '✓ Zapisz zmiany'))}</button>` +
+          `<button type="button" class="plate-edit-cancel-btn">${_escHtml(tr('plate_edit_cancel', 'Anuluj'))}</button>` +
+        `</div>`;
+      banner.querySelector('.plate-edit-save-btn')?.addEventListener('click', () => addToPlateBtn?.click());
+      banner.querySelector('.plate-edit-cancel-btn')?.addEventListener('click', () => {
+        setEditPlateMode(null);
+        setStatus('info', 'status_plate_edit_cancelled');
+      });
+      banner.style.display = 'flex';
+    } else {
+      banner.style.display = 'none';
+      banner.innerHTML = '';
+    }
+  }
+  if (typeof renderPlateQueue === 'function') renderPlateQueue();
+}
+
+async function loadPlateItemIntoEditor(item, opts = {}) {
   if (!item) return;
+  const shouldScroll = Boolean(opts.scroll);
+  const shouldNotify = Boolean(opts.notify);
+  const prevOrigDims = origDims;
 
   if (item.type === 'scad') {
     document.getElementById('tabScadBtn')?.click();
     if (scadName) scadName.value = item.name || '';
-    if (scadCode) scadCode.value = item.scad_code || '';
+    if (window.orclipperScadEditor && typeof window.orclipperScadEditor.setValue === 'function') {
+      window.orclipperScadEditor.setValue(item.scad_code || '');
+    } else if (scadCode) {
+      scadCode.value = item.scad_code || '';
+      scadCode.dispatchEvent(new Event('input', { bubbles: true }));
+    }
   } else if (item.type === 'file' && item.file) {
     document.getElementById('tabFileBtn')?.click();
     try {
@@ -3675,49 +3605,52 @@ async function loadPlateItemIntoEditor(item) {
     } catch {}
   }
 
-  // Zastosuj skalę i obrót po załadowaniu geometrii
-  setTimeout(() => {
-    scaleFactors = { x: item.scale_x || 1, y: item.scale_y || 1, z: item.scale_z || 1 };
-    if (Math.abs(scaleFactors.x - scaleFactors.y) < 1e-4 && Math.abs(scaleFactors.x - scaleFactors.z) < 1e-4) {
-      scalePct.value = (scaleFactors.x * 100).toFixed(1).replace(/\.0$/, '');
-    } else {
-      scalePct.value = '';
+  if (shouldScroll) {
+    const dimDetails = document.getElementById('dimX')?.closest('details');
+    if (dimDetails) dimDetails.open = true;
+    const targetEl = document.getElementById('plateEditBanner')
+      || document.getElementById('tabFileBtn')?.parentElement
+      || sliceForm;
+    targetEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  if (shouldNotify) {
+    setStatus('info', 'status_plate_item_editing', {
+      name: item.name || '',
+      kind: item.type === 'scad' ? 'OpenSCAD' : '3D',
+    });
+  }
+
+  // Zastosuj skalę i obrót po załadowaniu geometrii (polling zamiast ślepego 150 ms)
+  const applyGeom = () => {
+    const sx = Number(item.scale_x) || 1;
+    const sy = Number(item.scale_y) || 1;
+    const sz = Number(item.scale_z) || 1;
+    const isUni = Math.abs(sx - sy) < 1e-4 && Math.abs(sx - sz) < 1e-4;
+    if (uniformScale) uniformScale.checked = isUni;
+    scaleFactors = { x: sx, y: sy, z: sz };
+    if (scalePct) {
+      scalePct.value = isUni ? (sx * 100).toFixed(1).replace(/\.0$/, '') : '';
     }
-    const rx = ((item.rot_x || 0) % 360 + 360) % 360;
-    const ry = ((item.rot_y || 0) % 360 + 360) % 360;
-    const rz = ((item.rot_z || 0) % 360 + 360) % 360;
+    const rx = ((Number(item.rot_x) || 0) % 360 + 360) % 360;
+    const ry = ((Number(item.rot_y) || 0) % 360 + 360) % 360;
+    const rz = ((Number(item.rot_z) || 0) % 360 + 360) % 360;
     resetRotationState(false);
     for (let i = 0; i < Math.round(rx / 90); i++) rotateModelAxis('x');
     for (let i = 0; i < Math.round(ry / 90); i++) rotateModelAxis('y');
     for (let i = 0; i < Math.round(rz / 90); i++) rotateModelAxis('z');
     applyPreviewScale();
-  }, 150);
-}
+  };
 
-// Podpięcie przycisku ✎ Edytuj w liście Stołu roboczego (obserwator DOM, bez naruszania renderPlateQueue)
-if (plateQueueList) {
-  const _pqObs = new MutationObserver(() => {
-    const rows = plateQueueList.querySelectorAll('.queue-item');
-    rows.forEach((row, idx) => {
-      if (row.querySelector('.plate-edit-btn')) return;
-      const delBtn = row.querySelector('button[data-qdel]');
-      if (!delBtn) return;
-      const eBtn = document.createElement('button');
-      eBtn.type = 'button';
-      eBtn.className = 'pq-btn pq-btn-edit plate-edit-btn';
-      eBtn.style.cssText = 'min-height:24px;padding:2px 6px;font-size:11px;margin-right:4px;';
-      eBtn.textContent = '✎';
-      eBtn.title = window.t ? window.t('btn_edit_project') : 'Edytuj';
-      eBtn.addEventListener('click', () => {
-        const item = plateQueue[idx];
-        if (!item) return;
-        setEditPlateMode(idx);
-        loadPlateItemIntoEditor(item);
-      });
-      delBtn.parentElement.insertBefore(eBtn, delBtn);
-    });
-  });
-  _pqObs.observe(plateQueueList, { childList: true });
+  const started = Date.now();
+  const waitAndApply = () => {
+    const loadedNew = item.type === 'file' ? Boolean(origDims && origDims !== prevOrigDims) : true;
+    if (loadedNew || Date.now() - started > 650) {
+      setTimeout(applyGeom, item.type === 'file' ? 50 : 120);
+      return;
+    }
+    setTimeout(waitAndApply, 50);
+  };
+  setTimeout(waitAndApply, 60);
 }
 
 // Przechwycenie kliknięcia addToPlateBtn w trybie edycji (capture=true)
@@ -3780,8 +3713,10 @@ addToPlateBtn?.addEventListener('click', (e) => {
       };
     }
   }
+  const savedName = plateQueue[editingPlateIdx]?.name || '';
   setEditPlateMode(null);
-  renderPlateQueue();
+  setStatus('ok', 'status_plate_item_saved', { name: savedName });
+  document.querySelector('.queue-box')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }, true);
 
 window.orclipperLoadProject = async function(projectId, replaceQueueItemId = null) {

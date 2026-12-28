@@ -535,5 +535,15 @@
   "queue_scale_title": "Wymiary i skalowanie",
   "queue_scale_uniform": "Proporcje",
   "queue_scale_pct": "Skala (%)",
-  "queue_scale_no_dims": "Brak wymiarów bazowych w mm — użyj skali % lub edytuj model w podglądzie 3D."
+  "queue_scale_no_dims": "Brak wymiarów bazowych w mm — użyj skali % lub edytuj model w podglądzie 3D.",
+  "queue_edit_3d": "Edytuj w 3D",
+  "queue_edit_3d_title": "Załaduj do podglądu 3D / edytora (obrót, wymiary, kod SCAD)",
+  "queue_editing_now": "Edytowany",
+  "queue_kind_file": "Plik 3D",
+  "plate_edit_banner_title": "Edytujesz element projektu",
+  "plate_edit_banner_hint": "Zmień kod, wymiary, skalę lub obrót i kliknij „Zapisz zmiany”.",
+  "plate_edit_cancel": "Anuluj",
+  "status_plate_item_editing": "Załadowano „{name}” ({kind}) do edycji — po zmianach kliknij „Zapisz zmiany”.",
+  "status_plate_item_saved": "Zapisano zmiany w elemencie „{name}”.",
+  "status_plate_edit_cancelled": "Anulowano edycję elementu projektu."
 }

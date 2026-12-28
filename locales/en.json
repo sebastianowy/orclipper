@@ -535,5 +535,15 @@
   "queue_scale_title": "Dimensions & scaling",
   "queue_scale_uniform": "Proportional",
   "queue_scale_pct": "Scale (%)",
-  "queue_scale_no_dims": "No base mm dimensions — use % scale or edit the model in 3D preview."
+  "queue_scale_no_dims": "No base mm dimensions — use % scale or edit the model in 3D preview.",
+  "queue_edit_3d": "Edit in 3D",
+  "queue_edit_3d_title": "Load into 3D preview / editor (rotation, dimensions, SCAD code)",
+  "queue_editing_now": "Editing",
+  "queue_kind_file": "3D File",
+  "plate_edit_banner_title": "Editing project item",
+  "plate_edit_banner_hint": "Adjust code, dimensions, scale or rotation, then click \"Save changes\".",
+  "plate_edit_cancel": "Cancel",
+  "status_plate_item_editing": "Loaded \"{name}\" ({kind}) for editing — click \"Save changes\" when done.",
+  "status_plate_item_saved": "Saved changes to \"{name}\".",
+  "status_plate_edit_cancelled": "Cancelled project item editing."
 }

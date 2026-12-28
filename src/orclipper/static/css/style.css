@@ -2274,3 +2274,121 @@ details.scad-params-box > summary > span:first-child {
     text-align: center;
   }
 }
+
+/* Edit-in-3D banner & queue item edit button */
+.plate-edit-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 10px 12px;
+  margin-bottom: 10px;
+  border-radius: 11px;
+  background: rgba(10, 132, 255, 0.14);
+  border: 1px solid rgba(10, 132, 255, 0.55);
+  color: #e8f4ff;
+  scroll-margin-top: 12px;
+}
+.plate-edit-banner-txt {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  min-width: 0;
+  flex: 1 1 220px;
+}
+.plate-edit-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #0a84ff;
+  box-shadow: 0 0 8px rgba(10, 132, 255, 0.9);
+  margin-top: 5px;
+  flex-shrink: 0;
+}
+.plate-edit-banner-copy {
+  min-width: 0;
+}
+.plate-edit-banner-head {
+  font-size: 12.5px;
+  line-height: 1.35;
+  word-break: break-word;
+}
+.plate-edit-kind {
+  font-style: normal;
+  color: #93c5fd;
+  font-size: 11.5px;
+}
+.plate-edit-sub {
+  margin-top: 2px;
+  font-size: 11.5px;
+  color: #b8dcff;
+  line-height: 1.3;
+}
+.plate-edit-banner-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.plate-edit-save-btn {
+  width: auto;
+  margin: 0;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 8px;
+  border: 1px solid #0a84ff;
+  background: #0a84ff;
+  color: #ffffff;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.plate-edit-cancel-btn {
+  width: auto;
+  margin: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid #3d3d48;
+  background: #222229;
+  color: #d1d1d6;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.q-edit-btn {
+  width: auto;
+  margin: 0;
+  height: 32px;
+  padding: 0 10px;
+  border-radius: 8px;
+  border: 1px solid #383842;
+  background: #24242b;
+  color: #d1d1d6;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.q-edit-btn:hover {
+  border-color: rgba(10, 132, 255, 0.55);
+  color: #ffffff;
+}
+.q-edit-btn.is-active {
+  border-color: #0a84ff;
+  background: rgba(10, 132, 255, 0.22);
+  color: #8fd0ff;
+}
+.queue-item.queue-item-card.is-editing {
+  border-color: rgba(10, 132, 255, 0.75);
+  box-shadow: 0 0 0 1px rgba(10, 132, 255, 0.35);
+  background: rgba(10, 132, 255, 0.08);
+}
+#addToPlateBtn.is-edit-save {
+  background: #0a84ff;
+  border-color: #0a84ff;
+  color: #ffffff;
+}
