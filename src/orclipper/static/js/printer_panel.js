@@ -217,11 +217,15 @@
           }
         }
         const rawLayer = typeof d.current_layer === "number" ? d.current_layer : null;
-        const isNotStartedYet = currentJobProgress <= 0 && !(rawLayer !== null && rawLayer > 0);
+        const rawFilePos = typeof d.file_position === "number" ? d.file_position : null;
+        const rawFileSize = typeof d.file_size === "number" ? d.file_size : null;
+        const isNotStartedYet = currentJobProgress <= 0 && !(rawLayer !== null && rawLayer > 0) && !(rawFilePos !== null && rawFilePos > 0);
         currentJobMeta = {
           z: isNotStartedYet ? null : (typeof d.current_z === "number" ? d.current_z : null),
           layer: isNotStartedYet ? 0 : rawLayer,
           totalLayers: typeof d.total_layer === "number" ? d.total_layer : null,
+          filePos: isNotStartedYet ? 0 : rawFilePos,
+          fileSize: rawFileSize,
         };
         window.orclipperUpdatePrintProgress3D?.(currentJobProgress, currentJobFile, currentJobMeta);
       }

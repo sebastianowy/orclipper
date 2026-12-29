@@ -4000,18 +4000,48 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
   const tr = (k, fb) => (window.t ? window.t(k) : fb);
 
   function parseGcodeToLayers(text) {
-    const lines = text.split(/\r?\n/);
-    const totalLines = lines.length;
-    const step = totalLines > 400000 ? Math.ceil(totalLines / 300000) : 1;
+    const len = text.length;
+    const estLines = Math.max(1, Math.round(len / 30));
+    const step = estLines > 400000 ? Math.ceil(estLines / 300000) : 1;
+    const encoder = typeof TextEncoder !== 'undefined' ? new TextEncoder() : null;
+    const nonAsciiRe = /[^\x00-\x7f]/;
 
     let absXYZ = true;
     let absE = true;
     let x = 0, y = 0, z = 0, e = 0;
-    const layerMap = new Map();
+    let seenLayerMarker = false;
+    let pendingBreak = false;
+    let isByObject = false;
+    const layers = [];
+    let curLayer = null;
 
-    for (let i = 0; i < totalLines; i += 1) {
-      const raw = lines[i];
-      if (!raw || raw[0] === ';') continue;
+    let pos = 0;
+    let byteOffset = 0;
+    let lineIdx = 0;
+
+    while (pos < len) {
+      let nl = text.indexOf('\n', pos);
+      const nextPos = nl === -1 ? len : nl + 1;
+      const lineWithNl = text.slice(pos, nextPos);
+      const lineByteStart = byteOffset;
+      const lineByteLen = (encoder && nonAsciiRe.test(lineWithNl))
+        ? encoder.encode(lineWithNl).length
+        : (nextPos - pos);
+      byteOffset += lineByteLen;
+      pos = nextPos;
+      lineIdx += 1;
+
+      const raw = (nl === -1 ? lineWithNl : lineWithNl.slice(0, -1)).replace(/\r$/, '');
+      if (!raw) continue;
+
+      if (raw[0] === ';') {
+        if (raw.startsWith(';LAYER_CHANGE') || raw.startsWith(';LAYER:')) {
+          seenLayerMarker = true;
+          pendingBreak = true;
+        }
+        continue;
+      }
+
       const semi = raw.indexOf(';');
       const cmd = (semi >= 0 ? raw.slice(0, semi) : raw).trim();
       if (!cmd) continue;
@@ -4043,54 +4073,92 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
       }
 
       const extruding = hasE && (ne > e + 1e-6) && hasMove;
-      if (extruding && (step === 1 || (i % step === 0))) {
+      if (extruding) {
         const zKey = Math.round(nz * 20) / 20;
-        let arr = layerMap.get(zKey);
-        if (!arr) {
-          arr = [];
-          layerMap.set(zKey, arr);
+        const zDropped = curLayer !== null && curLayer.z !== null && (zKey < curLayer.z - 0.15);
+        const zChanged = curLayer !== null && curLayer.z !== null && (Math.abs(zKey - curLayer.z) > 0.05);
+        if (zDropped) isByObject = true;
+
+        const shouldStartNew =
+          !curLayer ||
+          (pendingBreak && curLayer.coords.length > 0) ||
+          (zDropped && curLayer.coords.length > 0) ||
+          (!seenLayerMarker && zChanged && curLayer.coords.length > 0);
+
+        if (shouldStartNew) {
+          curLayer = { z: zKey, maxZ: nz, coords: [], byteStart: lineByteStart, byteEnd: byteOffset };
+          layers.push(curLayer);
+          pendingBreak = false;
+        } else {
+          if (curLayer.z === null) curLayer.z = zKey;
+          if (nz > curLayer.maxZ) curLayer.maxZ = nz;
+          curLayer.byteEnd = byteOffset;
         }
-        arr.push(x, y, z, nx, ny, nz);
+
+        if (curLayer.coords.length === 0 || step === 1 || (lineIdx % step === 0)) {
+          curLayer.coords.push(x, y, z, nx, ny, nz);
+        }
       }
       x = nx; y = ny; z = nz; e = ne;
     }
 
-    const sortedKeys = [...layerMap.keys()].sort((a, b) => a - b);
     const group = new THREE.Group();
     const meshes = [];
-    for (const zk of sortedKeys) {
-      const coords = layerMap.get(zk);
-      if (!coords || coords.length < 6) continue;
+    const layerZs = [];
+    const layerBytes = [];
+    for (const l of layers) {
+      if (!l.coords || l.coords.length < 6) continue;
       const geom = new THREE.BufferGeometry();
-      geom.setAttribute('position', new THREE.Float32BufferAttribute(coords, 3));
+      geom.setAttribute('position', new THREE.Float32BufferAttribute(l.coords, 3));
       const segs = new THREE.LineSegments(geom, matGhost);
       group.add(segs);
       meshes.push(segs);
+      geom.computeBoundingBox?.();
+      layerZs.push(geom.boundingBox ? geom.boundingBox.max.z : l.maxZ);
+      layerBytes.push({ start: l.byteStart, end: l.byteEnd });
     }
     if (!VIEWER_IS_Z_UP) {
       group.rotation.x = -Math.PI / 2;
     }
-    const layerZs = meshes.map((m) => {
-      m.geometry?.computeBoundingBox?.();
-      return m.geometry?.boundingBox ? m.geometry.boundingBox.max.z : 0;
-    });
-    return { group, meshes, layerZs };
+    return { group, meshes, layerZs, layerBytes, totalBytes: byteOffset, isByObject };
   }
 
   let layerZs = [];
+  let layerBytes = [];
+  let totalGcodeBytes = 0;
+  let isByObjectPrint = false;
   let actualMeta = null;
 
   function computeLiveLayerCount() {
     const total = layerMeshes.length;
     if (total <= 0) return 0;
     if (actualMeta) {
-      if (typeof actualMeta.layer === 'number' && actualMeta.layer > 0) {
+      if (typeof actualMeta.filePos === 'number' && actualMeta.filePos >= 0 && layerBytes.length === total && totalGcodeBytes > 0) {
+        let pos = actualMeta.filePos;
+        if (typeof actualMeta.fileSize === 'number' && actualMeta.fileSize > 0) {
+          const ratio = totalGcodeBytes / actualMeta.fileSize;
+          if (Math.abs(ratio - 1) > 0.005) pos = Math.round(pos * ratio);
+        }
+        if (pos < layerBytes[0].start) return 0;
+        let lo = 0, hi = total - 1, ans = 0;
+        while (lo <= hi) {
+          const mid = (lo + hi) >> 1;
+          if (layerBytes[mid].start <= pos) {
+            ans = mid + 1;
+            lo = mid + 1;
+          } else {
+            hi = mid - 1;
+          }
+        }
+        return ans;
+      }
+      if (!isByObjectPrint && typeof actualMeta.layer === 'number' && actualMeta.layer > 0) {
         if (typeof actualMeta.totalLayers === 'number' && actualMeta.totalLayers > 0) {
           return Math.min(total, Math.max(1, Math.round((actualMeta.layer / actualMeta.totalLayers) * total)));
         }
         return Math.min(total, actualMeta.layer);
       }
-      if (typeof actualMeta.z === 'number' && actualMeta.z > 0 && layerZs.length === total) {
+      if (!isByObjectPrint && typeof actualMeta.z === 'number' && actualMeta.z > 0 && layerZs.length === total) {
         const maxZ = layerZs[total - 1] || 0;
         // Ignoruj Z powyżej modelu (np. parkowanie głowicy / pauza / homing)
         if (maxZ > 0 && actualMeta.z <= maxZ + 2.0) {
@@ -4246,6 +4314,9 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
       if (!modal.classList.contains('open') || activeFile !== filename) return;
       layerMeshes = parsed.meshes;
       layerZs = parsed.layerZs || [];
+      layerBytes = parsed.layerBytes || [];
+      totalGcodeBytes = parsed.totalBytes || 0;
+      isByObjectPrint = Boolean(parsed.isByObject);
       viewer.clear();
       viewer.fitObject(parsed.group);
       if (statusEl) statusEl.style.display = 'none';

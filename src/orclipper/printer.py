@@ -660,7 +660,7 @@ def api_printer_status():
         return JSONResponse({"enabled": False}, status_code=200)
     try:
         chamber_obj = _detect_chamber_object()
-        q = "print_stats&display_status&extruder&heater_bed&gcode_move&filament_switch_sensor%20filament_switch_sensor&box_extras&exclude_object"
+        q = "print_stats&display_status&extruder&heater_bed&gcode_move&filament_switch_sensor%20filament_switch_sensor&box_extras&exclude_object&virtual_sdcard"
         if chamber_obj:
             q += f"&{chamber_obj}"
         r = requests.get(f"{MOONRAKER_URL}/printer/objects/query?{q}", timeout=3)
@@ -668,6 +668,9 @@ def api_printer_status():
         st = r.json().get("result", {}).get("status", {}) or {}
         ps = st.get("print_stats") or {}
         ds = st.get("display_status") or {}
+        vsd = st.get("virtual_sdcard") or {}
+        file_pos = vsd.get("file_position")
+        file_size = vsd.get("file_size")
         ext = st.get("extruder") or {}
         bed = st.get("heater_bed") or {}
         chamber = None
@@ -740,6 +743,8 @@ def api_printer_status():
             "filename": ps.get("filename", ""),
             "print_duration": round(ps.get("print_duration") or 0),
             "progress": round((ds.get("progress") or 0) * 100, 1),
+            "file_position": int(file_pos) if file_pos is not None else None,
+            "file_size": int(file_size) if file_size is not None else None,
             "current_z": current_z,
             "current_layer": int(cur_layer) if cur_layer is not None else None,
             "total_layer": int(tot_layer) if tot_layer is not None else None,
