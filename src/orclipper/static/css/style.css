@@ -2392,3 +2392,25 @@ details.scad-params-box > summary > span:first-child {
   border-color: #0a84ff;
   color: #ffffff;
 }
+
+/* Mobile 2x2 grid for active print job actions */
+.p-job-actions {
+  flex-wrap: wrap;
+}
+@media (max-width: 520px) {
+  .p-job-actions {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 6px;
+  }
+  .p-job-actions .p-btn-job {
+    width: 100%;
+    min-width: 0;
+    justify-content: center;
+    padding-left: 8px;
+    padding-right: 8px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+}
