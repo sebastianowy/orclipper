@@ -2414,3 +2414,58 @@ details.scad-params-box > summary > span:first-child {
     text-overflow: ellipsis;
   }
 }
+
+/* Fix mobile queue-item-card header layout */
+.queue-item.queue-item-card {
+  flex-wrap: nowrap !important;
+  align-items: stretch !important;
+}
+.queue-item.queue-item-card .q-card-top {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  flex-wrap: nowrap;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+}
+.queue-item.queue-item-card .q-card-top > .queue-item-info {
+  flex: 1 1 auto !important;
+  min-width: 0 !important;
+  max-width: none !important;
+  overflow: visible;
+  white-space: normal;
+}
+.queue-item.queue-item-card .q-title-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  width: 100%;
+}
+.queue-item.queue-item-card .q-title-row strong {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  overflow: hidden;
+  white-space: normal !important;
+  word-break: break-word;
+  overflow-wrap: anywhere;
+  color: #f2f2f7;
+  line-height: 1.3;
+  min-width: 0;
+  flex: 1 1 auto;
+}
+.queue-item.queue-item-card .queue-item-meta {
+  display: block;
+  margin-left: 0;
+  margin-top: 2px;
+  white-space: normal !important;
+}
+.queue-item.queue-item-card .q-card-top > .queue-item-actions {
+  width: auto !important;
+  flex: 0 0 auto;
+  padding-top: 0 !important;
+  border-top: none !important;
+  justify-content: flex-end;
+}

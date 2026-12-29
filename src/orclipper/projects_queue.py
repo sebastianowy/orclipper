@@ -222,13 +222,15 @@ def save_project_recipe(
     settings: dict[str, Any],
     items: list[dict[str, Any]],
     job_id: str | None = None,
+    slice_result: dict[str, Any] | None = None,
+    slice_cache_key: str | None = None,
 ) -> str:
     data_dir = resolve_data_dir()
     proj_dir = data_dir / "projects"
     proj_dir.mkdir(parents=True, exist_ok=True)
     pid = uuid.uuid4().hex[:12]
     job_ids = [job_id] if (isinstance(job_id, str) and re.fullmatch(r"[0-9a-f]{12}", job_id)) else []
-    doc = {
+    doc: dict[str, Any] = {
         "id": pid,
         "name": name,
         "created_at": datetime.datetime.now().strftime("%Y-%m-%d %H:%M"),
@@ -236,6 +238,13 @@ def save_project_recipe(
         "items": items,
         "job_ids": job_ids,
     }
+    if isinstance(slice_result, dict) and slice_result.get("plates"):
+        stored_res = dict(slice_result)
+        stored_res["project_id"] = pid
+        stored_res.pop("cached", None)
+        doc["slice_result"] = stored_res
+    if isinstance(slice_cache_key, str) and slice_cache_key.strip():
+        doc["slice_cache_key"] = slice_cache_key.strip()
 
     def _op():
         _write_json_atomic(proj_dir / f"{pid}.json", doc)
@@ -398,6 +407,121 @@ def api_delete_project(project_id: str):
     return {"status": "ok"}
 
 
+def _resolve_project_cached_slice(doc: dict[str, Any], project_id: str) -> dict[str, Any] | None:
+    jobs_dir = _cfg.JOBS_DIR
+
+    def _validate(entry: Any) -> dict[str, Any] | None:
+        if not isinstance(entry, dict):
+            return None
+        jid = str(entry.get("job_id") or "")
+        plates = entry.get("plates") or []
+        if not re.fullmatch(r"[0-9a-f]{12}", jid) or not isinstance(plates, list) or not plates:
+            return None
+        job_dir = jobs_dir / jid
+        if not job_dir.is_dir():
+            return None
+        for pl in plates:
+            if not isinstance(pl, dict):
+                return None
+            fname = os.path.basename(str(pl.get("file") or ""))
+            fpath = job_dir / fname
+            if not fname or not fpath.is_file() or fpath.stat().st_size <= 0:
+                return None
+        try:
+            os.utime(job_dir, None)
+        except OSError:
+            pass
+        out = dict(entry)
+        out["status"] = "ok"
+        out["project_id"] = project_id
+        out["cached"] = True
+        return out
+
+    # 1. Direct slice_result stored on project recipe
+    res = _validate(doc.get("slice_result"))
+    if res is not None:
+        return res
+
+    # 2. Fallback: look up matching entry in slice_cache.json
+    valid_jids = _extract_valid_job_ids(doc)
+    cache_path = jobs_dir / "slice_cache.json"
+    if cache_path.is_file():
+        cdata = _read_json(cache_path, {})
+        if isinstance(cdata, dict):
+            for entry in reversed(list(cdata.values())):
+                if not isinstance(entry, dict):
+                    continue
+                if entry.get("project_id") == project_id or str(entry.get("job_id") or "") in valid_jids:
+                    res = _validate(entry)
+                    if res is not None:
+                        return res
+
+    # 3. Fallback: rebuild plate metadata directly from surviving JOBS_DIR/{job_id}/*.gcode
+    if valid_jids:
+        try:
+            from .jobs import _nat_key, parse_gcode_stats
+            from .slicing import _parse_gcode_temps
+            from .threemf_builder import parse_gcode_plate_plan
+
+            raw_jids = doc.get("job_ids") if isinstance(doc.get("job_ids"), list) else []
+            ordered_jids = [j for j in reversed(raw_jids) if j in valid_jids]
+            for j in valid_jids:
+                if j not in ordered_jids:
+                    ordered_jids.append(j)
+            try:
+                default_slot = max(0, min(3, int((doc.get("settings") or {}).get("slot") or 0)))
+            except (ValueError, TypeError):
+                default_slot = 0
+
+            for jid in ordered_jids:
+                job_dir = jobs_dir / jid
+                if not job_dir.is_dir():
+                    continue
+                gfiles = [
+                    gf for gf in sorted(job_dir.glob("*.gcode"), key=lambda x: _nat_key(x.name))
+                    if gf.is_file() and gf.stat().st_size > 0
+                ]
+                if not gfiles:
+                    continue
+                plates = []
+                for idx, gf in enumerate(gfiles, 1):
+                    gcode = gf.read_text(encoding="utf-8", errors="ignore")
+                    est_time, est_weight = parse_gcode_stats(gf)
+                    plate_plan = parse_gcode_plate_plan(gcode, default_slot=default_slot)
+                    plate_plan.setdefault("clearance_warnings", [])
+                    temps = _parse_gcode_temps(gcode, slot=plate_plan.get("first_tool", default_slot))
+                    plates.append({
+                        "index": idx,
+                        "file": gf.name,
+                        "est_time": est_time,
+                        "est_weight": est_weight,
+                        "temps": temps,
+                        "size_mb": round(gf.stat().st_size / (1024 * 1024), 1),
+                        "gcode_url": f"/gcode/{jid}?plate={idx}",
+                        "plate_plan": plate_plan,
+                        "multi_slot": bool(plate_plan.get("multi_slot")),
+                        "used_slots": plate_plan.get("used_slots") or [default_slot],
+                        "tool_changes": int(plate_plan.get("tool_changes") or 0),
+                        "print_sequence": plate_plan.get("print_sequence") or "by_layer",
+                    })
+                if plates:
+                    return {
+                        "status": "ok",
+                        "job_id": jid,
+                        "project_id": project_id,
+                        "file": plates[0]["file"],
+                        "slot": default_slot + 1,
+                        "est_time": plates[0]["est_time"],
+                        "est_weight": plates[0]["est_weight"],
+                        "gcode_url": plates[0]["gcode_url"],
+                        "plates": plates,
+                        "cached": True,
+                    }
+        except Exception:
+            pass
+    return None
+
+
 @router.get("/api/projects/{project_id}")
 def api_get_project(project_id: str):
     if not re.fullmatch(r"[0-9a-f]{12}", project_id):
@@ -405,7 +529,13 @@ def api_get_project(project_id: str):
     p = resolve_data_dir() / "projects" / f"{project_id}.json"
     if not p.is_file():
         return JSONResponse({"status": "not_found"}, status_code=404)
-    return _read_json(p, {})
+    doc = _read_json(p, {})
+    if isinstance(doc, dict):
+        cached_slice = _resolve_project_cached_slice(doc, project_id)
+        if cached_slice is not None:
+            doc = dict(doc)
+            doc["cached_slice"] = cached_slice
+    return doc
 
 
 @router.get("/api/projects/blob/{sha256}")

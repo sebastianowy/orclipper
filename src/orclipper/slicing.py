@@ -144,6 +144,75 @@ def _compute_slice_cache_key(
     return h.hexdigest()[:24]
 
 
+
+
+def _compute_pre_slice_cache_key(
+    *,
+    safe_name: str,
+    slot: int,
+    copies: int,
+    settings_dict: dict,
+    recipe_items: list[dict],
+    machine_path: pathlib.Path,
+    proc_path: pathlib.Path,
+    fil_path: pathlib.Path,
+    extra_fil_paths: list[pathlib.Path],
+) -> str:
+    # Hash all raw inputs, UI settings, and full on-disk profile JSONs (non-UI params included)
+    h = hashlib.sha256()
+    h.update(f"pre_v1|slot={slot}|copies={copies}|name={safe_name}\n".encode("utf-8"))
+    h.update(f"bed_type={os.environ.get('BED_TYPE', '').strip()}\n".encode("utf-8"))
+    try:
+        st_bin = os.stat(ORCA_SLICER_BIN)
+        h.update(f"orca={st_bin.st_size}:{st_bin.st_mtime_ns}\n".encode("utf-8"))
+    except OSError:
+        h.update(f"orca={ORCA_SLICER_BIN}\n".encode("utf-8"))
+
+    norm_settings = dict(settings_dict)
+    if norm_settings.get("brim_mode") != "on":
+        norm_settings.pop("brim_width", None)
+        norm_settings.pop("brim_object_gap", None)
+    if not norm_settings.get("enable_support"):
+        norm_settings.pop("support_on_build_plate_only", None)
+        norm_settings.pop("support_type", None)
+        norm_settings.pop("support_top_z_distance", None)
+        norm_settings.pop("support_interface_spacing", None)
+        norm_settings.pop("support_threshold_angle", None)
+    h.update(("settings:" + json.dumps(norm_settings, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8"))
+
+    norm_items = []
+    for it in recipe_items:
+        ovr = it.get("overrides") if isinstance(it.get("overrides"), dict) else {}
+        clean_ovr = {str(k): str(v).strip() for k, v in sorted(ovr.items()) if str(v or "").strip() != ""}
+        norm_items.append({
+            "type": it.get("type"),
+            "name": it.get("name"),
+            "blob_sha": it.get("blob_sha"),
+            "scad_sha": hashlib.sha256(str(it.get("scad_code", "")).encode("utf-8")).hexdigest() if it.get("type") == "scad" else None,
+            "copies": int(it.get("copies", 1) or 1),
+            "scale_x": round(float(it.get("scale_x", 1.0) or 1.0), 4),
+            "scale_y": round(float(it.get("scale_y", 1.0) or 1.0), 4),
+            "scale_z": round(float(it.get("scale_z", 1.0) or 1.0), 4),
+            "rot_x": (int(round(float(it.get("rot_x", 0) or 0) / 90)) % 4) * 90,
+            "rot_y": (int(round(float(it.get("rot_y", 0) or 0) / 90)) % 4) * 90,
+            "rot_z": (int(round(float(it.get("rot_z", 0) or 0) / 90)) % 4) * 90,
+            "slot": slot if it.get("slot") is None else int(it.get("slot")),
+            "filament": str(it.get("filament") or "").strip(),
+            "overrides": clean_ovr,
+        })
+    h.update(("items:" + json.dumps(norm_items, sort_keys=True, ensure_ascii=False) + "\n").encode("utf-8"))
+
+    for label, pth in [("machine", machine_path), ("process", proc_path), ("filament", fil_path)] + [
+        (f"slot_fil_{i}", fp) for i, fp in enumerate(extra_fil_paths)
+    ]:
+        h.update(f"prof:{label}:{pth.name}\n".encode("utf-8"))
+        if pth.is_file():
+            h.update(pth.read_bytes())
+        h.update(b"\n")
+
+    return "pre_" + h.hexdigest()[:24]
+
+
 def _slice_cache_path() -> pathlib.Path:
     JOBS_DIR.mkdir(parents=True, exist_ok=True)
     return JOBS_DIR / "slice_cache.json"
@@ -193,8 +262,8 @@ def _save_cached_slice(cache_key: str, payload: dict) -> None:
         stored = dict(payload)
         stored.pop("cached", None)
         data[cache_key] = stored
-        if len(data) > 30:
-            for k in list(data.keys())[:-30]:
+        if len(data) > 200:
+            for k in list(data.keys())[:-200]:
                 data.pop(k, None)
         tmp = p.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
@@ -873,7 +942,7 @@ async def slice_model(
                     _cur_zht = m_cfg.get("z_hop_types")
                     m_cfg["z_hop_types"] = [_zht_val] * max(1, len(_cur_zht)) if isinstance(_cur_zht, list) else [_zht_val]
                 eff_machine_path = os.path.join(workdir, "machine_override.json")
-                pathlib.Path(eff_machine_path).write_text(json.dumps(m_cfg), encoding="utf-8")
+                pathlib.Path(eff_machine_path).write_text(json.dumps(m_cfg, sort_keys=True), encoding="utf-8")
                 if use_3mf_bundle:
                     _bed_x, _bed_y = 270.0, 270.0
                     try:
@@ -998,7 +1067,7 @@ async def slice_model(
                     proc_cfg.setdefault("adaptive_layer_height", "1")
                 proc_cfg.setdefault("curr_bed_type", bed_type)
                 eff_proc_path = os.path.join(workdir, "process_override.json")
-                pathlib.Path(eff_proc_path).write_text(json.dumps(proc_cfg), encoding="utf-8")
+                pathlib.Path(eff_proc_path).write_text(json.dumps(proc_cfg, sort_keys=True), encoding="utf-8")
                 _bt_val = None
                 _bt_raw = (bed_temp or "").strip().replace(",", ".")
                 if _bt_raw:
@@ -1076,7 +1145,7 @@ async def slice_model(
                         if _zht_val:
                             _set_fil_arr("filament_z_hop_types", _zht_val)
                         out_p = os.path.join(workdir, out_name)
-                        pathlib.Path(out_p).write_text(json.dumps(fil_cfg), encoding="utf-8")
+                        pathlib.Path(out_p).write_text(json.dumps(fil_cfg, sort_keys=True), encoding="utf-8")
                         return out_p
                     except Exception:
                         return str(src_path)
@@ -1116,8 +1185,62 @@ async def slice_model(
                     run_cmd = base_cmd + ["--outputdir", target_dir] + inp_list
                     return _exec_orca_streaming(run_cmd, task_id=task_id, capture_output=True, text=True, cwd=(ORCA_CONFIG_DIR if (os.path.isdir(ORCA_CONFIG_DIR) and os.access(ORCA_CONFIG_DIR, os.R_OK | os.X_OK)) else workdir)), run_cmd
 
+                _slice_settings_snapshot = {
+                    "process": os.path.basename(process),
+                    "filament": filament,
+                    "slot": slot,
+                    "auto_orient": bool(auto_orient),
+                    "auto_arrange": bool(auto_arrange),
+                    "enable_support": bool(enable_support),
+                    "support_on_build_plate_only": bool(support_on_build_plate_only),
+                    "variable_layer_height": bool(variable_layer_height),
+                    "wall_loops": wall_loops,
+                    "wall_generator": wall_generator,
+                    "infill_density": infill_density,
+                    "infill_pattern": infill_pattern,
+                    "layer_height": layer_height,
+                    "top_shell_layers": top_shell_layers,
+                    "bottom_shell_layers": bottom_shell_layers,
+                    "brim_mode": brim_mode,
+                    "brim_width": float(brim_width),
+                    "brim_object_gap": brim_object_gap,
+                    "first_layer_speed": first_layer_speed,
+                    "bed_temp": bed_temp,
+                    "z_hop": z_hop,
+                    "z_hop_type": z_hop_type,
+                    "no_cooling_first_layers": no_cooling_first_layers,
+                    "travel_speed": travel_speed,
+                    "travel_acceleration": travel_acceleration,
+                    "disable_reduce_infill_retraction": bool(disable_reduce_infill_retraction),
+                    "support_top_z_distance": support_top_z_distance,
+                    "support_threshold_angle": support_threshold_angle,
+                    "line_width": line_width,
+                    "outer_wall_speed": outer_wall_speed,
+                    "nozzle_temp": nozzle_temp,
+                    "fan_speed": fan_speed,
+                    "overhang_fan_speed": overhang_fan_speed,
+                    "print_sequence": print_sequence,
+                    "seam_position": seam_position,
+                    "support_type": support_type,
+                    "support_interface_spacing": support_interface_spacing,
+                    "elefant_foot_compensation": elefant_foot_compensation,
+                }
+                _extra_fil_paths = [
+                    pathlib.Path(p.strip()) for p in filaments_arg.split(";") if p.strip()
+                ]
+                _pre_cache_key = _compute_pre_slice_cache_key(
+                    safe_name=safe_name,
+                    slot=slot,
+                    copies=copies,
+                    settings_dict=_slice_settings_snapshot,
+                    recipe_items=recipe_items,
+                    machine_path=pathlib.Path(MACHINE_PROFILE),
+                    proc_path=proc_path,
+                    fil_path=fil_path,
+                    extra_fil_paths=_extra_fil_paths,
+                )
                 _slice_cache_key = _compute_slice_cache_key(workdir, base_cmd, slice_inputs, slot, copies, safe_name)
-                _cached_res = _get_cached_slice(_slice_cache_key)
+                _cached_res = _get_cached_slice(_pre_cache_key) or _get_cached_slice(_slice_cache_key)
                 if _cached_res is not None:
                     print(f"[SLICE_CACHE_HIT] key={_slice_cache_key} job={_cached_res.get('job_id')}", flush=True)
                     return _cached_res
@@ -1229,52 +1352,26 @@ async def slice_model(
                         "print_sequence": plate_plan.get("print_sequence") or "by_layer",
                     })
 
+                _base_slice_result = {
+                    "status": "ok",
+                    "job_id": job_id,
+                    "file": plates[0]["file"],
+                    "slot": slot + 1,
+                    "est_time": plates[0]["est_time"],
+                    "est_weight": plates[0]["est_weight"],
+                    "gcode_url": plates[0]["gcode_url"],
+                    "plates": plates,
+                }
+
                 project_id = None
                 try:
                     project_id = save_project_recipe(
                         name=pathlib.Path(safe_name).stem,
-                        settings={
-                            "process": os.path.basename(process),
-                            "filament": filament,
-                            "slot": slot,
-                            "auto_orient": bool(auto_orient),
-                            "auto_arrange": bool(auto_arrange),
-                            "enable_support": bool(enable_support),
-                            "support_on_build_plate_only": bool(support_on_build_plate_only),
-                            "variable_layer_height": bool(variable_layer_height),
-                            "wall_loops": wall_loops,
-                            "wall_generator": wall_generator,
-                            "infill_density": infill_density,
-                            "infill_pattern": infill_pattern,
-                            "layer_height": layer_height,
-                            "top_shell_layers": top_shell_layers,
-                            "bottom_shell_layers": bottom_shell_layers,
-                            "brim_mode": brim_mode,
-                            "brim_width": float(brim_width),
-                            "brim_object_gap": brim_object_gap,
-                            "first_layer_speed": first_layer_speed,
-                            "bed_temp": bed_temp,
-                            "z_hop": z_hop,
-                            "z_hop_type": z_hop_type,
-                            "no_cooling_first_layers": no_cooling_first_layers,
-                            "travel_speed": travel_speed,
-                            "travel_acceleration": travel_acceleration,
-                            "disable_reduce_infill_retraction": bool(disable_reduce_infill_retraction),
-                            "support_top_z_distance": support_top_z_distance,
-                            "support_threshold_angle": support_threshold_angle,
-                            "line_width": line_width,
-                            "outer_wall_speed": outer_wall_speed,
-                            "nozzle_temp": nozzle_temp,
-                            "fan_speed": fan_speed,
-                            "overhang_fan_speed": overhang_fan_speed,
-                            "print_sequence": print_sequence,
-                            "seam_position": seam_position,
-                            "support_type": support_type,
-                            "support_interface_spacing": support_interface_spacing,
-                            "elefant_foot_compensation": elefant_foot_compensation,
-                        },
+                        settings=_slice_settings_snapshot,
                         items=recipe_items,
                         job_id=job_id,
+                        slice_result=_base_slice_result,
+                        slice_cache_key=_slice_cache_key,
                     )
                     if project_id:
                         for _pl in plates:
@@ -1283,18 +1380,9 @@ async def slice_model(
                 except Exception as _pe:
                     print(f"[PROJECT_SAVE_WARN] {_pe}", flush=True)
 
-                _slice_payload = {
-                    "status": "ok",
-                    "job_id": job_id,
-                    "project_id": project_id,
-                    "file": plates[0]["file"],
-                    "slot": slot + 1,
-                    "est_time": plates[0]["est_time"],
-                    "est_weight": plates[0]["est_weight"],
-                    "gcode_url": plates[0]["gcode_url"],
-                    "plates": plates,
-                }
+                _slice_payload = dict(_base_slice_result, project_id=project_id)
                 _save_cached_slice(_slice_cache_key, _slice_payload)
+                _save_cached_slice(_pre_cache_key, _slice_payload)
                 return _slice_payload
             finally:
                 shutil.rmtree(workdir, ignore_errors=True)

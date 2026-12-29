@@ -945,8 +945,12 @@ function goToStep(step) {
   updateStepperUI();
   window.scrollTo({ top: 0, behavior: 'smooth' });
   if (step !== 3 && typeof stopStep3Stream === 'function') stopStep3Stream();
-  if (step === 2 && gcodeViewer) {
-    requestAnimationFrame(() => gcodeViewer.resize());
+  if (step === 2) {
+    if (activeArtifact?.source === 'sliced' && !activeArtifact._plateLoaded) {
+      loadSlicedPlate(activeArtifact.activePlateIndex || 1);
+    } else if (gcodeViewer) {
+      requestAnimationFrame(() => gcodeViewer.resize());
+    }
   }
   if (step === 3) {
     renderStep3();
@@ -1629,6 +1633,7 @@ function formatPlateTemps(t) {
 
 async function loadSlicedPlate(plateIdx, forcePreview = false) {
   if (!activeArtifact || activeArtifact.source !== 'sliced') return;
+  activeArtifact._plateLoaded = true;
   const pl = activeArtifact.plates.find(x => x.index === plateIdx) || activeArtifact.plates[0];
   activeArtifact.activePlateIndex = pl.index;
   activeArtifact.file = pl.file;
@@ -3730,12 +3735,16 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
     window._editingQueueItemId = replaceQueueItemId || null;
     goToStep(1);
 
-    const setVal = (sel, val) => {
+    const setVal = (sel, val, allowEmpty = true) => {
       const el = document.querySelector(sel);
-      if (el && val !== undefined && val !== null && val !== '') {
-        el.value = String(val);
-        el.dispatchEvent(new Event('change'));
+      if (!el) return;
+      const strVal = (val === undefined || val === null) ? '' : String(val);
+      if (!allowEmpty && strVal === '') return;
+      if (el.tagName === 'SELECT' && strVal !== '' && !Array.from(el.options).some((o) => o.value === strVal)) {
+        return;
       }
+      el.value = strVal;
+      el.dispatchEvent(new Event('change'));
     };
     const setChk = (sel, val) => {
       const el = document.querySelector(sel);
@@ -3745,9 +3754,9 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
       }
     };
 
-    if (s.slot !== undefined && s.slot !== null) setVal('#slotSelect', s.slot);
-    if (s.filament) setVal('#filamentSelect', s.filament);
-    if (s.process) setVal('#processSelect', s.process);
+    if (s.slot !== undefined && s.slot !== null) setVal('#slotSelect', s.slot, false);
+    if (s.filament) setVal('#filamentSelect', s.filament, false);
+    if (s.process) setVal('#processSelect', s.process, false);
     setChk('input[name="auto_orient"]', s.auto_orient);
     setChk('input[name="auto_arrange"]', s.auto_arrange);
     setChk('input[name="enable_support"]', s.enable_support);
@@ -3813,9 +3822,10 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
       || Object.values(hydrated[0].overrides || {}).some((v) => String(v || '').trim() !== '')
     );
     if (hydrated.length > 1 || hasSingleCustom) {
-      hydrated.forEach((h) => {
+      hydrated.forEach((h, hIdx) => {
         const entry = {
           ...h,
+          name: (h.name && String(h.name).trim()) ? String(h.name).trim() : (h.file?.name || `${proj.name || 'model'}_${hIdx + 1}`),
           slot: h.slot ?? null,
           filament: h.filament || '',
           overrides: h.overrides || {},
@@ -3831,7 +3841,56 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
       renderPlateQueue();
       await loadPlateItemIntoEditor(hydrated[0]);
     }
-    setStatus('ok', 'status_project_loaded', { name: proj.name || projectId });
+
+    const cs = proj.cached_slice;
+    if (cs && Array.isArray(cs.plates) && cs.plates.length > 0 && cs.job_id) {
+      const pl0 = cs.plates[0];
+      const filLabel = filamentSelect?.options[filamentSelect.selectedIndex]?.textContent || '';
+      const procLabel = processSelect?.options[processSelect.selectedIndex]?.textContent || '';
+      const matMatch = filLabel.match(/\b(PLA\+?|PETG|ABS|ASA|TPU|PA12?-CF|PA|PC)\b/i);
+      activeArtifact = {
+        source: 'sliced',
+        _plateLoaded: false,
+        job_id: cs.job_id,
+        project_id: proj.id || projectId,
+        file: cs.file || pl0.file,
+        plates: cs.plates,
+        activePlateIndex: pl0.index || 1,
+        slot: Number(slotSelect?.value || 0),
+        filamentLabel: filLabel,
+        processLabel: procLabel,
+        materialType: matMatch ? matMatch[1].toUpperCase() : '',
+        tempsLabel: formatPlateTemps(pl0.temps),
+        est_time: cs.est_time || pl0.est_time || '',
+        est_weight: cs.est_weight || pl0.est_weight || '',
+        est_time_sec: parseDurationSec(cs.est_time || pl0.est_time || ''),
+        est_weight_g: parseWeightGrams(cs.est_weight || pl0.est_weight || ''),
+        plate_plan: pl0.plate_plan || null,
+        multi_slot: Boolean(pl0.multi_slot),
+        used_slots: Array.isArray(pl0.used_slots) ? pl0.used_slots : null,
+        tool_changes: Number(pl0.tool_changes || 0),
+        sentPlates: new Set(),
+        plateCache: new Map(),
+        platePromises: new Map(),
+      };
+      const tr = (k, fb) => (window.t && window.t(k) !== k ? window.t(k) : fb);
+      if (step2SourceBadge) {
+        step2SourceBadge.textContent = tr('source_cached_project', 'Zapisane cięcie');
+        step2SourceBadge.className = 'source-pill';
+      }
+      if (step2ThumbWrap) step2ThumbWrap.style.display = 'none';
+      if (step2ReadonlyNote) step2ReadonlyNote.style.display = 'none';
+      populateStep2Slots();
+      updateStepperUI();
+      setStatus(
+        'ok',
+        `${tr('status_project_loaded_ready', 'Wczytano projekt')} „${proj.name || projectId}” — ${tr('status_project_step2_ready', 'gotowy G-code dostępny od razu w Kroku 2 (Podgląd i slot)')}.`
+      );
+    } else {
+      activeArtifact = null;
+      updateStepperUI();
+      setStatus('ok', 'status_project_loaded', { name: proj.name || projectId });
+    }
   } catch (e) {
     setStatus('err', `Błąd wczytywania projektu: ${e.message}`);
   }

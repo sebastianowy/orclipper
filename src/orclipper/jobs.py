@@ -58,7 +58,23 @@ def cleanup_old_jobs(
     now = time.time()
     JOBS_DIR.mkdir(parents=True, exist_ok=True)
 
+    pinned_jobs: set[str] = set()
+    try:
+        from .projects_queue import resolve_data_dir, _extract_valid_job_ids
+
+        proj_dir = resolve_data_dir() / "projects"
+        if proj_dir.is_dir():
+            for pf in proj_dir.glob("*.json"):
+                try:
+                    doc = json.loads(pf.read_text(encoding="utf-8"))
+                    pinned_jobs.update(_extract_valid_job_ids(doc))
+                except Exception:
+                    pass
+    except Exception:
+        pass
+
     job_dirs = []
+    pinned_dirs = []
     removed_any = False
 
     for p in JOBS_DIR.iterdir():
@@ -79,21 +95,33 @@ def cleanup_old_jobs(
         except OSError:
             continue
 
-        if age_limit > 0 and (now - mtime > age_limit):
+        is_pinned = name in pinned_jobs
+        if not is_pinned and age_limit > 0 and (now - mtime > age_limit):
             shutil.rmtree(p, ignore_errors=True)
             removed_any = True
             continue
 
-        job_dirs.append((mtime, _dir_size_bytes(p), p))
+        entry = (mtime, _dir_size_bytes(p), p)
+        if is_pinned:
+            pinned_dirs.append(entry)
+        else:
+            job_dirs.append(entry)
 
     job_dirs.sort(key=lambda item: item[0])
-    total_bytes = sum(item[1] for item in job_dirs)
+    pinned_dirs.sort(key=lambda item: item[0])
+    total_bytes = sum(item[1] for item in job_dirs) + sum(item[1] for item in pinned_dirs)
 
     while job_dirs and (
         (count_limit > 0 and len(job_dirs) > count_limit)
-        or (size_limit > 0 and total_bytes > size_limit and len(job_dirs) > 1)
+        or (size_limit > 0 and total_bytes > size_limit)
     ):
         _, sz, p = job_dirs.pop(0)
+        shutil.rmtree(p, ignore_errors=True)
+        total_bytes -= sz
+        removed_any = True
+
+    while pinned_dirs and size_limit > 0 and total_bytes > size_limit and len(pinned_dirs) > 1:
+        _, sz, p = pinned_dirs.pop(0)
         shutil.rmtree(p, ignore_errors=True)
         total_bytes -= sz
         removed_any = True

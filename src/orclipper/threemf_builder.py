@@ -356,11 +356,17 @@ def build_orca_3mf_bundle(
     )
 
     os.makedirs(os.path.dirname(os.path.abspath(out_path)), exist_ok=True)
+    def _write_det_zip(zf: zipfile.ZipFile, arcname: str, data: str | bytes) -> None:
+        zi = zipfile.ZipInfo(filename=arcname, date_time=(2025, 1, 1, 0, 0, 0))
+        zi.compress_type = zipfile.ZIP_DEFLATED
+        zi.external_attr = 0o644 << 16
+        zf.writestr(zi, data)
+
     with zipfile.ZipFile(out_path, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("[Content_Types].xml", content_types_xml)
-        zf.writestr("_rels/.rels", rels_xml)
-        zf.writestr("3D/3dmodel.model", model_xml)
-        zf.writestr("Metadata/model_settings.config", "\n".join(settings_parts))
+        _write_det_zip(zf, "[Content_Types].xml", content_types_xml)
+        _write_det_zip(zf, "_rels/.rels", rels_xml)
+        _write_det_zip(zf, "3D/3dmodel.model", model_xml)
+        _write_det_zip(zf, "Metadata/model_settings.config", "\n".join(settings_parts))
 
     used_slots = sorted({o["slot"] for o in expanded})
     return {
