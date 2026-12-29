@@ -4,4 +4,4 @@ Optional, standalone helper scripts for specific printers and workflows. Each ut
 
 | Utility | Run on | Target | Description |
 | :--- | :--- | :--- | :--- |
-| [`qidi-q2-nozzle-ooze-fix`](./qidi-q2-nozzle-ooze-fix/) | **Printer (SSH)** | Qidi Q2 (+ Qidi Box) | Fixes filament oozing onto the print bed after color changes by moving `M109` over the trash chute and improving `CLEAR_NOZZLE` retraction. |
+| [`qidi-q2-nozzle-ooze-fix`](./qidi-q2-nozzle-ooze-fix/) | **Printer (SSH)** | Qidi Q2 (+ Qidi Box) | Fixes filament oozing and startup blobs on the print bed by moving final `M109` heating over the trash chute, trimming `CLEAR_NOZZLE` purge (`E80` → `E30`), lowering the first wipe threshold (`hotendtemp-30` → `hotendtemp-45`), and improving retraction. |
