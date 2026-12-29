@@ -19,6 +19,7 @@ from .jobs import cleanup_old_jobs, _nat_key, parse_gcode_stats
 from .model_utils import compile_scad_to_stl, convert_3mf_to_stl_bytes, transform_stl_file
 from .profiles import _resolve_filament_path, fetch_slots_info
 from .projects_queue import link_gcode_project, save_project_recipe, store_blob
+from .threemf_builder import build_orca_3mf_bundle, parse_gcode_plate_plan
 
 router = APIRouter()
 
@@ -540,6 +541,18 @@ async def slice_model(
     travel_speed: str = Form(""),
     travel_acceleration: str = Form(""),
     disable_reduce_infill_retraction: bool = Form(False),
+    support_top_z_distance: str = Form(""),
+    support_threshold_angle: str = Form(""),
+    line_width: str = Form(""),
+    outer_wall_speed: str = Form(""),
+    nozzle_temp: str = Form(""),
+    fan_speed: str = Form(""),
+    overhang_fan_speed: str = Form(""),
+    print_sequence: str = Form("by_layer"),
+    seam_position: str = Form(""),
+    support_type: str = Form("tree"),
+    support_interface_spacing: str = Form(""),
+    elefant_foot_compensation: str = Form(""),
     files: list[UploadFile] = File(default=[]),
     items_meta: str = Form(""),
     async_mode: bool = Form(False),
@@ -581,6 +594,7 @@ async def slice_model(
                 return out_stl
             return in_path
 
+        bundle_entries: list[dict] = []
         if items_meta.strip():
             meta_list = json.loads(items_meta)
             if not meta_list:
@@ -623,6 +637,19 @@ async def slice_model(
                         return JSONResponse({"status": "scad_error", "stderr": (scad_res.stderr or scad_res.stdout)[-1500:]}, status_code=400)
                 else:
                     continue
+                _raw_islot = item.get("slot")
+                _item_slot = slot
+                if _raw_islot is not None and str(_raw_islot).strip() != "":
+                    try:
+                        _item_slot = max(0, min(3, int(_raw_islot)))
+                    except (ValueError, TypeError):
+                        _item_slot = slot
+                _item_fil = str(item.get("filament") or "").strip()
+                _item_ovr = item.get("overrides") if isinstance(item.get("overrides"), dict) else {}
+                _item_dz = item.get("dims_z")
+                _item_orig_dims = item.get("orig_dims") if isinstance(item.get("orig_dims"), dict) else None
+                _item_label = orig_name if itype == "file" else str(item.get("name") or base)
+
                 if itype == "file":
                     _orig_raw = pathlib.Path(os.path.join(workdir, f"p{idx}_{orig_name}")).read_bytes()
                     recipe_items.append({
@@ -636,6 +663,11 @@ async def slice_model(
                         "rot_x": int(item.get("rot_x", 0) or 0),
                         "rot_y": int(item.get("rot_y", 0) or 0),
                         "rot_z": int(item.get("rot_z", 0) or 0),
+                        "slot": None if (_raw_islot is None or str(_raw_islot).strip() == "") else _item_slot,
+                        "filament": _item_fil,
+                        "overrides": _item_ovr,
+                        "dims_z": _item_dz,
+                        "orig_dims": _item_orig_dims,
                     })
                 elif itype == "scad":
                     recipe_items.append({
@@ -649,10 +681,23 @@ async def slice_model(
                         "rot_x": int(item.get("rot_x", 0) or 0),
                         "rot_y": int(item.get("rot_y", 0) or 0),
                         "rot_z": int(item.get("rot_z", 0) or 0),
+                        "slot": None if (_raw_islot is None or str(_raw_islot).strip() == "") else _item_slot,
+                        "filament": _item_fil,
+                        "overrides": _item_ovr,
+                        "dims_z": _item_dz,
+                        "orig_dims": _item_orig_dims,
                     })
                 in_path = _maybe_transform(in_path, item.get("scale_x", 1.0), item.get("scale_y", 1.0), item.get("scale_z", 1.0), item.get("rot_x", 0), item.get("rot_y", 0), item.get("rot_z", 0))
                 all_inputs.extend([in_path] * icopies)
                 input_groups.append([in_path] * icopies)
+                bundle_entries.append({
+                    "path": in_path,
+                    "name": _item_label,
+                    "copies": icopies,
+                    "slot": _item_slot,
+                    "filament": _item_fil,
+                    "overrides": _item_ovr,
+                })
             if not all_inputs:
                 return JSONResponse({"status": "missing_input"}, status_code=400)
             safe_name = f"{first_stem}_multi{len(meta_list)}.stl" if len(meta_list) > 1 else f"{first_stem}.stl"
@@ -727,14 +772,66 @@ async def slice_model(
                 cmd = ["nice", "-n", "15", "xvfb-run", "-a", ORCA_SLICER_BIN, "--debug", os.getenv("ORCA_DEBUG_LEVEL", "2")]
                 if auto_orient:
                     cmd += ["--orient", "1"]
-                if auto_arrange or len(all_inputs) > 1:
+                _is_by_object = (print_sequence or "").strip().lower() in ("by_object", "by object")
+                _has_per_obj_cfg = any(
+                    (e.get("slot") != slot)
+                    or bool(e.get("filament"))
+                    or any(str(v or "").strip() for v in (e.get("overrides") or {}).values())
+                    for e in bundle_entries
+                )
+                _total_bundle_copies = sum(int(e.get("copies") or 1) for e in bundle_entries)
+                use_3mf_bundle = bool(bundle_entries) and (
+                    _has_per_obj_cfg or (_is_by_object and _total_bundle_copies > 1)
+                )
+                bundle_meta = {"objects": [], "used_slots": [slot], "multi_slot": False, "clearance_warnings": []}
+                slice_inputs = list(all_inputs)
+                slice_groups = list(input_groups)
+
+                if auto_arrange or len(all_inputs) > 1 or use_3mf_bundle:
                     cmd += ["--arrange", "1"]
                 proc_cfg = json.loads(pathlib.Path(proc_path).read_text(encoding="utf-8"))
                 proc_cfg["exclude_object"] = "1"
+                if _is_by_object:
+                    proc_cfg["print_sequence"] = "by object"
+                    proc_cfg["enable_prime_tower"] = "0"
                 proc_cfg["enable_support"] = "1" if enable_support else "0"
                 if enable_support:
-                    proc_cfg["support_type"] = "tree(auto)"
+                    _st_mode = (support_type or "tree").strip().lower()
+                    if _st_mode in ("normal_snug", "normal", "snug"):
+                        proc_cfg["support_type"] = "normal(auto)"
+                        proc_cfg["support_style"] = "snug"
+                    else:
+                        proc_cfg["support_type"] = "tree(auto)"
                     proc_cfg["support_on_build_plate_only"] = "1" if support_on_build_plate_only else "0"
+                _stz_set = False
+                _stz_raw = (support_top_z_distance or "").strip().replace(",", ".")
+                if _stz_raw:
+                    try:
+                        _stz_val = float(_stz_raw)
+                        if 0.0 <= _stz_val <= 1.0:
+                            proc_cfg["support_top_z_distance"] = f"{_stz_val:.2f}".rstrip("0").rstrip(".")
+                            proc_cfg["support_interface_top_layers"] = "2"
+                            proc_cfg["support_interface_pattern"] = "rectilinear"
+                            _stz_set = True
+                    except ValueError:
+                        pass
+                _sis_raw = (support_interface_spacing or "").strip().replace(",", ".")
+                if _sis_raw:
+                    try:
+                        _sis_val = float(_sis_raw)
+                        if 0.0 <= _sis_val <= 2.0:
+                            proc_cfg["support_interface_spacing"] = f"{_sis_val:.2f}".rstrip("0").rstrip(".")
+                            proc_cfg["support_interface_top_layers"] = "2"
+                            proc_cfg["support_interface_pattern"] = "rectilinear"
+                    except ValueError:
+                        pass
+                elif _stz_set:
+                    proc_cfg["support_interface_spacing"] = "0.2"
+                _sta_raw = (support_threshold_angle or "").strip()
+                if _sta_raw.isdigit():
+                    _sta_val = int(_sta_raw)
+                    if 1 <= _sta_val <= 89:
+                        proc_cfg["support_threshold_angle"] = str(_sta_val)
                 if brim_mode == "on":
                     proc_cfg["brim_type"] = "outer_only"
                     proc_cfg["brim_width"] = str(max(1.0, min(float(brim_width), 30.0)))
@@ -777,6 +874,32 @@ async def slice_model(
                     m_cfg["z_hop_types"] = [_zht_val] * max(1, len(_cur_zht)) if isinstance(_cur_zht, list) else [_zht_val]
                 eff_machine_path = os.path.join(workdir, "machine_override.json")
                 pathlib.Path(eff_machine_path).write_text(json.dumps(m_cfg), encoding="utf-8")
+                if use_3mf_bundle:
+                    _bed_x, _bed_y = 270.0, 270.0
+                    try:
+                        _pa = m_cfg.get("printable_area") or []
+                        _xs = [float(str(pt).split("x")[0]) for pt in _pa if "x" in str(pt)]
+                        _ys = [float(str(pt).split("x")[1]) for pt in _pa if "x" in str(pt)]
+                        if _xs and _ys:
+                            _bed_x = max(_xs) - min(_xs)
+                            _bed_y = max(_ys) - min(_ys)
+                    except Exception:
+                        pass
+                    try:
+                        _clr_h = float(m_cfg.get("extruder_clearance_height_to_rod") or 47.0)
+                    except Exception:
+                        _clr_h = 47.0
+                    _bundle_path = os.path.join(workdir, "project_bundle.3mf")
+                    bundle_meta = build_orca_3mf_bundle(
+                        bundle_entries,
+                        _bundle_path,
+                        by_object=_is_by_object,
+                        bed_x=_bed_x,
+                        bed_y=_bed_y,
+                        clearance_height=_clr_h,
+                    )
+                    slice_inputs = [_bundle_path]
+                    slice_groups = [[_bundle_path]]
 
                 _wl = (wall_loops or "").strip()
                 if _wl.isdigit():
@@ -836,12 +959,46 @@ async def slice_model(
                         proc_cfg["travel_acceleration"] = str(_ta_val)
                 if disable_reduce_infill_retraction:
                     proc_cfg["reduce_infill_retraction"] = "0"
+                _lw_raw = (line_width or "").strip().replace(",", ".")
+                if _lw_raw:
+                    try:
+                        _lw_val = float(_lw_raw)
+                        if 0.20 <= _lw_val <= 1.20:
+                            _lw_s = f"{_lw_val:.2f}".rstrip("0").rstrip(".")
+                            for _lwk in (
+                                "line_width",
+                                "outer_wall_line_width",
+                                "inner_wall_line_width",
+                                "sparse_infill_line_width",
+                                "internal_solid_infill_line_width",
+                            ):
+                                proc_cfg[_lwk] = _lw_s
+                    except ValueError:
+                        pass
+                _ows_raw = (outer_wall_speed or "").strip().replace(",", ".")
+                if _ows_raw:
+                    try:
+                        _ows_val = float(_ows_raw)
+                        if 10.0 <= _ows_val <= 500.0:
+                            proc_cfg["outer_wall_speed"] = f"{_ows_val:.1f}".rstrip("0").rstrip(".")
+                    except ValueError:
+                        pass
+                _seam = (seam_position or "").strip().lower()
+                if _seam in {"aligned", "back", "nearest", "random"}:
+                    proc_cfg["seam_position"] = _seam
+                _efc_raw = (elefant_foot_compensation or "").strip().replace(",", ".")
+                if _efc_raw:
+                    try:
+                        _efc_val = float(_efc_raw)
+                        if 0.0 <= _efc_val <= 1.0:
+                            proc_cfg["elefant_foot_compensation"] = f"{_efc_val:.2f}".rstrip("0").rstrip(".")
+                    except ValueError:
+                        pass
                 if variable_layer_height and not _lh_set and "layer_height" in proc_cfg:
                     proc_cfg.setdefault("adaptive_layer_height", "1")
                 proc_cfg.setdefault("curr_bed_type", bed_type)
                 eff_proc_path = os.path.join(workdir, "process_override.json")
                 pathlib.Path(eff_proc_path).write_text(json.dumps(proc_cfg), encoding="utf-8")
-                eff_fil_path = str(fil_path)
                 _bt_val = None
                 _bt_raw = (bed_temp or "").strip().replace(",", ".")
                 if _bt_raw:
@@ -851,15 +1008,44 @@ async def slice_model(
                             _bt_val = _tmp_bt
                     except ValueError:
                         pass
+                _nt_val = None
+                _nt_raw = (nozzle_temp or "").strip().replace(",", ".")
+                if _nt_raw:
+                    try:
+                        _tmp_nt = int(round(float(_nt_raw)))
+                        if 150 <= _tmp_nt <= 350:
+                            _nt_val = _tmp_nt
+                    except ValueError:
+                        pass
                 _nc_val = None
                 _nc_raw = (no_cooling_first_layers or "").strip()
                 if _nc_raw.isdigit():
                     _tmp_nc = int(_nc_raw)
                     if 0 <= _tmp_nc <= 10:
                         _nc_val = _tmp_nc
-                if _bt_val is not None or _nc_val is not None or _zh_s or _zht_val:
+                _fs_val = None
+                _fs_raw = (fan_speed or "").strip().rstrip("%").strip()
+                if _fs_raw.isdigit():
+                    _tmp_fs = int(_fs_raw)
+                    if 0 <= _tmp_fs <= 100:
+                        _fs_val = _tmp_fs
+                _ofs_val = None
+                _ofs_raw = (overhang_fan_speed or "").strip().rstrip("%").strip()
+                if _ofs_raw.isdigit():
+                    _tmp_ofs = int(_ofs_raw)
+                    if 0 <= _tmp_ofs <= 100:
+                        _ofs_val = _tmp_ofs
+
+                _has_fil_overrides = any(x is not None for x in (_bt_val, _nt_val, _nc_val, _fs_val, _ofs_val)) or bool(_zh_s) or bool(_zht_val)
+
+                def _materialize_filament_json(src_path: pathlib.Path, out_name: str) -> str:
+                    if not _has_fil_overrides:
+                        return str(src_path)
                     try:
-                        fil_cfg = json.loads(pathlib.Path(fil_path).read_text(encoding="utf-8"))
+                        fil_cfg = json.loads(pathlib.Path(src_path).read_text(encoding="utf-8"))
+                        def _set_fil_arr(key: str, val_s: str):
+                            _cur = fil_cfg.get(key)
+                            fil_cfg[key] = [val_s] * max(1, len(_cur)) if isinstance(_cur, list) else [val_s]
                         if _bt_val is not None:
                             _bt_s = str(_bt_val)
                             _bed_keys = [
@@ -872,26 +1058,57 @@ async def slice_model(
                                 if _bk in fil_cfg:
                                     _bed_keys.append(_bk)
                             for _bk in _bed_keys:
-                                _cur = fil_cfg.get(_bk)
-                                fil_cfg[_bk] = [_bt_s] * max(1, len(_cur)) if isinstance(_cur, list) else [_bt_s]
+                                _set_fil_arr(_bk, _bt_s)
+                        if _nt_val is not None:
+                            _nt_s = str(_nt_val)
+                            _set_fil_arr("nozzle_temperature", _nt_s)
+                            _set_fil_arr("nozzle_temperature_initial_layer", _nt_s)
                         if _nc_val is not None:
-                            _nc_s = str(_nc_val)
-                            _cur_nc = fil_cfg.get("close_fan_the_first_x_layers")
-                            fil_cfg["close_fan_the_first_x_layers"] = [_nc_s] * max(1, len(_cur_nc)) if isinstance(_cur_nc, list) else [_nc_s]
+                            _set_fil_arr("close_fan_the_first_x_layers", str(_nc_val))
+                        if _fs_val is not None:
+                            _fs_s = str(_fs_val)
+                            _set_fil_arr("fan_min_speed", _fs_s)
+                            _set_fil_arr("fan_max_speed", _fs_s)
+                        if _ofs_val is not None:
+                            _set_fil_arr("overhang_fan_speed", str(_ofs_val))
                         if _zh_s:
-                            _cur_fzh = fil_cfg.get("filament_z_hop")
-                            fil_cfg["filament_z_hop"] = [_zh_s] * max(1, len(_cur_fzh)) if isinstance(_cur_fzh, list) else [_zh_s]
+                            _set_fil_arr("filament_z_hop", _zh_s)
                         if _zht_val:
-                            _cur_fzht = fil_cfg.get("filament_z_hop_types")
-                            fil_cfg["filament_z_hop_types"] = [_zht_val] * max(1, len(_cur_fzht)) if isinstance(_cur_fzht, list) else [_zht_val]
-                        eff_fil_path = os.path.join(workdir, "filament_override.json")
-                        pathlib.Path(eff_fil_path).write_text(json.dumps(fil_cfg), encoding="utf-8")
+                            _set_fil_arr("filament_z_hop_types", _zht_val)
+                        out_p = os.path.join(workdir, out_name)
+                        pathlib.Path(out_p).write_text(json.dumps(fil_cfg), encoding="utf-8")
+                        return out_p
                     except Exception:
-                        pass
+                        return str(src_path)
+
+                eff_fil_path = _materialize_filament_json(fil_path, "filament_override.json")
+                filaments_arg = eff_fil_path
+                if use_3mf_bundle and (bundle_meta.get("multi_slot") or any(s > 0 for s in (bundle_meta.get("used_slots") or []))):
+                    _slots_map = fetch_slots_info() or {}
+                    _slot_explicit_fil: dict[int, str] = {}
+                    for _be in bundle_entries:
+                        if _be.get("filament"):
+                            _slot_explicit_fil[int(_be["slot"])] = str(_be["filament"])
+                    _slot_fil_paths = []
+                    for _si in range(4):
+                        _cand = None
+                        if _si in _slot_explicit_fil:
+                            _cand = _resolve_filament_path(_slot_explicit_fil[_si])
+                        elif _si == slot:
+                            _cand = fil_path
+                        else:
+                            _sp_prof = (_slots_map.get(_si) or {}).get("orca_profile") or ""
+                            if _sp_prof:
+                                _cand = _resolve_filament_path(_sp_prof)
+                        if _cand is None:
+                            _cand = fil_path
+                        _slot_fil_paths.append(_materialize_filament_json(_cand, f"filament_slot{_si}.json"))
+                    filaments_arg = ";".join(_slot_fil_paths)
+
                 base_cmd = cmd + [
                     "--slice", "0",
                     "--load-settings", f"{eff_machine_path};{eff_proc_path}",
-                    "--load-filaments", eff_fil_path,
+                    "--load-filaments", filaments_arg,
                 ]
 
                 def _run_orca(inp_list, target_dir):
@@ -899,21 +1116,21 @@ async def slice_model(
                     run_cmd = base_cmd + ["--outputdir", target_dir] + inp_list
                     return _exec_orca_streaming(run_cmd, task_id=task_id, capture_output=True, text=True, cwd=(ORCA_CONFIG_DIR if (os.path.isdir(ORCA_CONFIG_DIR) and os.access(ORCA_CONFIG_DIR, os.R_OK | os.X_OK)) else workdir)), run_cmd
 
-                _slice_cache_key = _compute_slice_cache_key(workdir, base_cmd, all_inputs, slot, copies, safe_name)
+                _slice_cache_key = _compute_slice_cache_key(workdir, base_cmd, slice_inputs, slot, copies, safe_name)
                 _cached_res = _get_cached_slice(_slice_cache_key)
                 if _cached_res is not None:
                     print(f"[SLICE_CACHE_HIT] key={_slice_cache_key} job={_cached_res.get('job_id')}", flush=True)
                     return _cached_res
-                res, last_cmd = _run_orca(all_inputs, out_dir)
+                res, last_cmd = _run_orca(slice_inputs, out_dir)
                 gcode_paths = []
                 if res.returncode == 0:
                     gcode_paths = [
                         pathlib.Path(out_dir) / f
                         for f in sorted([f for f in os.listdir(out_dir) if f.endswith(".gcode")], key=_nat_key)
                     ]
-                elif len(all_inputs) > 1:
+                elif len(slice_inputs) > 1:
                     print(f"[SLICE_FALLBACK] rc={res.returncode} — dzielenie na osobne stoły ({len(input_groups)} grup)", flush=True)
-                    batches = input_groups if len(input_groups) > 1 else [[x] for x in all_inputs]
+                    batches = slice_groups if len(slice_groups) > 1 else [[x] for x in slice_inputs]
                     for b_idx, batch in enumerate(batches, 1):
                         sub_dir = os.path.join(out_dir, f"batch_{b_idx}")
                         sub_res, last_cmd = _run_orca(batch, sub_dir)
@@ -939,7 +1156,7 @@ async def slice_model(
                                 for f in sorted([f for f in os.listdir(sub_dir) if f.endswith(".gcode")], key=_nat_key)
                             ])
                 else:
-                    if res.returncode == 232 and len(all_inputs) == 1 and str(all_inputs[0]).lower().endswith(".3mf"):
+                    if not use_3mf_bundle and res.returncode == 232 and len(slice_inputs) == 1 and str(slice_inputs[0]).lower().endswith(".3mf"):
                         clean_3mf = str(all_inputs[0])[:-4] + "_clean.3mf"
                         print("[SLICE_FALLBACK] rc=232 — usuwanie Metadata/ z 3MF i ponawianie cięcia", flush=True)
                         try:
@@ -982,13 +1199,21 @@ async def slice_model(
                     plate_suffix = f"_plate{idx}" if len(gcodes) > 1 else ""
                     upload_name = f"{pathlib.Path(safe_name).stem}{suffix}{plate_suffix}_{ts}_{job_id[:4]}.gcode"
                     gcode = src_gcode.read_text(encoding="utf-8", errors="ignore")
-                    gcode = re.sub(r"EXTRUDER=\d+\b", f"EXTRUDER={slot}", gcode)
-                    gcode = re.sub(r"(?m)^T\d+(?=\s*(?:;.*)?$)", f"T{slot}", gcode)
-                    src_gcode.write_text(gcode, encoding="utf-8")
+                    _is_multi_slot_job = bool(use_3mf_bundle and bundle_meta.get("multi_slot"))
+                    _eff_single_slot = (bundle_meta.get("used_slots") or [slot])[0] if use_3mf_bundle else slot
+                    if not _is_multi_slot_job:
+                        gcode = re.sub(r"EXTRUDER=\d+\b", f"EXTRUDER={_eff_single_slot}", gcode)
+                        gcode = re.sub(r"(?m)^T\d+(?=\s*(?:;.*)?$)", f"T{_eff_single_slot}", gcode)
+                        src_gcode.write_text(gcode, encoding="utf-8")
                     saved_gcode = job_dir / upload_name
                     shutil.move(str(src_gcode), str(saved_gcode))
                     est_time, est_weight = parse_gcode_stats(saved_gcode)
-                    temps = _parse_gcode_temps(gcode, slot=slot)
+                    plate_plan = parse_gcode_plate_plan(gcode, default_slot=_eff_single_slot)
+                    if use_3mf_bundle and bundle_meta.get("clearance_warnings"):
+                        plate_plan["clearance_warnings"] = bundle_meta["clearance_warnings"]
+                    else:
+                        plate_plan["clearance_warnings"] = []
+                    temps = _parse_gcode_temps(gcode, slot=plate_plan.get("first_tool", _eff_single_slot))
                     plates.append({
                         "index": idx,
                         "file": upload_name,
@@ -997,6 +1222,11 @@ async def slice_model(
                         "temps": temps,
                         "size_mb": round(saved_gcode.stat().st_size / (1024 * 1024), 1),
                         "gcode_url": f"/gcode/{job_id}?plate={idx}",
+                        "plate_plan": plate_plan,
+                        "multi_slot": bool(plate_plan.get("multi_slot")),
+                        "used_slots": plate_plan.get("used_slots") or [_eff_single_slot],
+                        "tool_changes": int(plate_plan.get("tool_changes") or 0),
+                        "print_sequence": plate_plan.get("print_sequence") or "by_layer",
                     })
 
                 project_id = None
@@ -1030,6 +1260,18 @@ async def slice_model(
                             "travel_speed": travel_speed,
                             "travel_acceleration": travel_acceleration,
                             "disable_reduce_infill_retraction": bool(disable_reduce_infill_retraction),
+                            "support_top_z_distance": support_top_z_distance,
+                            "support_threshold_angle": support_threshold_angle,
+                            "line_width": line_width,
+                            "outer_wall_speed": outer_wall_speed,
+                            "nozzle_temp": nozzle_temp,
+                            "fan_speed": fan_speed,
+                            "overhang_fan_speed": overhang_fan_speed,
+                            "print_sequence": print_sequence,
+                            "seam_position": seam_position,
+                            "support_type": support_type,
+                            "support_interface_spacing": support_interface_spacing,
+                            "elefant_foot_compensation": elefant_foot_compensation,
                         },
                         items=recipe_items,
                         job_id=job_id,

@@ -1,9 +1,12 @@
 #!/usr/bin/env bash
 # Qidi Q2 (+ Qidi Box) Klipper macro patch:
+# - Reduces CLEAR_NOZZLE purge volume (G1 E80 F300 -> G1 E30 F300)
 # - Improves CLEAR_NOZZLE retraction after purge (E-2 F200 -> E-4 F1800)
+# - Lowers CLEAR_NOZZLE first wipe threshold (hotendtemp-30 -> hotendtemp-45)
 # - Improves EXTRUSION_AND_FLUSH retraction before 5s cool dwell (E-1 F1800 -> E-3 F1800)
 # - Moves final M109 heating in PRINT_START over the trash chute with a wipe
 #
+# Idempotent: works on both stock configs and configs already patched by an earlier fix_ooze.sh.
 # Saves both a full backup (*.bak_ooze_*) and a unified diff (*.ooze_*.patch).
 # --restore reverses only the saved .patch (preserving other edits in gcode_macro.cfg).
 # --restore-full overwrites gcode_macro.cfg from the latest full .bak_ooze_* backup.
@@ -186,7 +189,26 @@ if restore_mode == "full":
     print("Run FIRMWARE_RESTART (or: curl -s -X POST http://127.0.0.1:7125/printer/firmware_restart)")
     sys.exit(0)
 
-# 1. CLEAR_NOZZLE retraction block
+# Locate [gcode_macro CLEAR_NOZZLE] to scope CLEAR_NOZZLE-specific edits
+m_clear = re.search(r"(?ms)^\[gcode_macro[ \t]+CLEAR_NOZZLE\][^\n]*\n.*?(?=^\[|\Z)", txt)
+if not m_clear:
+    print("[ERR] Section [gcode_macro CLEAR_NOZZLE] not found.", file=sys.stderr)
+    print("[ERR] File was not modified.", file=sys.stderr)
+    sys.exit(2)
+
+clear_block = m_clear.group(0)
+
+# 1. CLEAR_NOZZLE purge volume (G1 E80 F300 -> G1 E30 F300)
+re_old_purge = re.compile(
+    r"(?m)^([ \t]*)G92[ \t]+E0[ \t]*\r?\n"
+    r"[ \t]*G1[ \t]+E80[ \t]+F300[ \t]*$"
+)
+re_new_purge = re.compile(
+    r"(?m)^[ \t]*G92[ \t]+E0[ \t]*\r?\n"
+    r"[ \t]*G1[ \t]+E30[ \t]+F300[ \t]*$"
+)
+
+# 2. CLEAR_NOZZLE retraction block (G1 E-2 F200 -> G1 E-4 F1800)
 re_old_retract = re.compile(
     r"(?m)^([ \t]*)G92[ \t]+E0[ \t]*\r?\n"
     r"[ \t]*G1[ \t]+E-2[ \t]+F200[ \t]*\r?\n"
@@ -194,7 +216,15 @@ re_old_retract = re.compile(
 )
 re_new_retract = re.compile(r"(?m)^[ \t]*G1[ \t]+E-4[ \t]+F1800[ \t]*$")
 
-# 2. EXTRUSION_AND_FLUSH retraction block (before M106 S255 + G4 P5000)
+# 3. CLEAR_NOZZLE first wipe cooldown threshold (hotendtemp-30 -> hotendtemp-45)
+re_old_temp = re.compile(
+    r"(?m)^([ \t]*)TEMPERATURE_WAIT[ \t]+SENSOR=extruder[ \t]+MAXIMUM=\{hotendtemp-30\}[ \t]*$"
+)
+re_new_temp = re.compile(
+    r"(?m)^[ \t]*TEMPERATURE_WAIT[ \t]+SENSOR=extruder[ \t]+MAXIMUM=\{hotendtemp-45\}[ \t]*$"
+)
+
+# 4. EXTRUSION_AND_FLUSH retraction block (before M106 S255 + G4 P5000)
 re_old_flush = re.compile(
     r"(?m)^([ \t]*)G1[ \t]+E-1[ \t]+F1800[ \t]*\r?\n"
     r"([ \t]*M400[ \t]*\r?\n"
@@ -208,7 +238,7 @@ re_new_flush = re.compile(
     r"[ \t]*M106[ \t]+S255[ \t]*$"
 )
 
-# 3. PRINT_START final heating block (G29 -> park over bed -> M109)
+# 5. PRINT_START final heating block (G29 -> park over bed -> M109)
 re_old_start = re.compile(
     r"(?m)^([ \t]*)G29[ \t]*\r?\n"
     r"[ \t]*G0[ \t]+Z50[ \t]+F600[ \t]*\r?\n"
@@ -224,20 +254,28 @@ re_new_start = re.compile(
     r"(?m)^[ \t]*G29[ \t]*\r?\n[ \t]*MOVE_TO_TRASH[ \t]*$"
 )
 
-has_old_retract = bool(re_old_retract.search(txt))
-has_new_retract = bool(re_new_retract.search(txt))
+has_old_purge = bool(re_old_purge.search(clear_block))
+has_new_purge = bool(re_new_purge.search(clear_block))
+has_old_retract = bool(re_old_retract.search(clear_block))
+has_new_retract = bool(re_new_retract.search(clear_block))
+has_old_temp = bool(re_old_temp.search(clear_block))
+has_new_temp = bool(re_new_temp.search(clear_block))
 has_old_flush = bool(re_old_flush.search(txt))
 has_new_flush = bool(re_new_flush.search(txt))
 has_old_start = bool(re_old_start.search(txt))
 has_new_start = bool(re_new_start.search(txt))
 
-if has_new_retract and has_new_flush and has_new_start:
+if has_new_purge and has_new_retract and has_new_temp and has_new_flush and has_new_start:
     print("[OK] Patch is already applied — nothing to do.")
     sys.exit(0)
 
 missing = []
+if not has_old_purge and not has_new_purge:
+    missing.append("CLEAR_NOZZLE purge block (G1 E80 F300)")
 if not has_old_retract and not has_new_retract:
     missing.append("CLEAR_NOZZLE retraction block")
+if not has_old_temp and not has_new_temp:
+    missing.append("CLEAR_NOZZLE wipe threshold (MAXIMUM={hotendtemp-30})")
 if not has_old_flush and not has_new_flush:
     missing.append("EXTRUSION_AND_FLUSH retraction block")
 if not has_old_start and not has_new_start:
@@ -248,13 +286,28 @@ if missing:
     print("[ERR] File was not modified.", file=sys.stderr)
     sys.exit(2)
 
-updated = txt
-if has_old_retract:
-    updated = re_old_retract.sub(
-        lambda m: f"{m.group(1)}G92 E0\n{m.group(1)}G1 E-4 F1800\n{m.group(1)}M400",
-        updated,
+new_clear_block = clear_block
+if has_old_purge:
+    new_clear_block = re_old_purge.sub(
+        lambda m: f"{m.group(1)}G92 E0\n{m.group(1)}G1 E30 F300",
+        new_clear_block,
         count=1,
     )
+if has_old_retract:
+    new_clear_block = re_old_retract.sub(
+        lambda m: f"{m.group(1)}G92 E0\n{m.group(1)}G1 E-4 F1800\n{m.group(1)}M400",
+        new_clear_block,
+        count=1,
+    )
+if has_old_temp:
+    new_clear_block = re_old_temp.sub(
+        lambda m: f"{m.group(1)}TEMPERATURE_WAIT SENSOR=extruder MAXIMUM={{hotendtemp-45}}",
+        new_clear_block,
+        count=1,
+    )
+
+updated = txt[:m_clear.start()] + new_clear_block + txt[m_clear.end():]
+
 if has_old_flush:
     updated = re_old_flush.sub(
         lambda m: f"{m.group(1)}G1 E-3 F1800\n{m.group(2)}",

@@ -140,6 +140,7 @@
 
   <div id="step1Pane" class="step-pane active">
     <form id="sliceForm">
+      <div id="plateEditBanner" class="plate-edit-banner" style="display:none;"></div>
       <div class="tabs">
         <button type="button" id="tabFileBtn" class="tab-btn active" data-i18n="tab_file">Plik z modelem</button>
         <button type="button" id="tabScadBtn" class="tab-btn" data-i18n="tab_scad">Kod OpenSCAD</button>
@@ -256,6 +257,15 @@
           <span style="font-size:13px;font-weight:600;"><span data-i18n="build_plate">Projekt roboczy</span> (<span id="queueCount">0</span>)</span>
           <button type="button" id="addToPlateBtn" class="btn-secondary" style="width:auto;margin:0;padding:6px 10px;font-size:12px;" data-i18n="btn_add_to_plate">+ Dodaj do projektu</button>
         </div>
+        <div id="queueSeqBar" class="queue-seq-bar">
+          <input type="hidden" id="printSequenceInput" name="print_sequence" value="by_layer">
+          <span class="queue-seq-label" data-i18n="seq_label">Kolejność druku</span>
+          <div class="seq-seg" role="group" aria-label="Print sequence">
+            <button type="button" class="seq-seg-btn active" data-seq="by_layer" data-i18n="seq_by_layer">Warstwa po warstwie</button>
+            <button type="button" class="seq-seg-btn" data-seq="by_object" data-i18n="seq_by_object">Obiekt po obiekcie</button>
+          </div>
+        </div>
+        <div id="queueSeqBanner" class="queue-seq-banner" style="display:none;"></div>
         <div id="plateQueueList" class="queue-list"></div>
       </div>
 
@@ -298,10 +308,34 @@
           <input type="checkbox" name="enable_support" value="true">
           <span data-i18n="supports">Podpory (Tree)</span>
         </label>
-        <label class="check-item sub-option-row" id="supportBuildPlateWrap" style="display:none;">
-          <input type="checkbox" id="supportBuildPlateOnly" name="support_on_build_plate_only" value="true" checked>
-          <span data-i18n="support_build_plate_only">Tylko od stołu (On build plate only)</span>
-        </label>
+        <div class="check-item sub-option-row support-sub-row" id="supportBuildPlateWrap" style="display:none;">
+          <span class="support-param-group">
+            <span class="support-param-label" data-i18n="support_type_label">Typ</span>
+            <select id="supportType" name="support_type" class="support-type-sel">
+              <option value="tree" data-i18n="support_type_tree">Tree (auto)</option>
+              <option value="normal_snug" data-i18n="support_type_normal_snug">Normal (Snug)</option>
+            </select>
+          </span>
+          <label class="support-sub-chk">
+            <input type="checkbox" id="supportBuildPlateOnly" name="support_on_build_plate_only" value="true" checked>
+            <span data-i18n="support_build_plate_only">Tylko od stołu</span>
+          </label>
+          <span class="support-param-group">
+            <span class="support-param-label" data-i18n="support_top_z_label">Top Z</span>
+            <input type="number" id="supportTopZ" name="support_top_z_distance" min="0" max="1" step="0.02" placeholder="0.20" />
+            <span>mm</span>
+          </span>
+          <span class="support-param-group">
+            <span class="support-param-label" data-i18n="support_interface_spacing_label">Interface</span>
+            <input type="number" id="supportInterfaceSpacing" name="support_interface_spacing" min="0" max="2" step="0.05" placeholder="0.20" />
+            <span>mm</span>
+          </span>
+          <span class="support-param-group">
+            <span class="support-param-label" data-i18n="support_angle_label">Kąt</span>
+            <input type="number" id="supportAngle" name="support_threshold_angle" min="1" max="89" step="1" placeholder="30" />
+            <span>°</span>
+          </span>
+        </div>
         <div id="overhangHint" class="overhang-hint"></div>
         <label class="check-item" id="varLayerLabel" style="display:none;">
           <input type="checkbox" id="varLayerEnable" name="variable_layer_height" value="true">
@@ -336,7 +370,9 @@
             <input type="number" id="bottomShellsInput" name="bottom_shell_layers" min="0" max="50" step="1" placeholder="Z profilu">
             <small class="strength-help" data-i18n="strength_help_bottom">Pełne warstwy podstawy przy stole</small>
           </label>
-          <label class="strength-field">
+          <div class="strength-preview-group strength-field-wide">
+            <div class="strength-preview-group-grid">
+              <label class="strength-field">
             <span data-i18n="strength_infill">Wypełnienie (%)</span>
             <input type="number" id="infillDensityInput" name="infill_density" min="0" max="100" step="5" placeholder="Z profilu">
             <small class="strength-help" data-i18n="strength_help_infill">Gęstość wnętrza (0% puste, 100% pełne)</small>
@@ -358,7 +394,18 @@
             </select>
             <small class="strength-help" data-i18n="strength_help_pattern">Geometria kratownicy w środku modelu</small>
           </label>
-            <label class="strength-field strength-field-wide">
+            </div>
+            <div class="infill-preview infill-preview-attached">
+              <div id="infillPreviewSvg" class="infill-preview-svg" aria-hidden="true"></div>
+              <div class="infill-preview-meta">
+                <div class="preview-kicker" data-i18n="preview_kicker_infill">Podgląd · Wzór wypełnienia</div>
+                <div id="infillPreviewName" class="infill-preview-name">Z profilu</div>
+                <div id="infillPreviewDesc" class="infill-preview-desc">Używa wzoru zapisanego w wybranym profilu procesu.</div>
+              </div>
+            </div>
+          </div>
+            <div class="strength-preview-group strength-field-wide">
+            <label class="strength-field">
               <span data-i18n="label_wall_generator">Generator ścianek</span>
               <select id="wallGeneratorSelect" name="wall_generator">
                 <option value="" data-i18n="opt_wall_gen_profile">Z profilu</option>
@@ -367,22 +414,36 @@
               </select>
               <small class="strength-help" data-i18n="strength_help_wall_gen">Sposób generowania ścieżek ścianek</small>
             </label>
-          </div>
-
-        <div class="infill-preview">
-          <div id="infillPreviewSvg" class="infill-preview-svg" aria-hidden="true"></div>
-          <div class="infill-preview-meta">
-            <div id="infillPreviewName" class="infill-preview-name">Z profilu</div>
-            <div id="infillPreviewDesc" class="infill-preview-desc">Używa wzoru zapisanego w wybranym profilu procesu.</div>
-          </div>
-        </div>
-
-          <div class="infill-preview">
-            <div id="wallGenPreviewSvg" class="infill-preview-svg" aria-hidden="true"></div>
-            <div class="infill-preview-meta">
-              <div id="wallGenPreviewName" class="infill-preview-name">Generator z profilu</div>
-              <div id="wallGenPreviewDesc" class="infill-preview-desc">Używa generatora ścianek zapisanego w wybranym profilu procesu.</div>
+            <div class="infill-preview infill-preview-attached">
+              <div id="wallGenPreviewSvg" class="infill-preview-svg" aria-hidden="true"></div>
+              <div class="infill-preview-meta">
+                <div class="preview-kicker" data-i18n="preview_kicker_wall_gen">Podgląd · Generator ścianek</div>
+                <div id="wallGenPreviewName" class="infill-preview-name">Generator z profilu</div>
+                <div id="wallGenPreviewDesc" class="infill-preview-desc">Używa generatora ścianek zapisanego w wybranym profilu procesu.</div>
+              </div>
             </div>
+          </div>
+          <label class="strength-field">
+            <span data-i18n="strength_line_width">Szerokość ścieżki (mm)</span>
+            <input type="number" id="lineWidthInput" name="line_width" min="0.20" max="1.20" step="0.02" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_line_width">Szersza ścieżka (np. 0.48 mm) wzmacnia zgrzanie ścianek</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_outer_wall_speed">Prędkość zewn. ścianki (mm/s)</span>
+            <input type="number" id="outerWallSpeedInput" name="outer_wall_speed" min="10" max="500" step="5" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_outer_wall_speed">45–60 mm/s poprawia jakość powierzchni i zgrzanie warstw</small>
+          </label>
+          <label class="strength-field strength-field-wide">
+            <span data-i18n="strength_seam_position">Pozycja szwu (Seam)</span>
+            <select id="seamPositionSelect" name="seam_position">
+              <option value="" data-i18n="strength_from_profile">Z profilu</option>
+              <option value="aligned" data-i18n="seam_aligned">Aligned (wyrównany)</option>
+              <option value="back" data-i18n="seam_back">Back (z tyłu)</option>
+              <option value="nearest" data-i18n="seam_nearest">Nearest (najbliższy)</option>
+              <option value="random" data-i18n="seam_random">Random (losowy)</option>
+            </select>
+            <small class="strength-help" data-i18n="strength_help_seam_position">Miejsce łączenia obrysów (Back chowa szew z tyłu)</small>
+          </label>
           </div>
 
         <div class="strength-presets">
@@ -395,25 +456,45 @@
 
       <details id="adhesionDetails" class="strength-box">
         <summary>
-          <span data-i18n="adhesion_title">Pierwsza warstwa i chłodzenie</span>
+          <span data-i18n="adhesion_title">Temperatury, 1. warstwa i chłodzenie</span>
           <span id="adhesionBadge" class="strength-badge" data-i18n="strength_from_profile">Z profilu</span>
         </summary>
 
         <div class="strength-grid">
           <label class="strength-field">
-            <span data-i18n="strength_first_layer_speed">Prędkość 1. warstwy (mm/s)</span>
-            <input type="number" id="firstLayerSpeedInput" name="first_layer_speed" min="5" max="150" step="5" placeholder="Z profilu">
-            <small class="strength-help" data-i18n="strength_help_first_layer_speed">20–30 mm/s poprawia przyczepność drobnych detali</small>
+            <span data-i18n="strength_nozzle_temp">Temp. dyszy (°C)</span>
+            <input type="number" id="nozzleTempInput" name="nozzle_temp" min="150" max="350" step="5" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_nozzle_temp">Wyższa = mocniejsze zgrzanie; niższa gasi połysk PETG</small>
           </label>
           <label class="strength-field">
             <span data-i18n="strength_bed_temp">Temp. stołu (°C)</span>
             <input type="number" id="bedTempInput" name="bed_temp" min="0" max="120" step="1" placeholder="Z profilu">
             <small class="strength-help" data-i18n="strength_help_bed_temp">Nadpisuje temperaturę stołu z profilu filamentu</small>
           </label>
-          <label class="strength-field strength-field-wide">
+          <label class="strength-field">
+            <span data-i18n="strength_first_layer_speed">Prędkość 1. warstwy (mm/s)</span>
+            <input type="number" id="firstLayerSpeedInput" name="first_layer_speed" min="5" max="150" step="5" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_first_layer_speed">20–30 mm/s poprawia przyczepność drobnych detali</small>
+          </label>
+          <label class="strength-field">
             <span data-i18n="strength_no_cooling_layers">Bez nadmuchu (warstwy)</span>
             <input type="number" id="noCoolingLayersInput" name="no_cooling_first_layers" min="0" max="10" step="1" placeholder="Z profilu">
             <small class="strength-help" data-i18n="strength_help_no_cooling_layers">0% wentylatora przez pierwsze N warstw (np. 2–3 dla PETG)</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_fan_speed">Nawiew normalny (%)</span>
+            <input type="number" id="fanSpeedInput" name="fan_speed" min="0" max="100" step="5" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_fan_speed">Stały nawiew na zwykłych warstwach (10–20% dla mocnego PETG)</small>
+          </label>
+          <label class="strength-field">
+            <span data-i18n="strength_overhang_fan_speed">Nawiew na nawisach (%)</span>
+            <input type="number" id="overhangFanSpeedInput" name="overhang_fan_speed" min="0" max="100" step="5" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_overhang_fan_speed">Podbicie wentylatora na mostach i nawisach (np. 45–50%)</small>
+          </label>
+          <label class="strength-field strength-field-wide">
+            <span data-i18n="strength_elephant_foot">Kompensacja stopy słonia (mm)</span>
+            <input type="number" id="elephantFootInput" name="elefant_foot_compensation" min="0" max="1" step="0.05" placeholder="Z profilu">
+            <small class="strength-help" data-i18n="strength_help_elephant_foot">0.15–0.20 mm zapobiega sklejaniu 1. warstwy w wąskich szczelinach</small>
           </label>
         </div>
       </details>
@@ -501,10 +582,26 @@
       </div>
     </div>
 
+    <div id="step2PlatePlanBox" class="step-card step2-plan-box" style="display:none;">
+      <div class="step2-plan-head">
+        <span class="step2-plan-title" data-i18n="step2_plate_plan_title">Plan stołu i kolejność druku</span>
+        <div id="step2PlanBadges" class="step2-plan-badges"></div>
+      </div>
+      <div id="step2PlanWarn" class="warn-box" style="display:none;margin:8px 0 0;"></div>
+      <div class="step2-plan-body">
+        <div class="step2-plan-map-col">
+          <svg id="step2PlanSvg" class="step2-plan-svg" viewBox="0 0 270 270" preserveAspectRatio="xMidYMid meet"></svg>
+          <div class="eo-bed-front" data-i18n="eo_bed_front">▲ PRZÓD STOŁU (Y=0) ▲</div>
+        </div>
+        <div id="step2PlanList" class="step2-plan-list"></div>
+      </div>
+    </div>
+
     <div id="step2MetaGrid" class="meta-grid"></div>
 
     <div id="step2SlotBox" class="step-card">
       <label for="step2SlotSelect" style="margin-top:0;font-size:13px;" data-i18n="file_slot_label">Slot / filament do druku</label>
+      <div id="step2MultiSlotSummary" class="step2-multislot-box" style="display:none;"></div>
       <div class="slot-row" style="margin-top:6px;">
         <span id="step2SlotColor" class="color-swatch" style="width:38px;height:38px;"></span>
         <select id="step2SlotSelect" style="font-size:13px;padding:9px;"></select>

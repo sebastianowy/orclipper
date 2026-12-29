@@ -1138,6 +1138,191 @@ function materialsCompatible(slotMat, targetMat) {
   return false;
 }
 
+const SLOT_FALLBACK_COLORS = ['#30d158', '#0a84ff', '#ff9f0a', '#bf5af2'];
+
+function _escHtml(str) {
+  return String(str ?? '')
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;');
+}
+
+function getSlotMeta(slotIdx) {
+  const idx = Math.max(0, Math.min(3, Number(slotIdx) || 0));
+  const opt = slotSelect ? Array.from(slotSelect.options).find((o) => Number(o.value) === idx) : null;
+  const rawColor = (opt?.dataset?.color || '').trim();
+  const color = rawColor
+    ? (rawColor.startsWith('#') ? rawColor : `#${rawColor}`)
+    : SLOT_FALLBACK_COLORS[idx % SLOT_FALLBACK_COLORS.length];
+  const label = opt ? opt.textContent.trim() : `Slot ${idx + 1} (T${idx})`;
+  const material = (opt?.dataset?.material || '').trim();
+  return { idx, color, label, material };
+}
+
+function syncStep2MultiSlotUI(plateObj = null) {
+  const msBox = document.getElementById('step2MultiSlotSummary');
+  if (!step2SlotBox || !msBox) return;
+  const isMulti = Boolean(plateObj ? plateObj.multi_slot : activeArtifact?.multi_slot);
+  const usedSlots = (plateObj && Array.isArray(plateObj.used_slots))
+    ? plateObj.used_slots
+    : (Array.isArray(activeArtifact?.used_slots) ? activeArtifact.used_slots : []);
+  const singleRow = step2SlotBox.querySelector('.slot-row');
+  const tr = (k, fb) => (window.t && window.t(k) !== k ? window.t(k) : fb);
+
+  if (isMulti && usedSlots.length > 1) {
+    step2SlotBox.style.display = 'block';
+    if (singleRow) singleRow.style.display = 'none';
+    if (step2SlotHint) step2SlotHint.style.display = 'none';
+    if (step2MatWarn) step2MatWarn.style.display = 'none';
+    if (step2WeightWarn) step2WeightWarn.style.display = 'none';
+
+    const chips = usedSlots.map((s) => {
+      const m = getSlotMeta(s);
+      return `<span class="ms-slot-pill"><i class="ms-slot-dot" style="background:${_escHtml(m.color)};"></i><strong>T${m.idx}</strong><span>${_escHtml(m.label)}</span></span>`;
+    }).join('');
+    msBox.innerHTML =
+      `<div class="ms-slot-pills">${chips}</div>` +
+      `<div class="ms-slot-note">${_escHtml(tr('step2_multislot_note', 'Wydruk wieloslotowy — sloty przypisane per obiekt. Przy starcie Orclipper zsynchronizuje użyte sloty z Qidi Boxem i zachowa zmiany T0–T3 w G-code.'))}</div>`;
+    msBox.style.display = 'block';
+  } else {
+    msBox.style.display = 'none';
+    msBox.innerHTML = '';
+    if (singleRow) singleRow.style.display = '';
+    if (step2SlotHint) step2SlotHint.style.display = '';
+  }
+}
+
+function renderStep2PlatePlan(plateObj) {
+  const box = document.getElementById('step2PlatePlanBox');
+  const svg = document.getElementById('step2PlanSvg');
+  const listEl = document.getElementById('step2PlanList');
+  const badgesEl = document.getElementById('step2PlanBadges');
+  const warnEl = document.getElementById('step2PlanWarn');
+  if (!box || !svg || !listEl || !badgesEl) return;
+
+  const plan = plateObj && plateObj.plate_plan ? plateObj.plate_plan : null;
+  const objs = plan && Array.isArray(plan.objects) ? plan.objects : [];
+  const shouldShow = Boolean(
+    plan && (objs.length > 1 || plan.multi_slot || plan.print_sequence === 'by_object')
+  );
+  if (!shouldShow) {
+    box.style.display = 'none';
+    return;
+  }
+
+  const tr = (k, fb) => (window.t && window.t(k) !== k ? window.t(k) : fb);
+  const isByObj = plan.print_sequence === 'by_object';
+  const tc = Number(plan.tool_changes || 0);
+
+  const badgeParts = [
+    `<span class="plan-pill ${isByObj ? 'is-byobj' : ''}">${_escHtml(isByObj ? tr('seq_by_object', 'Obiekt po obiekcie') : tr('seq_by_layer', 'Warstwa po warstwie'))}</span>`,
+  ];
+  if (plan.multi_slot || tc > 0) {
+    const tcTxt = tc === 1
+      ? tr('plan_tool_change_1', '1 zmiana filamentu')
+      : `${tc} ${tr('plan_tool_changes_n', 'zmian filamentu')}`;
+    badgeParts.push(`<span class="plan-pill ${tc <= 3 ? 'is-ok' : 'is-warn'}">${_escHtml(tcTxt)}</span>`);
+  }
+  badgesEl.innerHTML = badgeParts.join('');
+
+  const cWarns = Array.isArray(plan.clearance_warnings) ? plan.clearance_warnings : [];
+  if (warnEl) {
+    if (cWarns.length) {
+      warnEl.textContent = `${tr('plan_clearance_warn', '⚠️ Uwaga — ryzyko kolizji karetki (> 47 mm przed wyższym obiektem)')}: ${cWarns.join(', ')}`;
+      warnEl.style.display = 'block';
+    } else if (!isByObj && tc >= 10) {
+      warnEl.textContent = tr('plan_many_changes_warn', '⚠️ Wiele zmian filamentu w trybie Warstwa po warstwie — rozważ Obiekt po obiekcie, aby zredukować czas i odpady.');
+      warnEl.style.display = 'block';
+    } else {
+      warnEl.style.display = 'none';
+      warnEl.textContent = '';
+    }
+  }
+
+  const w = Number(window.BED_X || 270);
+  const h = Number(window.BED_Y || 270);
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+
+  const parts = [];
+  parts.push('<defs><marker id="planArrow" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="5" markerHeight="5" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="#ffd60a" opacity="0.85"/></marker></defs>');
+  for (let gx = 30; gx < w; gx += 30) {
+    parts.push(`<line x1="${gx}" y1="0" x2="${gx}" y2="${h}" stroke="#26262d" stroke-width="0.6" />`);
+  }
+  for (let gy = 30; gy < h; gy += 30) {
+    parts.push(`<line x1="0" y1="${gy}" x2="${w}" y2="${gy}" stroke="#26262d" stroke-width="0.6" />`);
+  }
+
+  const centers = [];
+  objs.forEach((o, i) => {
+    const slotMeta = getSlotMeta(o.tool);
+    const poly = Array.isArray(o.polygon) ? o.polygon : [];
+    const ctr = Array.isArray(o.center) && o.center.length >= 2 ? o.center : null;
+    let cx = w * 0.5, cy = h * 0.5, span = 18;
+
+    if (poly.length >= 3) {
+      let minPx = Infinity, maxPx = -Infinity, minPy = Infinity, maxPy = -Infinity;
+      const pts = poly.map((pt) => {
+        const sx = Number(pt[0]);
+        const sy = h - Number(pt[1]);
+        if (sx < minPx) minPx = sx;
+        if (sx > maxPx) maxPx = sx;
+        if (sy < minPy) minPy = sy;
+        if (sy > maxPy) maxPy = sy;
+        return `${sx.toFixed(1)},${sy.toFixed(1)}`;
+      }).join(' ');
+      cx = (minPx + maxPx) / 2;
+      cy = (minPy + maxPy) / 2;
+      span = Math.min(maxPx - minPx, maxPy - minPy);
+      parts.push(`<polygon points="${pts}" fill="${_escHtml(slotMeta.color)}" fill-opacity="0.30" stroke="${_escHtml(slotMeta.color)}" stroke-width="1.6" stroke-linejoin="round" />`);
+    } else if (ctr) {
+      cx = Number(ctr[0]);
+      cy = h - Number(ctr[1]);
+      parts.push(`<circle cx="${cx.toFixed(1)}" cy="${cy.toFixed(1)}" r="10" fill="${_escHtml(slotMeta.color)}" fill-opacity="0.30" stroke="${_escHtml(slotMeta.color)}" stroke-width="1.6" />`);
+    }
+    centers.push({ cx, cy, order: o.order || (i + 1), span });
+  });
+
+  if (isByObj && centers.length > 1) {
+    for (let i = 0; i < centers.length - 1; i++) {
+      const a = centers[i], b = centers[i + 1];
+      const dx = b.cx - a.cx, dy = b.cy - a.cy;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 14) {
+        const pad = Math.min(10, dist * 0.22);
+        const x1 = a.cx + (dx / dist) * pad;
+        const y1 = a.cy + (dy / dist) * pad;
+        const x2 = b.cx - (dx / dist) * pad;
+        const y2 = b.cy - (dy / dist) * pad;
+        parts.push(`<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}" stroke="#ffd60a" stroke-opacity="0.75" stroke-width="1.4" stroke-dasharray="4 3" marker-end="url(#planArrow)" />`);
+      }
+    }
+  }
+
+  centers.forEach((c) => {
+    const fs = Math.max(5.5, Math.min(11, c.span * 0.52));
+    parts.push(`<text x="${c.cx.toFixed(1)}" y="${(c.cy + fs * 0.35).toFixed(1)}" text-anchor="middle" font-size="${fs.toFixed(1)}" fill="#ffffff" stroke="#121215" stroke-width="${(fs * 0.28).toFixed(2)}" paint-order="stroke" font-weight="800">#${c.order}</text>`);
+  });
+
+  svg.innerHTML = parts.join('');
+
+  listEl.innerHTML = objs.map((o, i) => {
+    const sm = getSlotMeta(o.tool);
+    return (
+      `<div class="step2-plan-item">` +
+        `<span class="step2-plan-ord">#${o.order || (i + 1)}</span>` +
+        `<i class="ms-slot-dot" style="background:${_escHtml(sm.color)};"></i>` +
+        `<div class="step2-plan-item-txt">` +
+          `<div class="step2-plan-item-name">${_escHtml(o.label || o.name)}</div>` +
+          `<div class="step2-plan-item-sub">T${sm.idx} · ${_escHtml(sm.label)}</div>` +
+        `</div>` +
+      `</div>`
+    );
+  }).join('');
+
+  box.style.display = 'block';
+}
+
 function populateStep2Slots() {
   if (!step2SlotBox || !step2SlotSelect) return;
   if (!window.HAS_SPOOLMAN || !slotSelect || !slotSelect.options.length || !activeArtifact) {
@@ -1165,6 +1350,8 @@ function populateStep2Slots() {
     activeArtifact.slot = Number(step2SlotSelect.value);
   }
   updateStep2SlotUI();
+  syncStep2MultiSlotUI();
+  if (!activeArtifact?.plate_plan) renderStep2PlatePlan(null);
 }
 
 function updateStep2SlotUI() {
@@ -1449,6 +1636,12 @@ async function loadSlicedPlate(plateIdx, forcePreview = false) {
   activeArtifact.est_weight = pl.est_weight;
   activeArtifact.est_time_sec = parseDurationSec(pl.est_time);
   activeArtifact.est_weight_g = parseWeightGrams(pl.est_weight);
+  activeArtifact.plate_plan = pl.plate_plan || null;
+  activeArtifact.multi_slot = Boolean(pl.multi_slot);
+  activeArtifact.used_slots = Array.isArray(pl.used_slots) ? pl.used_slots : null;
+  activeArtifact.tool_changes = Number(pl.tool_changes || 0);
+  renderStep2PlatePlan(pl);
+  syncStep2MultiSlotUI(pl);
 
   step2FileName.textContent = pl.file;
   const sp = [];
@@ -1540,6 +1733,7 @@ async function openUploadedGcodeInStep2(file) {
       });
     }
   } catch (err) {
+    console.error('[Orclipper]', err);
     setStatus('err', 'status_connection_error', { error: err.message });
   } finally {
     if (sliceBtn) sliceBtn.disabled = false;
@@ -2109,16 +2303,466 @@ if (brimEnableEl && brimModeEl && brimModeOffEl && brimWidthWrap) {
   syncBrim();
 }
 
-// --- Kolejka stołu roboczego ---
+// --- Kolejka stołu roboczego (multi-slot, nadpisania per obiekt, By object) ---
 const plateQueue = [];
 const addToPlateBtn = document.getElementById('addToPlateBtn');
 const plateQueueList = document.getElementById('plateQueueList');
 const queueCountEl = document.getElementById('queueCount');
+const printSequenceInput = document.getElementById('printSequenceInput');
+const queueSeqBar = document.getElementById('queueSeqBar');
+const queueSeqBanner = document.getElementById('queueSeqBanner');
+const Q2_CLEARANCE_HEIGHT_MM = 47;
+
+function getPrintSequence() {
+  return (printSequenceInput?.value || 'by_layer') === 'by_object' ? 'by_object' : 'by_layer';
+}
+
+function setPrintSequence(mode) {
+  const norm = mode === 'by_object' ? 'by_object' : 'by_layer';
+  if (printSequenceInput) printSequenceInput.value = norm;
+  queueSeqBar?.querySelectorAll('.seq-seg-btn').forEach((btn) => {
+    btn.classList.toggle('active', btn.dataset.seq === norm);
+  });
+  renderPlateQueue();
+}
+
+queueSeqBar?.querySelectorAll('.seq-seg-btn').forEach((btn) => {
+  btn.addEventListener('click', () => setPrintSequence(btn.dataset.seq));
+});
+
+function _getEffectiveItemSlot(item) {
+  if (item && item.slot !== null && item.slot !== undefined && String(item.slot) !== '') {
+    return Math.max(0, Math.min(3, Number(item.slot) || 0));
+  }
+  return Math.max(0, Math.min(3, Number(slotSelect?.value || 0) || 0));
+}
+
+function _sameNumStr(a, b) {
+  const sa = String(a ?? '').trim().replace(',', '.');
+  const sb = String(b ?? '').trim().replace(',', '.');
+  if (!sa && !sb) return true;
+  if (!sa || !sb) return false;
+  if (sa === sb) return true;
+  const na = Number(sa), nb = Number(sb);
+  return Number.isFinite(na) && Number.isFinite(nb) && Math.abs(na - nb) < 1e-6;
+}
+
+function _getGlobalBaseline() {
+  const gSlot = Math.max(0, Math.min(3, Number(slotSelect?.value || 0) || 0));
+  const gFil = (document.getElementById('filamentSelect')?.value || '').trim();
+  const gInfillDens = (document.getElementById('infillDensityInput')?.value || '').trim();
+  const gInfillPat = (document.getElementById('infillPatternSelect')?.value || '').trim().toLowerCase();
+  const gWalls = (document.getElementById('wallLoopsInput')?.value || '').trim();
+  const gSeam = (document.getElementById('seamPositionSelect')?.value || '').trim().toLowerCase();
+
+  const supOn = Boolean(document.querySelector('input[name="enable_support"]')?.checked);
+  let gSup = 'off';
+  if (supOn) {
+    const st = (document.getElementById('supportType')?.value || 'tree').trim().toLowerCase();
+    const bp = Boolean(document.getElementById('supportBuildPlateOnly')?.checked);
+    gSup = (st === 'normal_snug') ? (bp ? 'normal_snug_plate' : 'normal_snug') : (bp ? 'build_plate' : 'auto');
+  }
+
+  const brimOn = Boolean(document.getElementById('brimEnable')?.checked);
+  const gBrim = brimOn ? (document.getElementById('brimMode')?.value || 'auto').trim().toLowerCase() : 'off';
+  const gBrimW = (document.getElementById('brimWidth')?.value || '5').trim();
+  const gBrimGap = (document.getElementById('brimGap')?.value || '').trim();
+
+  return {
+    slot: gSlot,
+    filament: gFil,
+    infill_density: gInfillDens,
+    infill_pattern: gInfillPat,
+    wall_loops: gWalls,
+    seam_position: gSeam,
+    support: gSup,
+    brim: gBrim,
+    brim_width: gBrimW,
+    brim_object_gap: gBrimGap,
+  };
+}
+
+function _isItemScaled(item) {
+  const sx = Number(item?.scale_x) || 1;
+  const sy = Number(item?.scale_y) || 1;
+  const sz = Number(item?.scale_z) || 1;
+  return Math.abs(sx - 1) > 0.001 || Math.abs(sy - 1) > 0.001 || Math.abs(sz - 1) > 0.001;
+}
+
+function _isItemUniformScale(item) {
+  if (typeof item?._uniform_scale === 'boolean') return item._uniform_scale;
+  const sx = Number(item?.scale_x) || 1;
+  const sy = Number(item?.scale_y) || 1;
+  const sz = Number(item?.scale_z) || 1;
+  return Math.abs(sx - sy) < 0.001 && Math.abs(sy - sz) < 0.001;
+}
+
+function _fmtScalePct(factor) {
+  const pct = Math.round((Number(factor) || 1) * 1000) / 10;
+  return Number.isInteger(pct) ? String(pct) : pct.toFixed(1);
+}
+
+function _syncItemDimsFromOrig(item) {
+  if (!item) return;
+  const od = item.orig_dims;
+  if (od && Number(od.x) > 0 && Number(od.y) > 0 && Number(od.z) > 0) {
+    const sx = Number(item.scale_x) || 1;
+    const sy = Number(item.scale_y) || 1;
+    const sz = Number(item.scale_z) || 1;
+    const dx = Math.round(Number(od.x) * sx * 10) / 10;
+    const dy = Math.round(Number(od.y) * sy * 10) / 10;
+    const dz = Math.round(Number(od.z) * sz * 10) / 10;
+    item.dims = `${dx}×${dy}×${dz} mm`;
+    item.dims_z = dz;
+  }
+}
+
+function _formatQueueItemMeta(item) {
+  const sx = Math.round((Number(item.scale_x) || 1) * 100);
+  const sy = Math.round((Number(item.scale_y) || 1) * 100);
+  const sz = Math.round((Number(item.scale_z) || 1) * 100);
+  const fallbackScale = (sx === 100 && sy === 100 && sz === 100)
+    ? ''
+    : (sx === sy && sy === sz ? ` · ${sx}%` : ` · ${sx}/${sy}/${sz}%`);
+  const scaleTxt = item.dims ? ` · ${item.dims}` : fallbackScale;
+  const rotParts = [];
+  const rx = ((Number(item.rot_x) || 0) % 360 + 360) % 360;
+  const ry = ((Number(item.rot_y) || 0) % 360 + 360) % 360;
+  const rz = ((Number(item.rot_z) || 0) % 360 + 360) % 360;
+  if (rx) rotParts.push(`X:${rx}°`);
+  if (ry) rotParts.push(`Y:${ry}°`);
+  if (rz) rotParts.push(`Z:${rz}°`);
+  const rotTxt = rotParts.length ? ` · ↻ ${rotParts.join(' ')}` : '';
+  return `${item.type === 'scad' ? 'SCAD' : 'Plik'}${scaleTxt}${rotTxt}`;
+}
+
+function _syncQueueOrderLive() {
+  const orderInfo = _computeByObjectOrder();
+  updateQueueSeqBanner(orderInfo);
+  if (!plateQueueList) return;
+  const cards = plateQueueList.querySelectorAll('.queue-item-card');
+  cards.forEach((c, idx) => {
+    const b = c.querySelector('.q-ord-badge');
+    if (b) b.textContent = `#${orderInfo.orderMap.get(idx) || (idx + 1)}`;
+  });
+}
+
+function _getItemDiffFlags(item) {
+  const g = _getGlobalBaseline();
+  const o = (item && item.overrides) || {};
+  const rawSlot = item?.slot;
+  const hasSlot = rawSlot !== null && rawSlot !== undefined && String(rawSlot) !== '';
+  const fil = (item?.filament || '').trim();
+  const idens = (o.infill_density || '').trim();
+  const ipat = (o.infill_pattern || '').trim().toLowerCase();
+  const wl = (o.wall_loops || '').trim();
+  const sup = (o.support || '').trim().toLowerCase();
+  const seam = (o.seam_position || '').trim().toLowerCase();
+  const brim = (o.brim || '').trim().toLowerCase();
+  const bw = (o.brim_width || '').trim();
+  const bg = (o.brim_object_gap || '').trim();
+
+  const diff = {
+    slot: hasSlot && Number(rawSlot) !== g.slot,
+    filament: Boolean(fil) && fil !== g.filament,
+    infill_density: Boolean(idens) && !_sameNumStr(idens, g.infill_density),
+    infill_pattern: Boolean(ipat) && ipat !== g.infill_pattern,
+    wall_loops: Boolean(wl) && !_sameNumStr(wl, g.wall_loops),
+    support: Boolean(sup) && sup !== g.support,
+    seam_position: Boolean(seam) && seam !== g.seam_position,
+    brim: Boolean(brim) && brim !== g.brim,
+    brim_width: brim === 'on' && Boolean(bw) && (g.brim !== 'on' || !_sameNumStr(bw, g.brim_width)),
+    brim_object_gap: brim === 'on' && Boolean(bg) && (g.brim !== 'on' || !_sameNumStr(bg, g.brim_object_gap)),
+  };
+  diff.scale = _isItemScaled(item);
+  diff.ovrDiffCount = [
+    diff.filament,
+    diff.infill_density,
+    diff.infill_pattern,
+    diff.wall_loops,
+    diff.support,
+    diff.seam_position,
+    diff.brim || diff.brim_width || diff.brim_object_gap,
+  ].filter(Boolean).length;
+  diff.any = diff.slot || diff.ovrDiffCount > 0;
+  return diff;
+}
+
+function _summarizeItemOverrides(item) {
+  const pills = [];
+  const o = item.overrides || {};
+  const diff = _getItemDiffFlags(item);
+  if (diff.scale) {
+    const sx = _fmtScalePct(item.scale_x);
+    const sy = _fmtScalePct(item.scale_y);
+    const sz = _fmtScalePct(item.scale_z);
+    const lbl = (sx === sy && sy === sz) ? `${sx}%` : `${sx}/${sy}/${sz}%`;
+    pills.push({ text: lbl, isDiff: true });
+  }
+  if (item.filament) {
+    const shortFil = String(item.filament).replace(/\.json$/i, '').slice(0, 22);
+    pills.push({ text: shortFil, isDiff: diff.filament });
+  }
+  if (o.infill_density || o.infill_pattern) {
+    const p = [];
+    if (o.infill_density) p.push(`${o.infill_density}%`);
+    if (o.infill_pattern) p.push(o.infill_pattern);
+    pills.push({ text: p.join(' '), isDiff: diff.infill_density || diff.infill_pattern });
+  }
+  if (o.wall_loops) pills.push({ text: `${o.wall_loops} obr.`, isDiff: diff.wall_loops });
+  if (o.support === 'off') pills.push({ text: 'Bez podpór', isDiff: diff.support });
+  else if (o.support === 'build_plate') pills.push({ text: 'Podpory: stół', isDiff: diff.support });
+  else if (o.support === 'auto') pills.push({ text: 'Podpory: auto', isDiff: diff.support });
+  else if (o.support === 'normal_snug_plate') pills.push({ text: 'Snug: stół', isDiff: diff.support });
+  else if (o.support === 'normal_snug') pills.push({ text: 'Snug: wszędzie', isDiff: diff.support });
+  if (o.seam_position) {
+    const smMap = { aligned: 'Aligned', back: 'Back', nearest: 'Nearest', random: 'Random' };
+    pills.push({ text: `Szew: ${smMap[o.seam_position] || o.seam_position}`, isDiff: diff.seam_position });
+  }
+  if (o.brim === 'off') pills.push({ text: 'Bez brimu', isDiff: diff.brim });
+  else if (o.brim === 'auto') pills.push({ text: 'Brim: auto', isDiff: diff.brim });
+  else if (o.brim === 'on') {
+    const bw = o.brim_width ? `${o.brim_width}mm` : '';
+    const bg = o.brim_object_gap ? `/${o.brim_object_gap}` : '';
+    pills.push({ text: `Brim ${bw}${bg}`.trim(), isDiff: diff.brim || diff.brim_width || diff.brim_object_gap });
+  }
+  return pills;
+}
+
+function _syncCardDiffHighlights(card, item) {
+  if (!card || !item) return;
+  const tr = (k, fb) => (window.t && window.t(k) !== k ? window.t(k) : fb);
+  const sameLbl = tr('queue_same_as_global', 'jak globalne');
+  const diff = _getItemDiffFlags(item);
+  const o = item.overrides || {};
+
+  card.classList.toggle('has-any-diff', diff.any);
+
+  const slotSel = card.querySelector('.q-slot-sel');
+  if (slotSel) {
+    slotSel.classList.toggle('is-diff', diff.slot);
+  }
+
+  const filSel = card.querySelector('select[data-qfil]');
+  if (filSel) {
+    const fField = filSel.closest('.q-ovr-field');
+    const hasFil = Boolean((item.filament || '').trim());
+    fField?.classList.toggle('is-diff', diff.filament);
+    fField?.classList.toggle('is-same-global', hasFil && !diff.filament);
+    const lbl = fField?.querySelector(':scope > span');
+    if (lbl) lbl.dataset.sameLbl = sameLbl;
+  }
+
+  card.querySelectorAll('[data-qovr]').forEach((el) => {
+    const key = el.dataset.qovr;
+    const val = (o[key] || '').trim();
+    const isDiff = Boolean(diff[key]);
+    const isSame = Boolean(val) && !isDiff;
+    const field = el.closest('.q-ovr-field');
+    field?.classList.toggle('is-diff', isDiff);
+    field?.classList.toggle('is-same-global', isSame);
+    const lbl = field?.querySelector(':scope > span');
+    if (lbl) lbl.dataset.sameLbl = sameLbl;
+  });
+
+  card.querySelectorAll('.q-ovr-group').forEach((grp) => {
+    grp.classList.toggle('has-diff', Boolean(grp.querySelector('.q-ovr-field.is-diff')));
+  });
+
+  const tbtn = card.querySelector('.q-ovr-toggle');
+  if (tbtn) {
+    const cnt = diff.ovrDiffCount;
+    tbtn.classList.toggle('has-ovr', cnt > 0);
+    tbtn.textContent = `⚙ ${cnt > 0 ? `${tr('queue_ovr_btn', 'Ustawienia')} (${cnt})` : tr('queue_ovr_btn', 'Ustawienia')}`;
+  }
+
+  const pillsWrap = card.querySelector('.q-override-pills');
+  if (pillsWrap) {
+    const pills = _summarizeItemOverrides(item);
+    pillsWrap.innerHTML = pills
+      .map((p) => `<span class="q-ovr-pill ${p.isDiff ? 'is-diff' : 'is-same'}">${_escHtml(p.text)}</span>`)
+      .join('');
+  }
+}
+
+window._syncQueueDiffHighlights = function() {
+  if (!plateQueueList) return;
+  const cards = plateQueueList.querySelectorAll('.queue-item-card');
+  cards.forEach((card, idx) => {
+    if (plateQueue[idx]) _syncCardDiffHighlights(card, plateQueue[idx]);
+  });
+};
+
+function _buildSlotOptionsHtml(selectedSlot) {
+  const tr = (k, fb) => (window.t && window.t(k) !== k ? window.t(k) : fb);
+  const gSlot = Math.max(0, Math.min(3, Number(slotSelect?.value || 0) || 0));
+  const opts = [`<option value=""${selectedSlot === null || selectedSlot === undefined || selectedSlot === '' ? ' selected' : ''}>${_escHtml(tr('queue_slot_global', 'Globalny'))} (T${gSlot})</option>`];
+  const srcOpts = slotSelect && slotSelect.options.length
+    ? Array.from(slotSelect.options).map((o) => ({ val: Number(o.value), txt: o.textContent.trim() }))
+    : [0, 1, 2, 3].map((i) => ({ val: i, txt: `Slot ${i + 1}` }));
+  for (const so of srcOpts) {
+    const sel = (selectedSlot !== null && selectedSlot !== undefined && selectedSlot !== '' && Number(selectedSlot) === so.val) ? ' selected' : '';
+    opts.push(`<option value="${so.val}"${sel}>T${so.val} · ${_escHtml(so.txt)}</option>`);
+  }
+  return opts.join('');
+}
+
+function _buildFilamentOptionsHtml(selectedFil) {
+  const tr = (k, fb) => (window.t && window.t(k) !== k ? window.t(k) : fb);
+  const opts = [`<option value=""${!selectedFil ? ' selected' : ''}>${_escHtml(tr('queue_fil_from_slot', 'Z slotu / globalny'))}</option>`];
+  const filSel = document.getElementById('filamentSelect');
+  if (filSel) {
+    Array.from(filSel.options).forEach((o) => {
+      if (!o.value) return;
+      const sel = selectedFil === o.value ? ' selected' : '';
+      opts.push(`<option value="${_escHtml(o.value)}"${sel}>${_escHtml(o.textContent.trim())}</option>`);
+    });
+  }
+  return opts.join('');
+}
+
+function _computeByObjectOrder() {
+  const indexed = plateQueue.map((it, idx) => ({
+    idx,
+    z: (typeof it.dims_z === 'number' && Number.isFinite(it.dims_z) && it.dims_z > 0) ? it.dims_z : null,
+  }));
+  indexed.sort((a, b) => {
+    const za = a.z === null ? 9999 : a.z;
+    const zb = b.z === null ? 9999 : b.z;
+    if (za !== zb) return za - zb;
+    return a.idx - b.idx;
+  });
+  const map = new Map();
+  indexed.forEach((entry, pos) => map.set(entry.idx, pos + 1));
+  return { orderMap: map, sorted: indexed };
+}
+
+function updateQueueSeqBanner(orderInfo) {
+  if (!queueSeqBanner) return;
+  const tr = (k, fb) => (window.t && window.t(k) !== k ? window.t(k) : fb);
+  const seq = getPrintSequence();
+
+  if (plateQueue.length === 0) {
+    if (seq === 'by_object') {
+      queueSeqBanner.className = 'queue-seq-banner is-info';
+      queueSeqBanner.textContent = tr('seq_hint_add_models', 'Dodaj 2 lub więcej modeli do Projektu roboczego (albo ustaw wiele kopii), aby drukować Obiekt po obiekcie.');
+      queueSeqBanner.style.display = 'block';
+    } else {
+      queueSeqBanner.style.display = 'none';
+    }
+    return;
+  }
+
+  const effSlots = plateQueue.map((it) => _getEffectiveItemSlot(it));
+  const uniqueSlots = [...new Set(effSlots)];
+
+  if (seq === 'by_object') {
+    const sortedItems = orderInfo.sorted.map((s) => ({ item: plateQueue[s.idx], z: s.z }));
+    const tallWarn = [];
+    for (let i = 0; i < sortedItems.length - 1; i++) {
+      const si = sortedItems[i];
+      if (si.z !== null && si.z > Q2_CLEARANCE_HEIGHT_MM) {
+        tallWarn.push(`${si.item.name} (${si.z} mm)`);
+      }
+    }
+    if (tallWarn.length) {
+      queueSeqBanner.className = 'queue-seq-banner is-warn';
+      queueSeqBanner.textContent = `⚠️ ${tr('seq_clearance_warn', 'Przekroczony prześwit karetki Q2 (47 mm) przed kolejnym obiektem')}: ${tallWarn.join(', ')}`;
+      queueSeqBanner.style.display = 'block';
+      return;
+    }
+
+    let slotSwitches = 0;
+    for (let i = 1; i < sortedItems.length; i++) {
+      if (_getEffectiveItemSlot(sortedItems[i].item) !== _getEffectiveItemSlot(sortedItems[i - 1].item)) {
+        slotSwitches++;
+      }
+    }
+    const flowTxt = sortedItems.map((si, pos) => {
+      const sl = _getEffectiveItemSlot(si.item);
+      const zTxt = si.z !== null ? ` ${si.z}mm` : '';
+      return `#${pos + 1} ${si.item.name}${zTxt} (T${sl})`;
+    }).join(' → ');
+    const swTxt = uniqueSlots.length > 1
+      ? ` · ${slotSwitches} ${slotSwitches === 1 ? tr('seq_switch_1', 'zmiana filamentu') : tr('seq_switch_n', 'zmian filamentu')}`
+      : '';
+    queueSeqBanner.className = 'queue-seq-banner is-ok';
+    queueSeqBanner.textContent = `${tr('seq_order_prefix', 'Kolejność')}: ${flowTxt}${swTxt}`;
+    queueSeqBanner.style.display = 'block';
+  } else {
+    if (uniqueSlots.length > 1) {
+      queueSeqBanner.className = 'queue-seq-banner is-warn';
+      queueSeqBanner.textContent = `⚠️ ${tr('seq_bylayer_multislot_warn', 'Różne sloty w trybie Warstwa po warstwie oznaczają bardzo dużo zmian filamentu. Przełącz na Obiekt po obiekcie, jeśli drukujesz osobne części.')}`;
+      queueSeqBanner.style.display = 'block';
+    } else {
+      queueSeqBanner.style.display = 'none';
+    }
+  }
+}
+
+const QUEUE_INFILL_PATTERNS = [
+  ['gyroid', 'Gyroid'],
+  ['grid', 'Grid'],
+  ['cubic', 'Cubic'],
+  ['adaptivecubic', 'Adaptive Cubic'],
+  ['crosshatch', 'Cross Hatch'],
+  ['rectilinear', 'Rectilinear'],
+  ['alignedrectilinear', 'Aligned Rectilinear'],
+  ['triangles', 'Triangles'],
+  ['3dhoneycomb', '3D Honeycomb'],
+  ['lightning', 'Lightning'],
+];
+
+function _getQueueInfillPreviewData(pat) {
+  const tr = (k, fb) => (window.t && window.t(k) !== k ? window.t(k) : fb);
+  const pv = window._orclipperInfillPreview || {};
+  const svgs = pv.svgs || {};
+  const descs = pv.descs || {};
+  const globalPat = (document.getElementById('infillPatternSelect')?.value || '').trim();
+  const effPat = pat || globalPat;
+  const found = QUEUE_INFILL_PATTERNS.find(([v]) => v === effPat);
+  const effLabel = found ? found[1] : '';
+  const name = pat
+    ? (effLabel || pat)
+    : (effLabel
+        ? `${tr('queue_global_ph', 'Globalne')} (${effLabel})`
+        : tr('infill_name_profile', 'Wzór z profilu'));
+  const descKey = effPat ? `infill_desc_${effPat}` : 'infill_desc_default';
+  const fallbackDesc = descs[effPat] || descs[''] || 'Używa wzoru zapisanego w wybranym profilu procesu.';
+  const desc = tr(descKey, fallbackDesc);
+  const svg = svgs[effPat] || svgs[''] || '';
+  return { svg, name, desc };
+}
+
+function _applyQueueInfillPreviewEl(wrapEl, pat) {
+  if (!wrapEl) return;
+  const d = _getQueueInfillPreviewData(pat);
+  const svgEl = wrapEl.querySelector('.q-infill-preview-svg');
+  const nameEl = wrapEl.querySelector('.q-infill-preview-name');
+  const descEl = wrapEl.querySelector('.q-infill-preview-desc');
+  if (svgEl) svgEl.innerHTML = d.svg;
+  if (nameEl) nameEl.textContent = d.name;
+  if (descEl) descEl.textContent = d.desc;
+}
+
+window._syncOpenQueueInfillPreviews = function() {
+  if (!plateQueueList) return;
+  plateQueueList.querySelectorAll('.q-infill-preview[data-qprev]').forEach((wrap) => {
+    const idx = Number(wrap.dataset.qprev);
+    const it = plateQueue[idx];
+    if (it) _applyQueueInfillPreviewEl(wrap, (it.overrides && it.overrides.infill_pattern) || '');
+  });
+};
 
 function renderPlateQueue() {
   if (!plateQueueList || !queueCountEl) return;
   queueCountEl.textContent = String(plateQueue.length);
   plateQueueList.innerHTML = '';
+
+  const seq = getPrintSequence();
+  const orderInfo = _computeByObjectOrder();
+  updateQueueSeqBanner(orderInfo);
+
   if (plateQueue.length === 0) {
     const hint = document.createElement('div');
     hint.className = 'queue-empty-hint';
@@ -2127,34 +2771,195 @@ function renderPlateQueue() {
       ? window.t('project_queue_empty_hint')
       : 'Brak dodatkowych modeli — pocięty zostanie domyślnie bieżący model powyżej (z aktualną skalą, obrotem i liczbą kopii).';
     plateQueueList.appendChild(hint);
+    sliceBtn.textContent = window.t ? window.t('btn_slice') : 'Potnij';
     return;
   }
+
+  const tr = (k, fb) => (window.t && window.t(k) !== k ? window.t(k) : fb);
+
   plateQueue.forEach((item, idx) => {
+    if (!item.overrides || typeof item.overrides !== 'object') item.overrides = {};
+    const o = item.overrides;
+    const effSlot = _getEffectiveItemSlot(item);
+    const slotMeta = getSlotMeta(effSlot);
+    const pills = _summarizeItemOverrides(item);
+    const ordNum = orderInfo.orderMap.get(idx) || (idx + 1);
+
     const row = document.createElement('div');
-    row.className = 'queue-item';
-    const sx = Math.round(item.scale_x * 100);
-    const sy = Math.round(item.scale_y * 100);
-    const sz = Math.round(item.scale_z * 100);
-    const fallbackScale = (sx === 100 && sy === 100 && sz === 100) ? '' : (sx === sy && sy === sz ? ` · ${sx}%` : ` · ${sx}/${sy}/${sz}%`);
-    const scaleTxt = item.dims ? ` · ${item.dims}` : fallbackScale;
+    row.className = 'queue-item queue-item-card' + (item._open ? ' is-open' : '') + (editingPlateIdx === idx ? ' is-editing' : '');
+
+    const itemMetaTxt = _formatQueueItemMeta(item);
+    const isUniform = _isItemUniformScale(item);
+    const isScaled = _isItemScaled(item);
+    const od = item.orig_dims;
+    const hasOrigDims = Boolean(od && Number(od.x) > 0 && Number(od.y) > 0 && Number(od.z) > 0);
+    const hasPrintOvr = Boolean(item.filament || Object.values(o).some((v) => String(v || '').trim() !== ''));
+    const ordBadge = seq === 'by_object' ? `<span class="q-ord-badge">#${ordNum}</span>` : '';
+    const infillPv = _getQueueInfillPreviewData(o.infill_pattern || '');
+    const pillsHtml = (!item._open && pills.length)
+      ? `<div class="q-override-pills">${pills.map((p) => `<span class="q-ovr-pill ${p.isDiff ? 'is-diff' : 'is-same'}">${_escHtml(p.text)}</span>`).join('')}</div>`
+      : '';
+
     row.innerHTML =
-      `<div class="queue-item-info"><strong>${item.name}</strong><span class="queue-item-meta">${item.type === 'scad' ? 'SCAD' : 'Plik'}${scaleTxt}</span></div>` +
-      `<div class="queue-item-actions"><span style="font-size:12px;color:#aeaeb2;">×</span><input type="number" min="1" max="100" value="${item.copies}" data-qidx="${idx}"><button type="button" class="queue-del" data-qdel="${idx}" title="Usuń">✕</button></div>`;
+      `<div class="q-card-top">` +
+        `<div class="queue-item-info">` +
+          `<div class="q-title-row">${ordBadge}<i class="q-slot-dot" style="background:${_escHtml(slotMeta.color)};"></i><strong title="${_escHtml(item.name)}">${_escHtml(item.name)}</strong></div>` +
+          `<span class="queue-item-meta">${_escHtml(itemMetaTxt)}</span>` +
+        `</div>` +
+        `<div class="queue-item-actions">` +
+          `<span style="font-size:12px;color:#aeaeb2;">×</span>` +
+          `<input type="number" min="1" max="100" value="${item.copies}" data-qidx="${idx}">` +
+          `<button type="button" class="queue-del" data-qdel="${idx}" title="Usuń">✕</button>` +
+        `</div>` +
+      `</div>` +
+      `<div class="q-card-bar">` +
+        `<label class="q-slot-wrap">` +
+          `<select class="q-slot-sel" data-qslot="${idx}">${_buildSlotOptionsHtml(item.slot)}</select>` +
+        `</label>` +
+        `<button type="button" class="q-edit-btn${editingPlateIdx === idx ? ' is-active' : ''}" data-qedit="${idx}" title="${_escHtml(tr('queue_edit_3d_title', 'Załaduj do podglądu 3D / edytora (obrót, wymiary, kod SCAD)'))}">✎ ${_escHtml(editingPlateIdx === idx ? tr('queue_editing_now', 'Edytowany') : tr('queue_edit_3d', 'Edytuj w 3D'))}</button>` +
+        `<button type="button" class="q-ovr-toggle${pills.length ? ' has-ovr' : ''}" data-qtoggle="${idx}">⚙ ${pills.length ? `${tr('queue_ovr_btn', 'Ustawienia')} (${pills.length})` : tr('queue_ovr_btn', 'Ustawienia')}</button>` +
+      `</div>` +
+      pillsHtml +
+      `<div class="q-ovr-drawer" style="display:${item._open ? 'block' : 'none'};">` +
+        `<div class="q-ovr-grid">` +
+          `<label class="q-ovr-field q-ovr-wide"><span>${_escHtml(tr('queue_ovr_filament', 'Profil filamentu'))}</span><select data-qfil="${idx}">${_buildFilamentOptionsHtml(item.filament || '')}</select></label>` +
+          `<div class="q-ovr-group q-ovr-wide">` +
+            `<div class="q-ovr-group-grid">` +
+              `<label class="q-ovr-field"><span>${_escHtml(tr('strength_infill', 'Wypełnienie (%)'))}</span><input type="number" min="0" max="100" step="5" placeholder="${_escHtml(tr('queue_global_ph', 'Globalne'))}" value="${_escHtml(o.infill_density || '')}" data-qovr="infill_density" data-qi="${idx}"></label>` +
+              `<label class="q-ovr-field"><span>${_escHtml(tr('strength_pattern', 'Wzór'))}</span><select data-qovr="infill_pattern" data-qi="${idx}">` +
+                `<option value=""${!o.infill_pattern ? ' selected' : ''}>${_escHtml(tr('queue_global_ph', 'Globalne'))}</option>` +
+                QUEUE_INFILL_PATTERNS.map(([pat, lbl]) => `<option value="${pat}"${o.infill_pattern === pat ? ' selected' : ''}>${_escHtml(lbl)}</option>`).join('') +
+              `</select></label>` +
+            `</div>` +
+            `<div class="q-infill-preview" data-qprev="${idx}">` +
+              `<div class="q-infill-preview-svg" aria-hidden="true">${infillPv.svg}</div>` +
+              `<div class="q-infill-preview-meta">` +
+                `<div class="preview-kicker">${_escHtml(tr('preview_kicker_infill', 'Podgląd · Wzór wypełnienia'))}</div>` +
+                `<div class="q-infill-preview-name">${_escHtml(infillPv.name)}</div>` +
+                `<div class="q-infill-preview-desc">${_escHtml(infillPv.desc)}</div>` +
+              `</div>` +
+            `</div>` +
+          `</div>` +
+          `<label class="q-ovr-field"><span>${_escHtml(tr('strength_walls', 'Obrysy'))}</span><input type="number" min="1" max="20" step="1" placeholder="${_escHtml(tr('queue_global_ph', 'Globalne'))}" value="${_escHtml(o.wall_loops || '')}" data-qovr="wall_loops" data-qi="${idx}"></label>` +
+          `<label class="q-ovr-field"><span>${_escHtml(tr('queue_ovr_support', 'Podpory'))}</span><select data-qovr="support" data-qi="${idx}">` +
+            `<option value=""${!o.support ? ' selected' : ''}>${_escHtml(tr('queue_global_ph', 'Globalne'))}</option>` +
+            `<option value="off"${o.support === 'off' ? ' selected' : ''}>${_escHtml(tr('queue_sup_off', 'Wyłącz (brak)'))}</option>` +
+            `<option value="build_plate"${o.support === 'build_plate' ? ' selected' : ''}>${_escHtml(tr('queue_sup_plate', 'Tree — tylko od stołu'))}</option>` +
+            `<option value="auto"${o.support === 'auto' ? ' selected' : ''}>${_escHtml(tr('queue_sup_auto', 'Tree — wszędzie'))}</option>` +
+            `<option value="normal_snug_plate"${o.support === 'normal_snug_plate' ? ' selected' : ''}>${_escHtml(tr('queue_sup_snug_plate', 'Normal (Snug) — tylko od stołu'))}</option>` +
+            `<option value="normal_snug"${o.support === 'normal_snug' ? ' selected' : ''}>${_escHtml(tr('queue_sup_snug_auto', 'Normal (Snug) — wszędzie'))}</option>` +
+          `</select></label>` +
+          `<label class="q-ovr-field q-ovr-wide"><span>${_escHtml(tr('strength_seam_position', 'Pozycja szwu (Seam)'))}</span><select data-qovr="seam_position" data-qi="${idx}">` +
+            `<option value=""${!o.seam_position ? ' selected' : ''}>${_escHtml(tr('queue_global_ph', 'Globalne'))}</option>` +
+            `<option value="aligned"${o.seam_position === 'aligned' ? ' selected' : ''}>${_escHtml(tr('seam_aligned', 'Aligned (wyrównany)'))}</option>` +
+            `<option value="back"${o.seam_position === 'back' ? ' selected' : ''}>${_escHtml(tr('seam_back', 'Back (z tyłu)'))}</option>` +
+            `<option value="nearest"${o.seam_position === 'nearest' ? ' selected' : ''}>${_escHtml(tr('seam_nearest', 'Nearest (najbliższy)'))}</option>` +
+            `<option value="random"${o.seam_position === 'random' ? ' selected' : ''}>${_escHtml(tr('seam_random', 'Random (losowy)'))}</option>` +
+          `</select></label>` +
+          `<div class="q-ovr-group q-ovr-wide">` +
+            `<label class="q-ovr-field"><span>${_escHtml(tr('queue_ovr_brim', 'Rondo (Brim)'))}</span><select data-qovr="brim" data-qi="${idx}">` +
+              `<option value=""${!o.brim ? ' selected' : ''}>${_escHtml(tr('queue_global_ph', 'Globalne'))}</option>` +
+              `<option value="off"${o.brim === 'off' ? ' selected' : ''}>${_escHtml(tr('queue_brim_off', 'Brak'))}</option>` +
+              `<option value="auto"${o.brim === 'auto' ? ' selected' : ''}>Auto</option>` +
+              `<option value="on"${o.brim === 'on' ? ' selected' : ''}>${_escHtml(tr('queue_brim_manual', 'Ręczny (Outer)'))}</option>` +
+            `</select></label>` +
+            (o.brim === 'on'
+              ? `<div class="q-ovr-group-grid q-ovr-sub-dims">` +
+                  `<label class="q-ovr-field"><span>${_escHtml(tr('queue_brim_width_label', 'Szerokość brimu (mm)'))}</span><input type="number" min="1" max="30" step="0.5" placeholder="5" value="${_escHtml(o.brim_width || '')}" data-qovr="brim_width" data-qi="${idx}"></label>` +
+                  `<label class="q-ovr-field"><span>${_escHtml(tr('queue_brim_gap_label', 'Odstęp brimu (mm)'))}</span><input type="number" min="0" max="2" step="0.05" placeholder="0.1" value="${_escHtml(o.brim_object_gap || '')}" data-qovr="brim_object_gap" data-qi="${idx}"></label>` +
+                `</div>`
+              : '') +
+          `</div>` +
+        `</div>` +
+        (hasPrintOvr ? `<button type="button" class="q-ovr-clear" data-qclear="${idx}">${_escHtml(tr('queue_ovr_clear', 'Wyczyść nadpisania'))}</button>` : '') +
+      `</div>`;
+
     plateQueueList.appendChild(row);
+    _syncCardDiffHighlights(row, item);
   });
-  plateQueueList.querySelectorAll('input[data-qidx]').forEach(inp => {
+
+  plateQueueList.querySelectorAll('input[data-qidx]').forEach((inp) => {
     inp.addEventListener('change', () => {
       const i = Number(inp.dataset.qidx);
       plateQueue[i].copies = Math.max(1, Math.min(100, parseInt(inp.value, 10) || 1));
       inp.value = String(plateQueue[i].copies);
     });
   });
-  plateQueueList.querySelectorAll('button[data-qdel]').forEach(btn => {
+  plateQueueList.querySelectorAll('button[data-qdel]').forEach((btn) => {
     btn.addEventListener('click', () => {
-      plateQueue.splice(Number(btn.dataset.qdel), 1);
+      const i = Number(btn.dataset.qdel);
+      plateQueue.splice(i, 1);
+      if (editingPlateIdx === i) {
+        setEditPlateMode(null);
+      } else {
+        if (typeof editingPlateIdx === 'number' && editingPlateIdx > i) editingPlateIdx -= 1;
+        renderPlateQueue();
+      }
+    });
+  });
+  plateQueueList.querySelectorAll('button[data-qedit]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.qedit);
+      const item = plateQueue[i];
+      if (!item) return;
+      if (editingPlateIdx === i) {
+        setEditPlateMode(null);
+        setStatus('info', 'status_plate_edit_cancelled');
+        return;
+      }
+      setEditPlateMode(i);
+      loadPlateItemIntoEditor(item, { scroll: true, notify: true });
+    });
+  });
+  plateQueueList.querySelectorAll('select[data-qslot]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const i = Number(sel.dataset.qslot);
+      plateQueue[i].slot = sel.value === '' ? null : Number(sel.value);
       renderPlateQueue();
     });
   });
+  plateQueueList.querySelectorAll('button[data-qtoggle]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.qtoggle);
+      plateQueue[i]._open = !plateQueue[i]._open;
+      renderPlateQueue();
+    });
+  });
+  plateQueueList.querySelectorAll('select[data-qfil]').forEach((sel) => {
+    sel.addEventListener('change', () => {
+      const i = Number(sel.dataset.qfil);
+      plateQueue[i].filament = sel.value;
+      renderPlateQueue();
+    });
+  });
+  plateQueueList.querySelectorAll('[data-qovr]').forEach((el) => {
+    const syncOvr = () => {
+      const i = Number(el.dataset.qi);
+      const key = el.dataset.qovr;
+      if (!plateQueue[i].overrides) plateQueue[i].overrides = {};
+      plateQueue[i].overrides[key] = el.value.trim();
+      if (key === 'brim') {
+        renderPlateQueue();
+      } else {
+        const card = el.closest('.queue-item-card');
+        if (key === 'infill_pattern') {
+          _applyQueueInfillPreviewEl(card?.querySelector('.q-infill-preview'), el.value.trim());
+        }
+        _syncCardDiffHighlights(card, plateQueue[i]);
+      }
+    };
+    el.addEventListener('change', syncOvr);
+    if (el.tagName === 'INPUT') el.addEventListener('input', syncOvr);
+  });
+  plateQueueList.querySelectorAll('button[data-qclear]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      const i = Number(btn.dataset.qclear);
+      plateQueue[i].overrides = {};
+      plateQueue[i].filament = '';
+      renderPlateQueue();
+    });
+  });
+
   const _fmtModelCount = (cnt) => {
     const lang = (window.currentLang || document.documentElement.lang || 'pl').toLowerCase();
     if (lang.startsWith('en')) return `${cnt} ${cnt === 1 ? 'model' : 'models'}`;
@@ -2167,6 +2972,22 @@ function renderPlateQueue() {
     : (window.t ? window.t('btn_slice') : 'Potnij');
 }
 
+slotSelect?.addEventListener('change', () => {
+  if (plateQueue.length > 0) renderPlateQueue();
+});
+['input', 'change'].forEach((evtName) => {
+  sliceForm?.addEventListener(evtName, (e) => {
+    if (e.target && e.target.closest && e.target.closest('#plateQueueList')) return;
+    if (typeof window._syncQueueDiffHighlights === 'function') window._syncQueueDiffHighlights();
+    const t = e.target;
+    if (t && (t.id === 'supportTopZ' || t.id === 'supportInterfaceSpacing' || t.id === 'supportAngle' || t.id === 'brimGap')) {
+      t.classList.toggle('is-sub-overridden', t.value.trim() !== '');
+    } else if (t && t.id === 'supportType') {
+      t.classList.toggle('is-sub-overridden', t.value !== 'tree');
+    }
+  });
+});
+
 addToPlateBtn?.addEventListener('click', () => {
   const copies = 1;
   const fmtDim = (id) => {
@@ -2175,6 +2996,17 @@ addToPlateBtn?.addEventListener('click', () => {
   };
   const dx = fmtDim('dimX'), dy = fmtDim('dimY'), dz = fmtDim('dimZ');
   const dims = (dx && dy && dz) ? `${dx}×${dy}×${dz} mm` : '';
+  const dzVal = dz ? Number(dz) : null;
+  const _curOrigDims = (origDims && origDims.x > 0 && origDims.y > 0 && origDims.z > 0)
+    ? { x: Math.round(origDims.x * 100) / 100, y: Math.round(origDims.y * 100) / 100, z: Math.round(origDims.z * 100) / 100 }
+    : ((dx && dy && dz)
+        ? {
+            x: Math.round((Number(dx) / (scaleFactors.x || 1)) * 100) / 100,
+            y: Math.round((Number(dy) / (scaleFactors.y || 1)) * 100) / 100,
+            z: Math.round((Number(dz) / (scaleFactors.z || 1)) * 100) / 100,
+          }
+        : null);
+  const _curUniform = Math.abs(scaleFactors.x - scaleFactors.y) < 1e-4 && Math.abs(scaleFactors.y - scaleFactors.z) < 1e-4;
   if (activeTab === 'file') {
     if (!fileInput.files.length) {
       setStatus('err', 'status_select_model');
@@ -2185,13 +3017,13 @@ addToPlateBtn?.addEventListener('click', () => {
       setStatus('err', 'status_gcode_no_plate');
       return;
     }
-    plateQueue.push({ type: 'file', name: f.name, file: f, copies, dims, scale_x: scaleFactors.x, scale_y: scaleFactors.y, scale_z: scaleFactors.z, rot_x: rotAngles.x, rot_y: rotAngles.y, rot_z: rotAngles.z });
+    plateQueue.push({ type: 'file', name: f.name, file: f, copies, dims, dims_z: dzVal, orig_dims: _curOrigDims, _uniform_scale: _curUniform, scale_x: scaleFactors.x, scale_y: scaleFactors.y, scale_z: scaleFactors.z, rot_x: rotAngles.x, rot_y: rotAngles.y, rot_z: rotAngles.z, slot: null, filament: '', overrides: {} });
   } else {
     if (!scadCode.value.trim() || !scadName.value.trim()) {
       setStatus('err', 'status_scad_name_required');
       return;
     }
-    plateQueue.push({ type: 'scad', name: scadName.value.trim(), scad_code: scadCode.value, copies, dims, scale_x: scaleFactors.x, scale_y: scaleFactors.y, scale_z: scaleFactors.z, rot_x: rotAngles.x, rot_y: rotAngles.y, rot_z: rotAngles.z });
+    plateQueue.push({ type: 'scad', name: scadName.value.trim(), scad_code: scadCode.value, copies, dims, dims_z: dzVal, orig_dims: _curOrigDims, _uniform_scale: _curUniform, scale_x: scaleFactors.x, scale_y: scaleFactors.y, scale_z: scaleFactors.z, rot_x: rotAngles.x, rot_y: rotAngles.y, rot_z: rotAngles.z, slot: null, filament: '', overrides: {} });
   }
   renderPlateQueue();
   setStatus('info', 'status_added_to_plate', { count: plateQueue.length });
@@ -2226,11 +3058,18 @@ sliceForm.addEventListener('submit', async (e) => {
       const meta = [];
       let fileIdx = 0;
       for (const item of plateQueue) {
+        const extraObj = {
+          slot: (item.slot !== null && item.slot !== undefined && String(item.slot) !== '') ? Number(item.slot) : null,
+          filament: item.filament || '',
+          overrides: item.overrides || {},
+          dims_z: item.dims_z ?? null,
+          orig_dims: item.orig_dims || null,
+        };
         if (item.type === 'file') {
           fd.append('files', item.file, item.file.name);
-          meta.push({ type: 'file', name: item.name, file_index: fileIdx++, copies: item.copies, scale_x: item.scale_x, scale_y: item.scale_y, scale_z: item.scale_z, rot_x: item.rot_x || 0, rot_y: item.rot_y || 0, rot_z: item.rot_z || 0 });
+          meta.push({ type: 'file', name: item.name, file_index: fileIdx++, copies: item.copies, scale_x: item.scale_x, scale_y: item.scale_y, scale_z: item.scale_z, rot_x: item.rot_x || 0, rot_y: item.rot_y || 0, rot_z: item.rot_z || 0, ...extraObj });
         } else {
-          meta.push({ type: 'scad', name: item.name, scad_code: item.scad_code, copies: item.copies, scale_x: item.scale_x, scale_y: item.scale_y, scale_z: item.scale_z, rot_x: item.rot_x || 0, rot_y: item.rot_y || 0, rot_z: item.rot_z || 0 });
+          meta.push({ type: 'scad', name: item.name, scad_code: item.scad_code, copies: item.copies, scale_x: item.scale_x, scale_y: item.scale_y, scale_z: item.scale_z, rot_x: item.rot_x || 0, rot_y: item.rot_y || 0, rot_z: item.rot_z || 0, ...extraObj });
         }
       }
       fd.append('items_meta', JSON.stringify(meta));
@@ -2298,6 +3137,7 @@ sliceForm.addEventListener('submit', async (e) => {
     goToStep(2);
     await loadSlicedPlate(1);
   } catch (err) {
+    console.error('[Orclipper]', err);
     setStatus('err', 'status_connection_error', { error: err.message });
   } finally {
     sliceBtn.disabled = false;
@@ -2331,6 +3171,13 @@ sliceForm.addEventListener('submit', async (e) => {
   const tsInp = document.getElementById('travelSpeedInput');
   const taInp = document.getElementById('travelAccelInput');
   const frChk = document.getElementById('disableReduceInfillRetractInput');
+  const lwInp = document.getElementById('lineWidthInput');
+  const owsInp = document.getElementById('outerWallSpeedInput');
+  const ntInp = document.getElementById('nozzleTempInput');
+  const fsInp = document.getElementById('fanSpeedInput');
+  const ofsInp = document.getElementById('overhangFanSpeedInput');
+  const spSel = document.getElementById('seamPositionSelect');
+  const efInp = document.getElementById('elephantFootInput');
   if (!lhInp || !wlInp || !tlInp || !blInp || !idInp || !ipSel || !badge || !details) return;
 
   const PATTERN_SVGS = {
@@ -2374,12 +3221,13 @@ sliceForm.addEventListener('submit', async (e) => {
     arachne: 'Zmienna szerokość ścieżek — dokładnie wypełnia cienkie ścianki, zaokrąglenia i detale bez mikroszczelin.',
   };
 
-  const allInputs = [lhInp, wlInp, tlInp, blInp, idInp, ipSel, wgSel, flsInp, btInp, zhInp, zhtSel, ncInp, tsInp, taInp, frChk].filter(Boolean);
+  window._orclipperInfillPreview = { svgs: PATTERN_SVGS, descs: PATTERN_FALLBACK_DESC };
+  const allInputs = [lhInp, wlInp, tlInp, blInp, idInp, ipSel, wgSel, lwInp, owsInp, spSel, ntInp, btInp, flsInp, ncInp, fsInp, ofsInp, efInp, zhInp, zhtSel, tsInp, taInp, frChk].filter(Boolean);
 
   function updateStrengthUI() {
     const tr = (k, fb, vars) => (window.t ? window.t(k, vars) : fb);
     const placeholderTxt = tr('strength_from_profile', 'Z profilu');
-    [lhInp, wlInp, tlInp, blInp, idInp, flsInp, btInp, zhInp, ncInp, tsInp, taInp].forEach((el) => { if (el) el.placeholder = placeholderTxt; });
+    [lhInp, wlInp, tlInp, blInp, idInp, lwInp, owsInp, ntInp, btInp, flsInp, ncInp, fsInp, ofsInp, efInp, zhInp, tsInp, taInp].forEach((el) => { if (el) el.placeholder = placeholderTxt; });
 
     const lh = lhInp.value.trim();
     const wl = wlInp.value.trim();
@@ -2405,6 +3253,16 @@ sliceForm.addEventListener('submit', async (e) => {
       const wgTxt = wgSel.options[wgSel.selectedIndex]?.textContent || wg;
       parts.push(wgTxt);
     }
+    const lw = (lwInp?.value || '').trim();
+    if (lw) parts.push(`W:${lw}`);
+    const ows = (owsInp?.value || '').trim();
+    if (ows) parts.push(`${ows} mm/s`);
+    const sp = (spSel?.value || '').trim();
+    if (sp) {
+      const spMap = { aligned: 'Szew: Aligned', back: 'Szew: Back', nearest: 'Szew: Nearest', random: 'Szew: Random' };
+      parts.push(spMap[sp] || sp);
+    }
+
     const setBadge = (el, items) => {
       if (!el) return;
       if (items.length) {
@@ -2417,12 +3275,20 @@ sliceForm.addEventListener('submit', async (e) => {
     };
 
     const adhesionParts = [];
-    const fls = (flsInp?.value || '').trim();
-    if (fls) adhesionParts.push(`${fls} mm/s`);
+    const nt = (ntInp?.value || '').trim();
+    if (nt) adhesionParts.push(`D:${nt}°C`);
     const bt = (btInp?.value || '').trim();
-    if (bt) adhesionParts.push(`${bt}°C`);
+    if (bt) adhesionParts.push(`S:${bt}°C`);
+    const fls = (flsInp?.value || '').trim();
+    if (fls) adhesionParts.push(`1w:${fls}`);
     const nc = (ncInp?.value || '').trim();
-    if (nc) adhesionParts.push(`0% fan ${nc}w`);
+    if (nc) adhesionParts.push(`0%:${nc}w`);
+    const fs = (fsInp?.value || '').trim();
+    if (fs) adhesionParts.push(`Fan ${fs}%`);
+    const ofs = (ofsInp?.value || '').trim();
+    if (ofs) adhesionParts.push(`Naw.${ofs}%`);
+    const ef = (efInp?.value || '').trim();
+    if (ef) adhesionParts.push(`EF ${ef}`);
 
     const travelParts = [];
     const zh = (zhInp?.value || '').trim();
@@ -2438,6 +3304,16 @@ sliceForm.addEventListener('submit', async (e) => {
     setBadge(badge, parts);
     setBadge(adhesionBadge, adhesionParts);
     setBadge(travelBadge, travelParts);
+    allInputs.forEach((el) => {
+      const fld = el.closest('.strength-field');
+      if (!fld) return;
+      const isActive = el.type === 'checkbox' ? Boolean(el.checked) : el.value.trim() !== '';
+      fld.classList.toggle('is-overridden', isActive);
+    });
+    document.querySelectorAll('.strength-preview-group').forEach((grp) => {
+      grp.classList.toggle('has-overridden', Boolean(grp.querySelector('.strength-field.is-overridden')));
+    });
+    if (typeof window._syncQueueDiffHighlights === 'function') window._syncQueueDiffHighlights();
 
     if (prevSvg) prevSvg.innerHTML = PATTERN_SVGS[ip] || PATTERN_SVGS[''];
     if (prevName) {
@@ -2445,6 +3321,7 @@ sliceForm.addEventListener('submit', async (e) => {
         ? (ipSel.options[ipSel.selectedIndex]?.textContent || ip)
         : tr('infill_name_profile', 'Wzór z profilu');
     }
+    if (typeof window._syncOpenQueueInfillPreviews === 'function') window._syncOpenQueueInfillPreviews();
     if (prevDesc) {
       const descKey = ip ? `infill_desc_${ip}` : 'infill_desc_default';
       prevDesc.textContent = tr(descKey, PATTERN_FALLBACK_DESC[ip] || PATTERN_FALLBACK_DESC['']);
@@ -2647,23 +3524,77 @@ document.getElementById('step3QueueBtn')?.addEventListener('click', async () => 
 });
 
 // --- Edycja pozycji dodanych na Stół roboczy + ładowanie zapisanej receptury projektu ---
-let editingPlateIdx = null;
-function setEditPlateMode(idx) {
-  editingPlateIdx = idx;
-  if (addToPlateBtn) {
-    addToPlateBtn.textContent = idx !== null
-      ? (window.t ? window.t('btn_save_plate_item') : '✓ Zapisz zmiany')
-      : (window.t ? window.t('btn_add_to_plate') : '+ Dodaj bieżący model');
+var editingPlateIdx = null;
+
+function _ensurePlateEditBanner() {
+  let banner = document.getElementById('plateEditBanner');
+  if (banner) return banner;
+  banner = document.createElement('div');
+  banner.id = 'plateEditBanner';
+  banner.className = 'plate-edit-banner';
+  banner.style.display = 'none';
+  const anchor = document.getElementById('tabFileBtn')?.parentElement || sliceForm?.firstElementChild;
+  if (anchor && anchor.parentElement) {
+    anchor.parentElement.insertBefore(banner, anchor);
   }
+  return banner;
 }
 
-async function loadPlateItemIntoEditor(item) {
+function setEditPlateMode(idx) {
+  editingPlateIdx = (idx !== null && idx !== undefined && plateQueue[idx]) ? idx : null;
+  const tr = (k, fb) => (window.t && window.t(k) !== k ? window.t(k) : fb);
+  if (addToPlateBtn) {
+    addToPlateBtn.textContent = editingPlateIdx !== null
+      ? tr('btn_save_plate_item', '✓ Zapisz zmiany')
+      : tr('btn_add_to_plate', '+ Dodaj do projektu');
+    addToPlateBtn.classList.toggle('is-edit-save', editingPlateIdx !== null);
+  }
+  const banner = _ensurePlateEditBanner();
+  if (banner) {
+    if (editingPlateIdx !== null && plateQueue[editingPlateIdx]) {
+      const it = plateQueue[editingPlateIdx];
+      const kind = it.type === 'scad' ? 'OpenSCAD' : tr('queue_kind_file', 'Plik 3D');
+      banner.innerHTML =
+        `<div class="plate-edit-banner-txt">` +
+          `<span class="plate-edit-dot"></span>` +
+          `<div class="plate-edit-banner-copy">` +
+            `<div class="plate-edit-banner-head"><strong>${_escHtml(tr('plate_edit_banner_title', 'Edytujesz element projektu'))}:</strong> <span>${_escHtml(it.name)}</span> <em class="plate-edit-kind">(${_escHtml(kind)})</em></div>` +
+            `<div class="plate-edit-sub">${_escHtml(tr('plate_edit_banner_hint', 'Zmień kod, wymiary, skalę lub obrót i kliknij „Zapisz zmiany”.'))}</div>` +
+          `</div>` +
+        `</div>` +
+        `<div class="plate-edit-banner-actions">` +
+          `<button type="button" class="plate-edit-save-btn">${_escHtml(tr('btn_save_plate_item', '✓ Zapisz zmiany'))}</button>` +
+          `<button type="button" class="plate-edit-cancel-btn">${_escHtml(tr('plate_edit_cancel', 'Anuluj'))}</button>` +
+        `</div>`;
+      banner.querySelector('.plate-edit-save-btn')?.addEventListener('click', () => addToPlateBtn?.click());
+      banner.querySelector('.plate-edit-cancel-btn')?.addEventListener('click', () => {
+        setEditPlateMode(null);
+        setStatus('info', 'status_plate_edit_cancelled');
+      });
+      banner.style.display = 'flex';
+    } else {
+      banner.style.display = 'none';
+      banner.innerHTML = '';
+    }
+  }
+  if (typeof renderPlateQueue === 'function') renderPlateQueue();
+}
+
+async function loadPlateItemIntoEditor(item, opts = {}) {
   if (!item) return;
+  const shouldScroll = Boolean(opts.scroll);
+  const shouldNotify = Boolean(opts.notify);
+  const prevOrigDims = origDims;
 
   if (item.type === 'scad') {
     document.getElementById('tabScadBtn')?.click();
     if (scadName) scadName.value = item.name || '';
-    if (scadCode) scadCode.value = item.scad_code || '';
+    if (window.orclipperScadEditor && typeof window.orclipperScadEditor.setValue === 'function') {
+      window.orclipperScadEditor.setValue(item.scad_code || '');
+    } else if (scadCode) {
+      scadCode.value = item.scad_code || '';
+      scadCode.dispatchEvent(new Event('input', { bubbles: true }));
+    }
   } else if (item.type === 'file' && item.file) {
     document.getElementById('tabFileBtn')?.click();
     try {
@@ -2674,49 +3605,52 @@ async function loadPlateItemIntoEditor(item) {
     } catch {}
   }
 
-  // Zastosuj skalę i obrót po załadowaniu geometrii
-  setTimeout(() => {
-    scaleFactors = { x: item.scale_x || 1, y: item.scale_y || 1, z: item.scale_z || 1 };
-    if (Math.abs(scaleFactors.x - scaleFactors.y) < 1e-4 && Math.abs(scaleFactors.x - scaleFactors.z) < 1e-4) {
-      scalePct.value = (scaleFactors.x * 100).toFixed(1).replace(/\.0$/, '');
-    } else {
-      scalePct.value = '';
+  if (shouldScroll) {
+    const dimDetails = document.getElementById('dimX')?.closest('details');
+    if (dimDetails) dimDetails.open = true;
+    const targetEl = document.getElementById('plateEditBanner')
+      || document.getElementById('tabFileBtn')?.parentElement
+      || sliceForm;
+    targetEl?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }
+  if (shouldNotify) {
+    setStatus('info', 'status_plate_item_editing', {
+      name: item.name || '',
+      kind: item.type === 'scad' ? 'OpenSCAD' : '3D',
+    });
+  }
+
+  // Zastosuj skalę i obrót po załadowaniu geometrii (polling zamiast ślepego 150 ms)
+  const applyGeom = () => {
+    const sx = Number(item.scale_x) || 1;
+    const sy = Number(item.scale_y) || 1;
+    const sz = Number(item.scale_z) || 1;
+    const isUni = Math.abs(sx - sy) < 1e-4 && Math.abs(sx - sz) < 1e-4;
+    if (uniformScale) uniformScale.checked = isUni;
+    scaleFactors = { x: sx, y: sy, z: sz };
+    if (scalePct) {
+      scalePct.value = isUni ? (sx * 100).toFixed(1).replace(/\.0$/, '') : '';
     }
-    const rx = ((item.rot_x || 0) % 360 + 360) % 360;
-    const ry = ((item.rot_y || 0) % 360 + 360) % 360;
-    const rz = ((item.rot_z || 0) % 360 + 360) % 360;
+    const rx = ((Number(item.rot_x) || 0) % 360 + 360) % 360;
+    const ry = ((Number(item.rot_y) || 0) % 360 + 360) % 360;
+    const rz = ((Number(item.rot_z) || 0) % 360 + 360) % 360;
     resetRotationState(false);
     for (let i = 0; i < Math.round(rx / 90); i++) rotateModelAxis('x');
     for (let i = 0; i < Math.round(ry / 90); i++) rotateModelAxis('y');
     for (let i = 0; i < Math.round(rz / 90); i++) rotateModelAxis('z');
     applyPreviewScale();
-  }, 150);
-}
+  };
 
-// Podpięcie przycisku ✎ Edytuj w liście Stołu roboczego (obserwator DOM, bez naruszania renderPlateQueue)
-if (plateQueueList) {
-  const _pqObs = new MutationObserver(() => {
-    const rows = plateQueueList.querySelectorAll('.queue-item');
-    rows.forEach((row, idx) => {
-      if (row.querySelector('.plate-edit-btn')) return;
-      const delBtn = row.querySelector('button[data-qdel]');
-      if (!delBtn) return;
-      const eBtn = document.createElement('button');
-      eBtn.type = 'button';
-      eBtn.className = 'pq-btn pq-btn-edit plate-edit-btn';
-      eBtn.style.cssText = 'min-height:24px;padding:2px 6px;font-size:11px;margin-right:4px;';
-      eBtn.textContent = '✎';
-      eBtn.title = window.t ? window.t('btn_edit_project') : 'Edytuj';
-      eBtn.addEventListener('click', () => {
-        const item = plateQueue[idx];
-        if (!item) return;
-        setEditPlateMode(idx);
-        loadPlateItemIntoEditor(item);
-      });
-      delBtn.parentElement.insertBefore(eBtn, delBtn);
-    });
-  });
-  _pqObs.observe(plateQueueList, { childList: true });
+  const started = Date.now();
+  const waitAndApply = () => {
+    const loadedNew = item.type === 'file' ? Boolean(origDims && origDims !== prevOrigDims) : true;
+    if (loadedNew || Date.now() - started > 650) {
+      setTimeout(applyGeom, item.type === 'file' ? 50 : 120);
+      return;
+    }
+    setTimeout(waitAndApply, 50);
+  };
+  setTimeout(waitAndApply, 60);
 }
 
 // Przechwycenie kliknięcia addToPlateBtn w trybie edycji (capture=true)
@@ -2724,10 +3658,27 @@ addToPlateBtn?.addEventListener('click', (e) => {
   if (editingPlateIdx === null || !plateQueue[editingPlateIdx]) return;
   e.preventDefault();
   e.stopImmediatePropagation();
-  const copies = Math.max(1, Math.min(100, Number(plateQueue[editingPlateIdx]?.copies) || 1));
+  const prev = plateQueue[editingPlateIdx];
+  const copies = Math.max(1, Math.min(100, Number(prev?.copies) || 1));
+  const dzIn = parseFloat(document.getElementById('dimZ')?.value);
+  const dims_z = Number.isFinite(dzIn) && dzIn > 0
+    ? Math.round(dzIn * 10) / 10
+    : (origDims ? Math.round(origDims.z * scaleFactors.z * 10) / 10 : (prev.dims_z ?? null));
   const dims = origDims
     ? `${(origDims.x * scaleFactors.x).toFixed(0)}×${(origDims.y * scaleFactors.y).toFixed(0)}×${(origDims.z * scaleFactors.z).toFixed(0)} mm`
-    : (plateQueue[editingPlateIdx].dims || '');
+    : (prev.dims || '');
+  const nextOrigDims = (origDims && origDims.x > 0 && origDims.y > 0 && origDims.z > 0)
+    ? { x: Math.round(origDims.x * 100) / 100, y: Math.round(origDims.y * 100) / 100, z: Math.round(origDims.z * 100) / 100 }
+    : (prev.orig_dims || null);
+  const keepMeta = {
+    dims_z,
+    orig_dims: nextOrigDims,
+    _uniform_scale: Math.abs(scaleFactors.x - scaleFactors.y) < 1e-4 && Math.abs(scaleFactors.y - scaleFactors.z) < 1e-4,
+    slot: prev.slot ?? null,
+    filament: prev.filament || '',
+    overrides: prev.overrides || {},
+    _open: Boolean(prev._open),
+  };
   if (activeTab === 'scad') {
     plateQueue[editingPlateIdx] = {
       type: 'scad',
@@ -2741,9 +3692,10 @@ addToPlateBtn?.addEventListener('click', (e) => {
       rot_x: rotAngles.x,
       rot_y: rotAngles.y,
       rot_z: rotAngles.z,
+      ...keepMeta,
     };
   } else {
-    const f = fileInput?.files?.[0] || plateQueue[editingPlateIdx].file;
+    const f = fileInput?.files?.[0] || prev.file;
     if (f) {
       plateQueue[editingPlateIdx] = {
         type: 'file',
@@ -2757,11 +3709,14 @@ addToPlateBtn?.addEventListener('click', (e) => {
         rot_x: rotAngles.x,
         rot_y: rotAngles.y,
         rot_z: rotAngles.z,
+        ...keepMeta,
       };
     }
   }
+  const savedName = plateQueue[editingPlateIdx]?.name || '';
   setEditPlateMode(null);
-  renderPlateQueue();
+  setStatus('ok', 'status_plate_item_saved', { name: savedName });
+  document.querySelector('.queue-box')?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
 }, true);
 
 window.orclipperLoadProject = async function(projectId, replaceQueueItemId = null) {
@@ -2797,6 +3752,10 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
     setChk('input[name="auto_arrange"]', s.auto_arrange);
     setChk('input[name="enable_support"]', s.enable_support);
     setChk('#supportBuildPlateOnly', s.support_on_build_plate_only !== undefined ? Boolean(s.support_on_build_plate_only) : true);
+    setVal('#supportType', s.support_type || 'tree');
+    setVal('#supportTopZ', s.support_top_z_distance ?? '');
+    setVal('#supportInterfaceSpacing', s.support_interface_spacing ?? '');
+    setVal('#supportAngle', s.support_threshold_angle ?? '');
     if (typeof window._syncSupportSubOpt === 'function') window._syncSupportSubOpt();
     setChk('#varLayerEnable', s.variable_layer_height);
     if (s.brim_mode === 'off') {
@@ -2823,6 +3782,14 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
     setVal('#travelSpeedInput', s.travel_speed ?? '');
     setVal('#travelAccelInput', s.travel_acceleration ?? '');
     setChk('#disableReduceInfillRetractInput', Boolean(s.disable_reduce_infill_retraction));
+    setVal('#lineWidthInput', s.line_width ?? '');
+    setVal('#outerWallSpeedInput', s.outer_wall_speed ?? '');
+    setVal('#nozzleTempInput', s.nozzle_temp ?? '');
+    setVal('#fanSpeedInput', s.fan_speed ?? '');
+    setVal('#overhangFanSpeedInput', s.overhang_fan_speed ?? '');
+    setPrintSequence(s.print_sequence === 'by_object' ? 'by_object' : 'by_layer');
+    setVal('#seamPositionSelect', s.seam_position ?? '');
+    setVal('#elephantFootInput', s.elefant_foot_compensation ?? '');
 
     const rawItems = Array.isArray(proj.items) ? proj.items : [];
     const hydrated = [];
@@ -2840,8 +3807,24 @@ window.orclipperLoadProject = async function(projectId, replaceQueueItemId = nul
 
     plateQueue.length = 0;
     setEditPlateMode(null);
-    if (hydrated.length > 1) {
-      hydrated.forEach((h) => plateQueue.push(h));
+    const hasSingleCustom = hydrated.length === 1 && (
+      (hydrated[0].slot !== null && hydrated[0].slot !== undefined)
+      || Boolean(hydrated[0].filament)
+      || Object.values(hydrated[0].overrides || {}).some((v) => String(v || '').trim() !== '')
+    );
+    if (hydrated.length > 1 || hasSingleCustom) {
+      hydrated.forEach((h) => {
+        const entry = {
+          ...h,
+          slot: h.slot ?? null,
+          filament: h.filament || '',
+          overrides: h.overrides || {},
+          dims_z: h.dims_z ?? null,
+          orig_dims: h.orig_dims || null,
+        };
+        _syncItemDimsFromOrig(entry);
+        plateQueue.push(entry);
+      });
       renderPlateQueue();
       await loadPlateItemIntoEditor(hydrated[0]);
     } else if (hydrated.length === 1) {
