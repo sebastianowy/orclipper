@@ -4588,3 +4588,135 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
     }
   });
 })();
+
+/* ios_bottom_sheet_swipe_dismiss */
+(() => {
+  const SHEET_CLOSE_MAP = {
+    filesModal: 'filesCloseBtn',
+    projectsModal: 'projectsCloseBtn',
+    queueModal: 'queueCloseBtn',
+    toolsModal: 'toolsCloseBtn',
+    spoolModal: 'spoolCloseBtn',
+    inventoryModal: 'invCloseBtn',
+    excludeObjModal: 'eoCloseBtn',
+  };
+  const mqMobile = window.matchMedia('(max-width: 640px)');
+
+  function dismissSheet(bgEl) {
+    const closeId = SHEET_CLOSE_MAP[bgEl.id];
+    const closeBtn = closeId ? document.getElementById(closeId) : null;
+    if (closeBtn) {
+      closeBtn.click();
+    } else {
+      bgEl.classList.remove('open');
+    }
+  }
+
+  Object.keys(SHEET_CLOSE_MAP).forEach((modalId) => {
+    const bgEl = document.getElementById(modalId);
+    const sheetEl = bgEl?.querySelector('.modal');
+    if (!bgEl || !sheetEl) return;
+
+    let tracking = false;
+    let dragging = false;
+    let startY = 0;
+    let startX = 0;
+    let lastDy = 0;
+    let startTime = 0;
+    let inGrabZone = false;
+
+    const resetVisual = (animate) => {
+      if (animate) {
+        sheetEl.style.transition = 'transform 0.22s cubic-bezier(0.22, 1, 0.36, 1)';
+        sheetEl.style.transform = 'translateY(0px)';
+        setTimeout(() => {
+          sheetEl.style.transition = '';
+          sheetEl.style.transform = '';
+        }, 230);
+      } else {
+        sheetEl.style.transition = '';
+        sheetEl.style.transform = '';
+      }
+      bgEl.style.backgroundColor = '';
+    };
+
+    sheetEl.addEventListener('touchstart', (e) => {
+      if (!mqMobile.matches || !bgEl.classList.contains('open')) return;
+      if (e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const rect = sheetEl.getBoundingClientRect();
+      const relY = t.clientY - rect.top;
+      inGrabZone = relY <= 48;
+      if (!inGrabZone && e.target.closest('input, select, textarea, button, .eo-svg-viewport')) return;
+      if (!inGrabZone && sheetEl.scrollTop > 2) return;
+
+      tracking = true;
+      dragging = false;
+      startY = t.clientY;
+      startX = t.clientX;
+      lastDy = 0;
+      startTime = Date.now();
+    }, { passive: true });
+
+    sheetEl.addEventListener('touchmove', (e) => {
+      if (!tracking || e.touches.length !== 1) return;
+      const t = e.touches[0];
+      const dy = t.clientY - startY;
+      const dx = t.clientX - startX;
+
+      if (!dragging) {
+        if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 10) {
+          tracking = false;
+          return;
+        }
+        if (dy < 6) {
+          if (dy < -8 && !inGrabZone) tracking = false;
+          return;
+        }
+        if (!inGrabZone && sheetEl.scrollTop > 2) {
+          tracking = false;
+          return;
+        }
+        dragging = true;
+        sheetEl.style.transition = 'none';
+      }
+
+      if (e.cancelable) e.preventDefault();
+      lastDy = Math.max(0, dy);
+      sheetEl.style.transform = `translateY(${lastDy}px)`;
+      const fade = Math.max(0.15, 0.72 * (1 - lastDy / Math.max(280, sheetEl.offsetHeight || 400)));
+      bgEl.style.backgroundColor = `rgba(0, 0, 0, ${fade.toFixed(2)})`;
+    }, { passive: false });
+
+    const finishDrag = () => {
+      if (!tracking) return;
+      tracking = false;
+      if (!dragging) return;
+      dragging = false;
+
+      const dt = Math.max(1, Date.now() - startTime);
+      const velocity = lastDy / dt;
+      const threshold = Math.min(110, (sheetEl.offsetHeight || 400) * 0.24);
+
+      if (lastDy >= threshold || (velocity > 0.45 && lastDy > 28)) {
+        sheetEl.style.transition = 'transform 0.18s ease-out';
+        sheetEl.style.transform = `translateY(${Math.max(sheetEl.offsetHeight + 40, 420)}px)`;
+        bgEl.style.backgroundColor = 'rgba(0, 0, 0, 0)';
+        setTimeout(() => {
+          dismissSheet(bgEl);
+          resetVisual(false);
+        }, 185);
+      } else {
+        resetVisual(true);
+      }
+    };
+
+    sheetEl.addEventListener('touchend', finishDrag, { passive: true });
+    sheetEl.addEventListener('touchcancel', () => {
+      if (!tracking && !dragging) return;
+      tracking = false;
+      dragging = false;
+      resetVisual(true);
+    }, { passive: true });
+  });
+})();
