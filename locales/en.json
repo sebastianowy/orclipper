@@ -545,5 +545,16 @@
   "plate_edit_cancel": "Cancel",
   "status_plate_item_editing": "Loaded \"{name}\" ({kind}) for editing — click \"Save changes\" when done.",
   "status_plate_item_saved": "Saved changes to \"{name}\".",
-  "status_plate_edit_cancelled": "Cancelled project item editing."
+  "status_plate_edit_cancelled": "Cancelled project item editing.",
+  "ai_params_title": "AI Parameters (JSON)",
+  "ai_params_badge_idle": "Import / schema",
+  "ai_params_copy_schema": "📋 Copy schema for AI",
+  "ai_params_export": "↑ Copy current",
+  "ai_params_reset_omitted": "Reset omitted overrides to profile",
+  "ai_params_paste": "Paste from clipboard",
+  "ai_params_clear": "Clear",
+  "ai_params_apply": "Apply parameters",
+  "source_cached_project": "Saved slice",
+  "status_project_loaded_ready": "Loaded project",
+  "status_project_step2_ready": "ready G-code available right away in Step 2 (Preview & slot)"
 }

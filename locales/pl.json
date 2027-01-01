@@ -545,5 +545,16 @@
   "plate_edit_cancel": "Anuluj",
   "status_plate_item_editing": "Załadowano „{name}” ({kind}) do edycji — po zmianach kliknij „Zapisz zmiany”.",
   "status_plate_item_saved": "Zapisano zmiany w elemencie „{name}”.",
-  "status_plate_edit_cancelled": "Anulowano edycję elementu projektu."
+  "status_plate_edit_cancelled": "Anulowano edycję elementu projektu.",
+  "ai_params_title": "Parametry z AI (JSON)",
+  "ai_params_badge_idle": "Import / schemat",
+  "ai_params_copy_schema": "📋 Kopiuj schemat dla AI",
+  "ai_params_export": "↑ Kopiuj bieżące",
+  "ai_params_reset_omitted": "Resetuj niepodane nadpisania do profilu",
+  "ai_params_paste": "Wklej ze schowka",
+  "ai_params_clear": "Wyczyść",
+  "ai_params_apply": "Zastosuj parametry",
+  "source_cached_project": "Zapisane cięcie",
+  "status_project_loaded_ready": "Wczytano projekt",
+  "status_project_step2_ready": "gotowy G-code dostępny od razu w Kroku 2 (Podgląd i slot)"
 }
