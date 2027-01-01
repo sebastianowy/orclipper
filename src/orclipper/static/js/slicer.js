@@ -4720,3 +4720,721 @@ if (typeof renderPlateQueue === 'function') renderPlateQueue();
     }, { passive: true });
   });
 })();
+
+/* ai_params_json_importer */
+(() => {
+  const detailsEl = document.getElementById('aiParamsDetails');
+  const badgeEl = document.getElementById('aiParamsBadge');
+  const inputEl = document.getElementById('aiParamsInput');
+  const resetChk = document.getElementById('aiParamsResetOmitted');
+  const copySchemaBtn = document.getElementById('aiParamsCopySchemaBtn');
+  const exportBtn = document.getElementById('aiParamsExportBtn');
+  const pasteBtn = document.getElementById('aiParamsPasteBtn');
+  const clearBtn = document.getElementById('aiParamsClearBtn');
+  const applyBtn = document.getElementById('aiParamsApplyBtn');
+  const fbEl = document.getElementById('aiParamsFeedback');
+  if (!detailsEl || !inputEl) return;
+
+  function showFeedback(kind, text) {
+    if (!fbEl) return;
+    if (!text) {
+      fbEl.style.display = 'none';
+      fbEl.textContent = '';
+      fbEl.className = 'ai-params-feedback';
+      return;
+    }
+    fbEl.className = `ai-params-feedback is-${kind}`;
+    fbEl.textContent = text;
+    fbEl.style.display = 'block';
+  }
+
+  async function copyText(str) {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      try {
+        await navigator.clipboard.writeText(str);
+        return true;
+      } catch {}
+    }
+    const ta = document.createElement('textarea');
+    ta.value = str;
+    ta.setAttribute('readonly', '');
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.focus();
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand('copy'); } catch {}
+    ta.remove();
+    return ok;
+  }
+
+  function normNum(val, min, max, decimals = 2) {
+    if (val === null || val === undefined || val === '') return null;
+    const s = String(val).replace(',', '.').replace(/[^0-9.+-]/g, '');
+    if (!s) return null;
+    const n = parseFloat(s);
+    if (!Number.isFinite(n)) return null;
+    const clamped = Math.max(min, Math.min(max, n));
+    if (decimals === 0) return String(Math.round(clamped));
+    return String(Number(clamped.toFixed(decimals)));
+  }
+
+  function normBool(val) {
+    if (typeof val === 'boolean') return val;
+    if (typeof val === 'number') return val !== 0;
+    const s = String(val ?? '').trim().toLowerCase();
+    if (['true', '1', 'yes', 'tak', 'on'].includes(s)) return true;
+    if (['false', '0', 'no', 'nie', 'off'].includes(s)) return false;
+    return null;
+  }
+
+  function fireEvents(el) {
+    el.dispatchEvent(new Event('input', { bubbles: true }));
+    el.dispatchEvent(new Event('change', { bubbles: true }));
+  }
+
+  function setInputVal(sel, val) {
+    const el = document.querySelector(sel);
+    if (!el) return false;
+    el.value = String(val ?? '');
+    fireEvents(el);
+    return true;
+  }
+
+  function setCheckVal(sel, val) {
+    const el = document.querySelector(sel);
+    if (!el) return false;
+    el.checked = Boolean(val);
+    fireEvents(el);
+    return true;
+  }
+
+  function matchSelectOption(selEl, rawVal) {
+    if (!selEl) return null;
+    const q = String(rawVal || '').trim().toLowerCase();
+    if (!q) return '';
+    const opts = Array.from(selEl.options);
+    const exact = opts.find((o) => o.value.toLowerCase() === q || o.textContent.trim().toLowerCase() === q);
+    if (exact) return exact.value;
+    const partial = opts.find((o) => o.value.toLowerCase().includes(q) || o.textContent.trim().toLowerCase().includes(q));
+    return partial ? partial.value : null;
+  }
+
+  function buildSchemaForAI() {
+    const slotOpts = Array.from(document.querySelectorAll('#slotSelect option'))
+      .map((o) => `  - ${o.value}: ${o.textContent.trim()}`)
+      .join('\n');
+    const procOpts = Array.from(document.querySelectorAll('#processSelect option'))
+      .map((o) => o.value)
+      .filter(Boolean)
+      .slice(0, 12)
+      .join(', ');
+    const filOpts = Array.from(document.querySelectorAll('#filamentSelect option'))
+      .map((o) => o.value)
+      .filter(Boolean)
+      .slice(0, 15)
+      .join(', ');
+
+    return [
+      'Podaj parametry druku dla Orclippera jako czysty blok JSON (bez komentarzy w JSON).',
+      'Uwzględnij TYLKO klucze, które chcesz ustawić lub zmienić względem domyślnego profilu.',
+      '',
+      'Dostępne klucze i dozwolone wartości:',
+      '```json',
+      JSON.stringify({
+        name: 'nazwa_modelu_opcjonalnie',
+        material: 'PLA | PETG | ASA | ABS | TPU | PA',
+        slot: '0..3 (opcjonalnie zamiast material)',
+        filament: 'nazwa profilu filamentu lub fragment (opcjonalnie)',
+        process: 'nazwa profilu procesu lub fragment (opcjonalnie)',
+        print_sequence: 'by_layer | by_object',
+        auto_orient: true,
+        auto_arrange: true,
+        rot_x: '0 | 90 | 180 | 270',
+        rot_y: '0 | 90 | 180 | 270',
+        rot_z: '0 | 90 | 180 | 270',
+        layer_height: '0.04..0.60 (mm)',
+        variable_layer_height: false,
+        wall_loops: '1..20',
+        wall_generator: 'classic | arachne',
+        top_shell_layers: '0..50',
+        bottom_shell_layers: '0..50',
+        infill_density: '0..100 (%)',
+        infill_pattern: 'gyroid | grid | cubic | adaptivecubic | crosshatch | rectilinear | alignedrectilinear | triangles | 3dhoneycomb | lightning',
+        line_width: '0.20..1.20 (mm)',
+        outer_wall_speed: '10..500 (mm/s)',
+        seam_position: 'aligned | back | nearest | random',
+        enable_support: false,
+        support_type: 'tree | normal_snug',
+        support_on_build_plate_only: true,
+        support_top_z_distance: '0..1 (mm)',
+        support_interface_spacing: '0..2 (mm)',
+        support_threshold_angle: '1..89 (deg)',
+        brim_mode: 'off | auto | on',
+        brim_width: '1..30 (mm, gdy brim_mode=on)',
+        brim_object_gap: '0..2 (mm, gdy brim_mode=on)',
+        nozzle_temp: '150..350 (°C)',
+        bed_temp: '0..120 (°C)',
+        first_layer_speed: '5..150 (mm/s)',
+        no_cooling_first_layers: '0..10',
+        fan_speed: '0..100 (%)',
+        overhang_fan_speed: '0..100 (%)',
+        elefant_foot_compensation: '0..1 (mm)',
+        z_hop: '0..5 (mm)',
+        z_hop_type: 'Spiral Lift | Slope Lift | Normal Lift | Auto Lift',
+        travel_speed: '20..1000 (mm/s)',
+        travel_acceleration: '100..50000 (mm/s2)',
+        disable_reduce_infill_retraction: false,
+      }, null, 2),
+      '```',
+      '',
+      slotOpts ? `Załadowane sloty:\n${slotOpts}` : '',
+      procOpts ? `Profile procesu: ${procOpts}` : '',
+      filOpts ? `Profile filamentu: ${filOpts}` : '',
+    ].filter((ln, idx, arr) => !(ln === '' && arr[idx - 1] === '')).join('\n');
+  }
+
+  function exportCurrentFormToJson() {
+    const out = {};
+    const valOf = (sel) => document.querySelector(sel)?.value?.trim() || '';
+    const chkOf = (sel) => Boolean(document.querySelector(sel)?.checked);
+
+    const scadN = valOf('#scadName');
+    if (scadN) out.name = scadN;
+    const slotEl = document.querySelector('#slotSelect');
+    if (slotEl && slotEl.value !== '') out.slot = Number(slotEl.value);
+    const filV = valOf('#filamentSelect');
+    if (filV) out.filament = filV;
+    const procV = valOf('#processSelect');
+    if (procV) out.process = procV;
+    const seqV = valOf('#printSequenceInput');
+    if (seqV && seqV !== 'by_layer') out.print_sequence = seqV;
+
+    out.auto_orient = chkOf('input[name="auto_orient"]');
+    out.auto_arrange = chkOf('input[name="auto_arrange"]');
+
+    if (typeof rotAngles === 'object' && rotAngles) {
+      if (rotAngles.x) out.rot_x = rotAngles.x;
+      if (rotAngles.y) out.rot_y = rotAngles.y;
+      if (rotAngles.z) out.rot_z = rotAngles.z;
+    }
+
+    const brimOn = chkOf('#brimEnable');
+    out.brim_mode = brimOn ? (valOf('#brimMode') || 'auto') : 'off';
+    if (out.brim_mode === 'on') {
+      const bw = valOf('#brimWidth');
+      if (bw) out.brim_width = Number(bw);
+      const bg = valOf('#brimGap');
+      if (bg) out.brim_object_gap = Number(bg);
+    }
+
+    const supOn = chkOf('input[name="enable_support"]');
+    out.enable_support = supOn;
+    if (supOn) {
+      out.support_type = valOf('#supportType') || 'tree';
+      out.support_on_build_plate_only = chkOf('#supportBuildPlateOnly');
+      const stz = valOf('#supportTopZ');
+      if (stz) out.support_top_z_distance = Number(stz);
+      const sis = valOf('#supportInterfaceSpacing');
+      if (sis) out.support_interface_spacing = Number(sis);
+      const sta = valOf('#supportAngle');
+      if (sta) out.support_threshold_angle = Number(sta);
+    }
+
+    if (chkOf('#varLayerEnable')) out.variable_layer_height = true;
+
+    const numFields = [
+      ['layer_height', '#layerHeightInput'],
+      ['wall_loops', '#wallLoopsInput'],
+      ['top_shell_layers', '#topShellsInput'],
+      ['bottom_shell_layers', '#bottomShellsInput'],
+      ['infill_density', '#infillDensityInput'],
+      ['line_width', '#lineWidthInput'],
+      ['outer_wall_speed', '#outerWallSpeedInput'],
+      ['nozzle_temp', '#nozzleTempInput'],
+      ['bed_temp', '#bedTempInput'],
+      ['first_layer_speed', '#firstLayerSpeedInput'],
+      ['no_cooling_first_layers', '#noCoolingLayersInput'],
+      ['fan_speed', '#fanSpeedInput'],
+      ['overhang_fan_speed', '#overhangFanSpeedInput'],
+      ['elefant_foot_compensation', '#elephantFootInput'],
+      ['z_hop', '#zHopInput'],
+      ['travel_speed', '#travelSpeedInput'],
+      ['travel_acceleration', '#travelAccelInput'],
+    ];
+    for (const [k, sel] of numFields) {
+      const v = valOf(sel);
+      if (v !== '') out[k] = Number(v);
+    }
+
+    const strFields = [
+      ['infill_pattern', '#infillPatternSelect'],
+      ['wall_generator', '#wallGeneratorSelect'],
+      ['seam_position', '#seamPositionSelect'],
+      ['z_hop_type', '#zHopTypeSelect'],
+    ];
+    for (const [k, sel] of strFields) {
+      const v = valOf(sel);
+      if (v !== '') out[k] = v;
+    }
+
+    if (chkOf('#disableReduceInfillRetractInput')) out.disable_reduce_infill_retraction = true;
+    return JSON.stringify(out, null, 2);
+  }
+
+  function extractJsonObject(rawText) {
+    let s = String(rawText || '').trim();
+    if (!s) throw new Error('Wklej najpierw JSON z parametrami.');
+
+    const fence = s.match(/```(?:json|jsonc)?\s*([\s\S]*?)```/i);
+    if (fence) s = fence[1].trim();
+
+    const orcl = s.match(/\/\*\s*@orclipper\s*([\s\S]*?)\*\//i);
+    if (orcl) s = orcl[1].trim();
+
+    const firstBrace = s.indexOf('{');
+    const lastBrace = s.lastIndexOf('}');
+    if (firstBrace >= 0 && lastBrace > firstBrace) {
+      s = s.slice(firstBrace, lastBrace + 1);
+    }
+
+    s = s.replace(/,\s*([}\]])/g, '$1');
+    const parsed = JSON.parse(s);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+      throw new Error('Oczekiwano obiektu JSON { ... }.');
+    }
+    return parsed;
+  }
+
+  function resetOptionalOverrides() {
+    const clearSelectors = [
+      '#layerHeightInput', '#wallLoopsInput', '#topShellsInput', '#bottomShellsInput',
+      '#infillDensityInput', '#infillPatternSelect', '#wallGeneratorSelect',
+      '#lineWidthInput', '#outerWallSpeedInput', '#seamPositionSelect',
+      '#nozzleTempInput', '#bedTempInput', '#firstLayerSpeedInput', '#noCoolingLayersInput',
+      '#fanSpeedInput', '#overhangFanSpeedInput', '#elephantFootInput',
+      '#zHopInput', '#zHopTypeSelect', '#travelSpeedInput', '#travelAccelInput',
+      '#supportTopZ', '#supportInterfaceSpacing', '#supportAngle', '#brimGap',
+    ];
+    for (const sel of clearSelectors) setInputVal(sel, '');
+    setCheckVal('#disableReduceInfillRetractInput', false);
+    setCheckVal('#varLayerEnable', false);
+  }
+
+  const INFILL_PATTERNS = new Set([
+    'gyroid', 'grid', 'cubic', 'adaptivecubic', 'crosshatch',
+    'rectilinear', 'alignedrectilinear', 'triangles', '3dhoneycomb', 'lightning',
+  ]);
+  const ZHOP_MAP = {
+    spiral: 'Spiral Lift',
+    'spiral lift': 'Spiral Lift',
+    slope: 'Slope Lift',
+    'slope lift': 'Slope Lift',
+    normal: 'Normal Lift',
+    'normal lift': 'Normal Lift',
+    auto: 'Auto Lift',
+    'auto lift': 'Auto Lift',
+  };
+
+  function applyJsonParams(obj) {
+    if (resetChk?.checked) {
+      resetOptionalOverrides();
+    }
+
+    const applied = [];
+    const warnings = [];
+    const handled = new Set();
+
+    const data = { ...obj };
+    if (data.elephant_foot_compensation !== undefined && data.elefant_foot_compensation === undefined) {
+      data.elefant_foot_compensation = data.elephant_foot_compensation;
+      delete data.elephant_foot_compensation;
+    }
+    if (data.scad_name !== undefined && data.name === undefined) {
+      data.name = data.scad_name;
+      delete data.scad_name;
+    }
+    if (data.supports !== undefined && data.enable_support === undefined) {
+      data.enable_support = data.supports;
+      delete data.supports;
+    }
+    if (data.brim !== undefined && data.brim_mode === undefined) {
+      if (typeof data.brim === 'boolean') data.brim_mode = data.brim ? 'on' : 'off';
+      else data.brim_mode = data.brim;
+      delete data.brim;
+    }
+
+    if (data.name !== undefined && String(data.name).trim()) {
+      handled.add('name');
+      if (setInputVal('#scadName', String(data.name).trim())) applied.push('name');
+    }
+
+    const slotSel = document.querySelector('#slotSelect');
+    const filSel = document.querySelector('#filamentSelect');
+    const procSel = document.querySelector('#processSelect');
+
+    if (data.slot !== undefined && data.slot !== null && String(data.slot).trim() !== '') {
+      handled.add('slot');
+      const sNum = parseInt(String(data.slot).replace(/[^0-9]/g, ''), 10);
+      if (Number.isInteger(sNum) && sNum >= 0 && sNum <= 3 && slotSel) {
+        const matched = matchSelectOption(slotSel, String(sNum));
+        if (matched !== null) {
+          slotSel.value = matched;
+          fireEvents(slotSel);
+          applied.push(`slot=${sNum}`);
+        }
+      } else {
+        warnings.push(`slot="${data.slot}" poza zakresem 0..3`);
+      }
+    }
+
+    if (data.material !== undefined && String(data.material).trim()) {
+      handled.add('material');
+      const matQ = String(data.material).trim().toUpperCase().replace(/[^A-Z0-9+]/g, '');
+      let matchedAny = false;
+      if (data.slot === undefined && slotSel) {
+        const opts = Array.from(slotSel.options);
+        const sOpt = opts.find((o) => {
+          const dm = (o.dataset?.material || '').toUpperCase().replace(/[^A-Z0-9+]/g, '');
+          const tx = o.textContent.toUpperCase();
+          return (dm && (dm === matQ || dm.startsWith(matQ))) || tx.includes(matQ);
+        });
+        if (sOpt) {
+          slotSel.value = sOpt.value;
+          fireEvents(slotSel);
+          applied.push(`slot(T${sOpt.value}:${matQ})`);
+          matchedAny = true;
+        }
+      }
+      if (data.filament === undefined && filSel) {
+        const fOpt = Array.from(filSel.options).find((o) => o.value && (o.value.toUpperCase().includes(matQ) || o.textContent.toUpperCase().includes(matQ)));
+        if (fOpt) {
+          filSel.value = fOpt.value;
+          fireEvents(filSel);
+          if (!matchedAny) applied.push(`material=${matQ}`);
+          matchedAny = true;
+        }
+      }
+      if (!matchedAny) warnings.push(`nie znaleziono slotu/profilu dla material="${data.material}"`);
+    }
+
+    if (data.filament !== undefined && String(data.filament).trim()) {
+      handled.add('filament');
+      const mv = matchSelectOption(filSel, data.filament);
+      if (mv) {
+        filSel.value = mv;
+        fireEvents(filSel);
+        applied.push('filament');
+      } else {
+        warnings.push(`nieznany filament="${data.filament}"`);
+      }
+    }
+
+    if (data.process !== undefined && String(data.process).trim()) {
+      handled.add('process');
+      const mv = matchSelectOption(procSel, data.process);
+      if (mv) {
+        procSel.value = mv;
+        fireEvents(procSel);
+        applied.push('process');
+      } else {
+        warnings.push(`nieznany process="${data.process}"`);
+      }
+    }
+
+    if (data.print_sequence !== undefined) {
+      handled.add('print_sequence');
+      const sq = String(data.print_sequence).trim().toLowerCase().replace(/[\s-]+/g, '_');
+      if (sq === 'by_object' || sq === 'by_layer') {
+        if (typeof setPrintSequence === 'function') setPrintSequence(sq);
+        else setInputVal('#printSequenceInput', sq);
+        applied.push(`print_sequence=${sq}`);
+      } else {
+        warnings.push(`nieznane print_sequence="${data.print_sequence}"`);
+      }
+    }
+
+    const boolSpecs = [
+      ['auto_orient', 'input[name="auto_orient"]'],
+      ['auto_arrange', 'input[name="auto_arrange"]'],
+      ['variable_layer_height', '#varLayerEnable'],
+      ['disable_reduce_infill_retraction', '#disableReduceInfillRetractInput'],
+    ];
+    for (const [key, sel] of boolSpecs) {
+      if (data[key] !== undefined) {
+        handled.add(key);
+        const bv = normBool(data[key]);
+        if (bv !== null) {
+          setCheckVal(sel, bv);
+          applied.push(key);
+        } else {
+          warnings.push(`niepoprawna wartość ${key}`);
+        }
+      }
+    }
+
+    if (data.brim_mode !== undefined) {
+      handled.add('brim_mode');
+      const bm = String(data.brim_mode).trim().toLowerCase();
+      if (bm === 'off' || bm === 'no_brim' || bm === 'none' || bm === 'false') {
+        setCheckVal('#brimEnable', false);
+        applied.push('brim=off');
+      } else if (bm === 'auto' || bm === 'auto_brim') {
+        setCheckVal('#brimEnable', true);
+        setInputVal('#brimMode', 'auto');
+        applied.push('brim=auto');
+      } else if (bm === 'on' || bm === 'manual' || bm === 'outer' || bm === 'outer_only' || bm === 'true') {
+        setCheckVal('#brimEnable', true);
+        setInputVal('#brimMode', 'on');
+        applied.push('brim=on');
+      } else {
+        warnings.push(`nieznane brim_mode="${data.brim_mode}"`);
+      }
+    }
+    if (data.brim_width !== undefined) {
+      handled.add('brim_width');
+      const bw = normNum(data.brim_width, 1, 30, 1);
+      if (bw !== null) {
+        if (data.brim_mode === undefined) {
+          setCheckVal('#brimEnable', true);
+          setInputVal('#brimMode', 'on');
+        }
+        setInputVal('#brimWidth', bw);
+        applied.push(`brim_width=${bw}`);
+      }
+    }
+    if (data.brim_object_gap !== undefined) {
+      handled.add('brim_object_gap');
+      const bg = normNum(data.brim_object_gap, 0, 2, 2);
+      if (bg !== null) {
+        setInputVal('#brimGap', bg);
+        applied.push(`brim_gap=${bg}`);
+      }
+    }
+    if (typeof window._syncBrimSubOpt === 'function') window._syncBrimSubOpt();
+
+    if (data.enable_support !== undefined) {
+      handled.add('enable_support');
+      const sv = normBool(data.enable_support);
+      if (sv !== null) {
+        setCheckVal('input[name="enable_support"]', sv);
+        applied.push(`support=${sv ? 'on' : 'off'}`);
+      }
+    }
+    if (data.support_type !== undefined) {
+      handled.add('support_type');
+      const st = String(data.support_type).trim().toLowerCase();
+      if (st.includes('normal') || st.includes('snug')) {
+        setInputVal('#supportType', 'normal_snug');
+        applied.push('support_type=normal_snug');
+      } else if (st.includes('tree')) {
+        setInputVal('#supportType', 'tree');
+        applied.push('support_type=tree');
+      } else {
+        warnings.push(`nieznany support_type="${data.support_type}"`);
+      }
+    }
+    if (data.support_on_build_plate_only !== undefined) {
+      handled.add('support_on_build_plate_only');
+      const sb = normBool(data.support_on_build_plate_only);
+      if (sb !== null) {
+        setCheckVal('#supportBuildPlateOnly', sb);
+        applied.push('support_build_plate');
+      }
+    }
+    const supNums = [
+      ['support_top_z_distance', '#supportTopZ', 0, 1, 2],
+      ['support_interface_spacing', '#supportInterfaceSpacing', 0, 2, 2],
+      ['support_threshold_angle', '#supportAngle', 1, 89, 0],
+    ];
+    for (const [k, sel, mn, mx, dec] of supNums) {
+      if (data[k] !== undefined) {
+        handled.add(k);
+        const v = normNum(data[k], mn, mx, dec);
+        if (v !== null) {
+          setInputVal(sel, v);
+          applied.push(k);
+        }
+      }
+    }
+    if (typeof window._syncSupportSubOpt === 'function') window._syncSupportSubOpt();
+
+    const numSpecs = [
+      ['layer_height', '#layerHeightInput', 0.04, 0.60, 2],
+      ['wall_loops', '#wallLoopsInput', 1, 20, 0],
+      ['top_shell_layers', '#topShellsInput', 0, 50, 0],
+      ['bottom_shell_layers', '#bottomShellsInput', 0, 50, 0],
+      ['infill_density', '#infillDensityInput', 0, 100, 0],
+      ['line_width', '#lineWidthInput', 0.20, 1.20, 2],
+      ['outer_wall_speed', '#outerWallSpeedInput', 10, 500, 0],
+      ['nozzle_temp', '#nozzleTempInput', 150, 350, 0],
+      ['bed_temp', '#bedTempInput', 0, 120, 0],
+      ['first_layer_speed', '#firstLayerSpeedInput', 5, 150, 0],
+      ['no_cooling_first_layers', '#noCoolingLayersInput', 0, 10, 0],
+      ['fan_speed', '#fanSpeedInput', 0, 100, 0],
+      ['overhang_fan_speed', '#overhangFanSpeedInput', 0, 100, 0],
+      ['elefant_foot_compensation', '#elephantFootInput', 0, 1, 2],
+      ['z_hop', '#zHopInput', 0, 5, 2],
+      ['travel_speed', '#travelSpeedInput', 20, 1000, 0],
+      ['travel_acceleration', '#travelAccelInput', 100, 50000, 0],
+    ];
+    for (const [k, sel, mn, mx, dec] of numSpecs) {
+      if (data[k] !== undefined) {
+        handled.add(k);
+        if (data[k] === null || data[k] === '') {
+          setInputVal(sel, '');
+          applied.push(`${k}=profil`);
+        } else {
+          const v = normNum(data[k], mn, mx, dec);
+          if (v !== null) {
+            setInputVal(sel, v);
+            applied.push(`${k}=${v}`);
+          } else {
+            warnings.push(`niepoprawne ${k}="${data[k]}"`);
+          }
+        }
+      }
+    }
+
+    if (data.infill_pattern !== undefined) {
+      handled.add('infill_pattern');
+      const pat = String(data.infill_pattern || '').trim().toLowerCase().replace(/[\s_-]+/g, '');
+      if (!pat) {
+        setInputVal('#infillPatternSelect', '');
+        applied.push('infill_pattern=profil');
+      } else if (INFILL_PATTERNS.has(pat)) {
+        setInputVal('#infillPatternSelect', pat);
+        applied.push(`infill_pattern=${pat}`);
+      } else {
+        warnings.push(`nieznany infill_pattern="${data.infill_pattern}"`);
+      }
+    }
+    if (data.wall_generator !== undefined) {
+      handled.add('wall_generator');
+      const wg = String(data.wall_generator || '').trim().toLowerCase();
+      if (!wg || wg === 'classic' || wg === 'arachne') {
+        setInputVal('#wallGeneratorSelect', wg);
+        applied.push(`wall_generator=${wg || 'profil'}`);
+      } else {
+        warnings.push(`nieznany wall_generator="${data.wall_generator}"`);
+      }
+    }
+    if (data.seam_position !== undefined) {
+      handled.add('seam_position');
+      const sp = String(data.seam_position || '').trim().toLowerCase();
+      if (!sp || ['aligned', 'back', 'nearest', 'random'].includes(sp)) {
+        setInputVal('#seamPositionSelect', sp);
+        applied.push(`seam_position=${sp || 'profil'}`);
+      } else {
+        warnings.push(`nieznane seam_position="${data.seam_position}"`);
+      }
+    }
+    if (data.z_hop_type !== undefined) {
+      handled.add('z_hop_type');
+      const rawZ = String(data.z_hop_type || '').trim().toLowerCase();
+      if (!rawZ) {
+        setInputVal('#zHopTypeSelect', '');
+        applied.push('z_hop_type=profil');
+      } else if (ZHOP_MAP[rawZ]) {
+        setInputVal('#zHopTypeSelect', ZHOP_MAP[rawZ]);
+        applied.push(`z_hop_type=${ZHOP_MAP[rawZ]}`);
+      } else {
+        warnings.push(`nieznany z_hop_type="${data.z_hop_type}"`);
+      }
+    }
+
+    if (data.rot_x !== undefined || data.rot_y !== undefined || data.rot_z !== undefined) {
+      const rx = ((Math.round((Number(data.rot_x) || 0) / 90) * 90) % 360 + 360) % 360;
+      const ry = ((Math.round((Number(data.rot_y) || 0) / 90) * 90) % 360 + 360) % 360;
+      const rz = ((Math.round((Number(data.rot_z) || 0) / 90) * 90) % 360 + 360) % 360;
+      if (data.rot_x !== undefined) handled.add('rot_x');
+      if (data.rot_y !== undefined) handled.add('rot_y');
+      if (data.rot_z !== undefined) handled.add('rot_z');
+      if (typeof resetRotationState === 'function' && typeof rotateModelAxis === 'function') {
+        resetRotationState(false);
+        for (let i = 0; i < rx / 90; i += 1) rotateModelAxis('x');
+        for (let i = 0; i < ry / 90; i += 1) rotateModelAxis('y');
+        for (let i = 0; i < rz / 90; i += 1) rotateModelAxis('z');
+        if (typeof applyPreviewScale === 'function') applyPreviewScale();
+        applied.push(`rot=${rx}/${ry}/${rz}°`);
+      }
+    }
+
+    const unknown = Object.keys(data).filter((k) => !handled.has(k));
+    if (unknown.length) {
+      warnings.push(`pominięto nieznane pola: ${unknown.join(', ')}`);
+    }
+
+    if (typeof window._syncQueueDiffHighlights === 'function') window._syncQueueDiffHighlights();
+
+    if (badgeEl) {
+      if (applied.length > 0) {
+        badgeEl.textContent = `Zastosowano (${applied.length})`;
+        badgeEl.classList.add('active');
+      } else {
+        badgeEl.textContent = 'Brak zmian';
+        badgeEl.classList.remove('active');
+      }
+    }
+
+    if (applied.length === 0) {
+      showFeedback('warn', warnings.length ? warnings.join(' · ') : 'Nie znaleziono żadnych pasujących parametrów w JSON.');
+    } else if (warnings.length) {
+      showFeedback('warn', `Ustawiono ${applied.length} param. (${applied.slice(0, 6).join(', ')}${applied.length > 6 ? '…' : ''}). Uwagi: ${warnings.join(' · ')}`);
+    } else {
+      showFeedback('ok', `Ustawiono ${applied.length} param.: ${applied.join(', ')}`);
+    }
+  }
+
+  copySchemaBtn?.addEventListener('click', async () => {
+    const schema = buildSchemaForAI();
+    const ok = await copyText(schema);
+    if (ok) {
+      showFeedback('ok', 'Skopiowano schemat + listę Twoich slotów i profili do schowka — wklej do AI.');
+    } else {
+      inputEl.value = schema;
+      showFeedback('warn', 'Przeglądarka zablokowała schowek — schemat wklejono w pole poniżej do skopiowania.');
+    }
+  });
+
+  exportBtn?.addEventListener('click', async () => {
+    const jsonStr = exportCurrentFormToJson();
+    inputEl.value = jsonStr;
+    const ok = await copyText(jsonStr);
+    showFeedback('ok', ok ? 'Wyeksportowano i skopiowano bieżące parametry formularza.' : 'Wyeksportowano bieżące parametry do pola powyżej.');
+  });
+
+  pasteBtn?.addEventListener('click', async () => {
+    if (navigator.clipboard && navigator.clipboard.readText) {
+      try {
+        const txt = await navigator.clipboard.readText();
+        if (txt) {
+          inputEl.value = txt;
+          showFeedback('ok', 'Wklejono ze schowka — kliknij „Zastosuj parametry”.');
+          return;
+        }
+      } catch {}
+    }
+    inputEl.focus();
+    showFeedback('warn', 'Wklej tekst ręcznie w pole powyżej (przytrzymaj palec → Wklej).');
+  });
+
+  clearBtn?.addEventListener('click', () => {
+    inputEl.value = '';
+    showFeedback('', '');
+    if (badgeEl) {
+      badgeEl.textContent = 'Import / schemat';
+      badgeEl.classList.remove('active');
+    }
+  });
+
+  applyBtn?.addEventListener('click', () => {
+    try {
+      const obj = extractJsonObject(inputEl.value);
+      applyJsonParams(obj);
+    } catch (err) {
+      showFeedback('err', `Błąd JSON: ${err.message}`);
+    }
+  });
+})();

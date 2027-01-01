@@ -542,6 +542,31 @@
         </div>
       </details>
 
+      <details id="aiParamsDetails" class="strength-box ai-params-box">
+        <summary>
+          <span data-i18n="ai_params_title">Parametry z AI (JSON)</span>
+          <span id="aiParamsBadge" class="strength-badge" data-i18n="ai_params_badge_idle">Import / schemat</span>
+        </summary>
+
+        <div class="ai-params-body">
+          <div class="ai-params-toolbar">
+            <button type="button" id="aiParamsCopySchemaBtn" class="btn-secondary ai-params-btn" data-i18n="ai_params_copy_schema">📋 Kopiuj schemat dla AI</button>
+            <button type="button" id="aiParamsExportBtn" class="btn-secondary ai-params-btn" data-i18n="ai_params_export">↑ Kopiuj bieżące</button>
+          </div>
+          <textarea id="aiParamsInput" class="ai-params-textarea" rows="6" spellcheck="false" autocomplete="off" autocorrect="off" autocapitalize="off" placeholder='Wklej JSON od AI, np.:&#10;{&#10;  "material": "PETG",&#10;  "layer_height": 0.16,&#10;  "wall_loops": 4,&#10;  "infill_density": 35,&#10;  "infill_pattern": "gyroid"&#10;}'></textarea>
+          <label class="ai-params-reset-row">
+            <span data-i18n="ai_params_reset_omitted">Resetuj niepodane nadpisania do profilu</span>
+            <input type="checkbox" id="aiParamsResetOmitted" checked>
+          </label>
+          <div class="ai-params-actions">
+            <button type="button" id="aiParamsPasteBtn" class="btn-secondary ai-params-btn" data-i18n="ai_params_paste">Wklej ze schowka</button>
+            <button type="button" id="aiParamsClearBtn" class="btn-secondary ai-params-btn ai-params-btn-narrow" data-i18n="ai_params_clear">Wyczyść</button>
+            <button type="button" id="aiParamsApplyBtn" class="btn-primary ai-params-btn ai-params-btn-apply" data-i18n="ai_params_apply">Zastosuj parametry</button>
+          </div>
+          <div id="aiParamsFeedback" class="ai-params-feedback" style="display:none;"></div>
+        </div>
+      </details>
+
       <button type="submit" id="sliceBtn" class="btn-primary" data-i18n="btn_slice">Potnij</button>
       <div id="sliceProgressWrap" class="slice-prog-wrap" style="display:none;">
         <div class="slice-prog-head">
